@@ -22,6 +22,8 @@ DATA_DIR=/var/lib/$NAME
 ENV_DIR=/etc/$NAME
 ENV_FILE=$ENV_DIR/$NAME.env
 UNIT=/etc/systemd/system/$NAME.service
+# A port given as PORT=... or as an argument is applied even when upgrading; otherwise the saved one is kept.
+PORT_GIVEN="${PORT:+1}"
 PORT="${PORT:-8080}"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
@@ -35,7 +37,7 @@ for arg in "$@"; do
   case "$arg" in
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
-    [0-9]*) PORT="$arg" ;;
+    [0-9]*) PORT="$arg"; PORT_GIVEN=1 ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) die "unknown argument: $arg" ;;
   esac
@@ -158,9 +160,8 @@ if [ -n "${REELSTORE_TRUST_PROXY:-}" ]; then
 fi
 chmod 640 "$ENV_FILE"
 chgrp "$NAME" "$ENV_FILE"
-# A port given on a later run (sudo bash install.sh 9000) replaces the saved one.
-if [ "$FIRST_RUN" -eq 0 ] && [ -n "${1:-}" ] && [[ "$1" =~ ^[0-9]+$ ]]; then
-  sed -i "s/^PORT=.*/PORT=$PORT/" "$ENV_FILE"
+if [ -n "$PORT_GIVEN" ]; then
+  if grep -q '^PORT=' "$ENV_FILE"; then sed -i "s/^PORT=.*/PORT=$PORT/" "$ENV_FILE"; else echo "PORT=$PORT" >>"$ENV_FILE"; fi
 fi
 # shellcheck disable=SC1090
 PORT="$(. "$ENV_FILE"; echo "$PORT")"
@@ -219,3 +220,9 @@ echo "  Player token : $REELSTORE_TOKEN"
 echo
 echo "  Scripts can use the admin token instead of the login: $REELSTORE_ADMIN_TOKEN"
 echo "  Everything above is kept in $ENV_FILE; run this installer again to upgrade."
+# A running service does not mean it is reachable: a host firewall often blocks the new port.
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  echo "  Firewall (ufw) is active: open the port with   sudo ufw allow $PORT/tcp"
+elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+  echo "  Firewall (firewalld) is active: open the port with   sudo firewall-cmd --permanent --add-port=$PORT/tcp && sudo firewall-cmd --reload"
+fi
