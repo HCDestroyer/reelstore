@@ -288,6 +288,13 @@ npm run dev                                  # http://localhost:5173
 npm run build && npm run e2e                 # (en app/ y en admin/) servidor + navegador de verdad (Playwright y ffmpeg)
 ```
 
+### Actualizar la app de una pantalla
+
+Desde la v0.1.3 todos los APK se firman con la misma clave de depuración (incluida en el repositorio), así que una versión nueva
+**se instala encima de la anterior** y conserva los ajustes de la pantalla. Las versiones 0.1.0 a 0.1.2 estaban firmadas con otra
+clave: al pasar a la 0.1.3 hay que desinstalar la app una última vez. Esa clave es solo para pruebas y descargas directas; para
+publicar en una tienda haría falta una clave propia.
+
 ### Android antiguo (7)
 
 El APK se instala desde Android 6, pero en Android 7 el WebView suele ser viejo (Chrome 74). Desde la v0.1.2 la app se compila

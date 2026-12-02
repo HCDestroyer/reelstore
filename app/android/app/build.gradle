@@ -20,6 +20,17 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // A fixed debug key, kept in the repository on purpose: every build of the debug APK (CI, releases, local) is signed with
+    // the same key, so a new version installs over the old one and keeps the screen's settings. It is not a secret and
+    // must never be used to publish in a store.
+    signingConfigs {
+        debug {
+            storeFile file('reelstore-debug.keystore')
+            storePassword 'android'
+            keyAlias 'reelstoredebug'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

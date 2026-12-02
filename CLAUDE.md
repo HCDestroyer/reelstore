@@ -223,6 +223,14 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - Deleting a token closes its WebSockets (code 1008) and its requests get 401; the app keeps playing what it has stored.
 - Changing a token's playlists is pushed to that screen only (the version hash is computed per screen's filter).
 
+## APK signing
+
+- Debug APKs (CI, releases, local) are all signed with the **fixed debug key** `app/android/app/reelstore-debug.keystore`
+  (alias `reelstoredebug`, password `android`), committed on purpose and whitelisted in `.gitignore`. Without it every CI run made a
+  new random key and Android refused to install a new version over the old one. It is not a secret and must never be used to
+  publish in a store; a real release key would go in as a CI secret. Changing this key forces everyone to uninstall once.
+- Only compiled by CI (no Android SDK here): not verified on a device.
+
 ## Old WebViews (Android 7 = Chrome 74)
 
 - The app must start on Chrome 74 (Android 7 WebViews are often never updated). `vite.config.ts` builds JS with `target: ["chrome74"]`

@@ -21,3 +21,6 @@ app/android/capacitor-cordova-android-plugins
 *.aab
 *.jks
 *.keystore
+
+# The one debug key shared by every debug APK (not a secret; see app/android/app/build.gradle)
+!app/android/app/reelstore-debug.keystore
