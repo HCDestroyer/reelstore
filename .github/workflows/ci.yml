@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
 
 jobs:
@@ -39,3 +39,26 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # The built panel is committed (the installer has no build step), so it must match the source.
+      - name: Committed build is up to date
+        working-directory: .
+        run: |
+          git add -N server/public
+          git diff --exit-code -- server/public || { echo "::error::server/public/admin is stale: run 'npm run build' in admin/ and commit it"; exit 1; }

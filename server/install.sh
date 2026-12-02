@@ -5,9 +5,9 @@
 #   sudo bash install.sh [port]            # from a checkout: installs that copy
 #   sudo bash install.sh --uninstall [--purge]
 #
-# It installs Node.js 22 if there is no Node >= 20, puts the server in /opt/reelstore, keeps media and
-# data in /var/lib/reelstore, generates the two tokens on the first run, and starts a systemd service.
-# Running it again upgrades the code and keeps your data and tokens.
+# It installs Node.js 22 if there is no Node >= 20, puts the server and its admin panel in /opt/reelstore, keeps
+# media and data in /var/lib/reelstore, generates the tokens and the admin password on the first run, and starts
+# a systemd service. Running it again upgrades the code and keeps your data, tokens and password.
 #
 # Environment: REELSTORE_REF (branch or tag to download, default main), REELSTORE_REPO (owner/name),
 #              PORT (default 8080), REELSTORE_NO_SYSTEMD=1 (install only; for containers).
@@ -35,7 +35,7 @@ for arg in "$@"; do
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
     [0-9]*) PORT="$arg" ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) die "unknown argument: $arg" ;;
   esac
 done
@@ -113,8 +113,9 @@ if ! id "$NAME" >/dev/null 2>&1; then
     || adduser -S -h "$DATA_DIR" -s /sbin/nologin "$NAME"
 fi
 mkdir -p "$APP_DIR" "$DATA_DIR" "$ENV_DIR"
-rm -rf "$APP_DIR/src"
-cp -r "$SRC/src" "$SRC/package.json" "$APP_DIR/"
+[ -f "$SRC/public/admin/index.html" ] || die "this copy has no admin panel (server/public/admin); use a release or the main branch"
+rm -rf "$APP_DIR/src" "$APP_DIR/public"
+cp -r "$SRC/src" "$SRC/public" "$SRC/package.json" "$APP_DIR/"
 [ -f "$SRC/package-lock.json" ] && cp "$SRC/package-lock.json" "$APP_DIR/"
 say "Installing dependencies"
 (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
@@ -123,17 +124,27 @@ chown -R "$NAME":"$NAME" "$DATA_DIR"
 
 # ---- configuration: tokens are made once and kept
 FIRST_RUN=0
+token() { head -c 24 /dev/urandom | base64 | tr -d '=+/\n' | cut -c1-24; }
 if [ ! -f "$ENV_FILE" ]; then
   FIRST_RUN=1
-  token() { head -c 24 /dev/urandom | base64 | tr -d '=+/\n' | cut -c1-24; }
   umask 077
   cat >"$ENV_FILE" <<EOF
 PORT=$PORT
 DATA_DIR=$DATA_DIR
 REELSTORE_TOKEN=$(token)
 REELSTORE_ADMIN_TOKEN=$(token)
+REELSTORE_ADMIN_USER=admin
+REELSTORE_ADMIN_PASSWORD=$(token)
 EOF
   umask 022
+fi
+# An install made before the panel existed has no login yet: add one without touching the rest.
+if ! grep -q '^REELSTORE_ADMIN_PASSWORD=' "$ENV_FILE"; then
+  FIRST_RUN=1
+  {
+    echo "REELSTORE_ADMIN_USER=admin"
+    echo "REELSTORE_ADMIN_PASSWORD=$(token)"
+  } >>"$ENV_FILE"
 fi
 chmod 640 "$ENV_FILE"
 chgrp "$NAME" "$ENV_FILE"
@@ -187,9 +198,14 @@ ADDR="${ADDR:-<this-server>}"
 . "$ENV_FILE"
 echo
 echo "  ReelStore server is ready."
-echo "  Address in the player app : http://$ADDR:$PORT"
-echo "  Player token (the app)    : $REELSTORE_TOKEN"
-echo "  Admin token (upload/manage): $REELSTORE_ADMIN_TOKEN"
-echo "  Tokens are kept in $ENV_FILE; run this installer again to upgrade."
 echo
-echo "  Try it:  curl -H 'Authorization: Bearer $REELSTORE_ADMIN_TOKEN' http://127.0.0.1:$PORT/api/admin/media"
+echo "  Admin panel  : http://$ADDR:$PORT/admin/"
+echo "  User         : ${REELSTORE_ADMIN_USER:-admin}"
+echo "  Password     : $REELSTORE_ADMIN_PASSWORD"
+echo
+echo "  For the player app (Settings):"
+echo "  Server       : http://$ADDR:$PORT"
+echo "  Player token : $REELSTORE_TOKEN"
+echo
+echo "  Scripts can use the admin token instead of the login: $REELSTORE_ADMIN_TOKEN"
+echo "  Everything above is kept in $ENV_FILE; run this installer again to upgrade."

@@ -1,9 +1,10 @@
 # ReelStore
 
-Publicidad en pantallas: un **servidor de contenido** donde subes videos e imágenes y armas carruseles, y una **app Android**
-que se conecta a él, guarda el contenido en el dispositivo y lo reproduce a pantalla completa, en bucle y sin cortes.
+Publicidad en pantallas: un **servidor de contenido** con **panel web de administración** donde subes videos e imágenes y
+armas carruseles, y una **app Android** que se conecta a él, guarda el contenido en el dispositivo y lo reproduce a
+pantalla completa, en bucle y sin cortes.
 
-- Los videos y carruseles se gestionan en el servidor; la app se actualiza sola (aviso en vivo por WebSocket).
+- Todo se gestiona desde el panel web (con usuario y contraseña); la app se actualiza sola (aviso en vivo por WebSocket).
 - El contenido se guarda en el dispositivo: la reproducción no depende de la red y, si la pantalla arranca sin internet,
   reproduce lo último que descargó.
 - Cada pantalla pide su formato, **vertical u horizontal**, y el servidor le manda solo los carruseles de ese formato.
@@ -18,55 +19,63 @@ En un Linux con systemd (Debian/Ubuntu, Fedora/RHEL, Alpine sin servicio), como 
 curl -fsSL https://raw.githubusercontent.com/HCDestroyer/reelstore/main/server/install.sh | sudo bash
 ```
 
-No hay que hacer nada más: instala Node.js si falta, deja el servidor en `/opt/reelstore`, crea el servicio `reelstore`
-(arranca solo con el equipo) y muestra la dirección y los dos tokens. Estos quedan guardados en `/etc/reelstore/reelstore.env`.
+No hay que hacer nada más: instala Node.js si falta, deja el servidor y su panel en `/opt/reelstore`, crea el servicio
+`reelstore` (arranca solo con el equipo) y al terminar muestra la dirección del panel, el usuario `admin` y una contraseña
+generada, además del token que usan las pantallas. Todo queda guardado en `/etc/reelstore/reelstore.env`.
 
 | | |
 | --- | --- |
 | Otro puerto | `... \| sudo PORT=9000 bash` (por defecto 8080) |
-| Actualizar | ejecutar el mismo comando otra vez; conserva videos, carruseles y tokens |
+| Actualizar | ejecutar el mismo comando otra vez; conserva videos, carruseles, tokens y contraseña |
+| Cambiar la contraseña | editar `REELSTORE_ADMIN_PASSWORD` en `/etc/reelstore/reelstore.env` y `sudo systemctl restart reelstore` |
 | Estado y registros | `systemctl status reelstore` y `journalctl -u reelstore -f` |
 | Desinstalar | `sudo bash install.sh --uninstall` (añade `--purge` para borrar también los datos) |
 
 Los datos están en `/var/lib/reelstore` (`media/` y `db.json`).
 
-## Subir contenido y crear un carrusel
+## El panel de administración
 
-Con el token de administrador que mostró el instalador:
+Abre `http://IP:8080/admin/` y entra con el usuario y la contraseña que mostró el instalador (la sesión dura 12 horas; tras
+5 intentos fallidos se bloquea unos segundos).
 
-```bash
-ADMIN=<token-admin>; SERVER=http://IP:8080
-
-# subir (mp4, webm, mkv, mov, m4v, jpg, png, webp, gif)
-curl -X PUT -H "Authorization: Bearer $ADMIN" --data-binary @promo.mp4 "$SERVER/api/admin/media?name=promo.mp4"
-curl -X PUT -H "Authorization: Bearer $ADMIN" --data-binary @oferta.png "$SERVER/api/admin/media?name=oferta.png"
-
-# crear un carrusel horizontal con los ids devueltos
-curl -X POST -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" "$SERVER/api/admin/carousels" -d '{
-  "name": "Tienda",
-  "orientation": "landscape",
-  "active": true,
-  "transition": { "type": "fade", "durationMs": 600 },
-  "items": [
-    { "mediaId": "<id-del-video>" },
-    { "mediaId": "<id-de-la-imagen>", "durationMs": 8000, "transition": { "type": "slide-left", "durationMs": 400 } }
-  ]
-}'
-```
-
-- `orientation`: `landscape`, `portrait` o `any` (para cualquier pantalla).
-- `active: false` retira el carrusel de las pantallas sin borrarlo.
-- Las imágenes duran `durationMs` (o lo que diga la app); los videos se reproducen completos.
-- Transiciones: `none`, `fade`, `slide-left`, `slide-up`, `zoom`.
-- Otras rutas: `GET /api/admin/media`, `DELETE /api/admin/media/<id>`, `GET|PUT|DELETE /api/admin/carousels/<id>`.
+- **Resumen**: archivos, carruseles activos, pantallas conectadas en este momento, y los datos para conectar una pantalla
+  (dirección y token, con botón para copiarlos).
+- **Biblioteca**: arrastra videos e imágenes (mp4, webm, mkv, mov, m4v, jpg, png, webp, gif) o elígelos; ves el progreso, una
+  vista previa y en cuántos carruseles se usa cada archivo. Al eliminar uno avisa de dónde está en uso.
+- **Carruseles**: crea y edita carruseles con nombre, formato (horizontal, vertical o cualquier pantalla), activo/inactivo,
+  transición por defecto, orden del contenido, segundos por imagen y una transición distinta para cada elemento. El interruptor
+  de cada tarjeta activa o retira el carrusel al instante.
 
 En cuanto guardas un cambio, las pantallas conectadas lo reciben sin tocar nada.
 
+### Por API (scripts)
+
+Todo lo del panel también está disponible con el token de administrador que mostró el instalador:
+
+```bash
+ADMIN=<token-admin>; SERVER=http://IP:8080
+curl -X PUT -H "Authorization: Bearer $ADMIN" --data-binary @promo.mp4 "$SERVER/api/admin/media?name=promo.mp4"
+curl -X POST -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" "$SERVER/api/admin/carousels" -d '{
+  "name": "Tienda", "orientation": "landscape", "active": true,
+  "transition": { "type": "fade", "durationMs": 600 },
+  "items": [ { "mediaId": "<id>" }, { "mediaId": "<id>", "durationMs": 8000, "transition": { "type": "slide-left", "durationMs": 400 } } ]
+}'
+```
+
+Otras rutas: `GET /api/admin/status`, `GET|DELETE /api/admin/media[/id]`, `GET|PUT|DELETE /api/admin/carousels/<id>`.
+Transiciones: `none`, `fade`, `slide-left`, `slide-up`, `zoom`.
+
 ## La app (Android)
 
-1. Compila el APK en GitHub (Actions → *Android APK* → artefacto `reelstore-debug-apk`) o en local con `npm run android:debug`.
+1. Consigue el APK. **Sin firma propia**, igual que el de MediaMTX Panel: GitHub lo compila firmado con la clave de depuración
+   de Android, que se instala sin problemas activando «instalar apps desconocidas» (no sirve para publicar en Play Store).
+   - Versión: sube un tag (`git tag v0.1.0 && git push origin v0.1.0`) y GitHub crea un *release* en borrador con
+     `reelstore-v0.1.0-debug.apk` para que lo revises y publiques. La versión de la app sale del tag.
+   - Cada cambio al reproductor también compila uno: *Actions → Android APK → artefacto `reelstore-debug-apk`*.
+   - En local: `cd app && npm run android:debug` (necesita JDK 17+ y el Android SDK).
 2. Al abrirla por primera vez muestra los **Ajustes**: escribe la dirección del servidor (`192.168.1.10:8080`), el
-   **token del reproductor**, elige el formato de la pantalla y pulsa *Guardar*. *Probar conexión* comprueba ambos.
+   **token del reproductor** (lo ves en *Resumen → Conectar una pantalla* del panel), elige el formato de la pantalla y
+   pulsa *Guardar*. *Probar conexión* comprueba ambos.
 3. Vuelve al reproductor: descarga el contenido y empieza a reproducir.
 
 Para volver a los ajustes: **5 toques seguidos en la esquina superior derecha** (pide el PIN si lo configuraste).
@@ -79,6 +88,8 @@ silenciar videos, transición (según el servidor o una fija para todos), segund
 
 ```
 server/   servidor de contenido (Node, solo depende de ws) + install.sh
+  public/admin/  panel ya compilado (se versiona para que el instalador no necesite compilar)
+admin/    código del panel web: React + HeroUI + Tailwind
 app/      reproductor: React + HeroUI + Tailwind + Capacitor (web y Android)
   src/core/     lógica pura y probada: playlist, sincronización, caché, manifiesto, WebSocket
   src/player/   reproductor a pantalla completa con doble capa (actual + siguiente precargada)
@@ -89,19 +100,24 @@ CLAUDE.md reglas de producto y de diseño del proyecto
 ## Desarrollo
 
 ```bash
-cd server && npm install && npm test         # 12 pruebas contra un servidor real
+cd server && npm install && npm test         # pruebas contra un servidor real (subidas, Range, login, WebSocket)
+cd admin && npm install && npm test          # lógica del panel
+cd admin && npm run build                    # compila el panel hacia server/public/admin (hay que versionarlo)
 cd app && npm install && npm test            # pruebas de la lógica
 npm run dev                                  # http://localhost:5173
-npm run build && npm run e2e                 # servidor + videos + navegador de verdad (Playwright y ffmpeg)
+npm run build && npm run e2e                 # (en app/ y en admin/) servidor + navegador de verdad (Playwright y ffmpeg)
 ```
 
 ## Qué está verificado y qué no
 
-- Verificado: pruebas del servidor y de la lógica, y la prueba de extremo a extremo en un navegador (descarga, reproducción
-  desde el almacenamiento local, actualización en vivo, borrado de lo que ya no se usa, arranque sin servidor, controles y
-  gesto de ajustes). El instalador se probó instalando, ejecutando, actualizando y desinstalando.
+- Verificado: pruebas del servidor y de la lógica; pruebas de extremo a extremo en un navegador real tanto del reproductor
+  (descarga, reproducción local, actualización en vivo, arranque sin servidor, controles, gesto de ajustes) como del panel
+  (login, subida, editor de carruseles, interruptor de activo, avisos al borrar, móvil, sesión caducada). El instalador se
+  probó instalando, entrando al panel instalado, actualizando desde una versión sin panel y desinstalando.
 - **No verificado**: el APK en un dispositivo real (aquí no hay Android SDK; lo compila GitHub Actions), y el instalador
   bajo systemd (se probó en un entorno sin systemd, donde se instala pero no crea el servicio).
 - Limitaciones conocidas: el almacenamiento local usa la Cache API del WebView (suficiente para decenas de videos; para
   bibliotecas muy grandes convendría pasar a archivos nativos); la app no arranca sola al encender el dispositivo (Android 10+
-  lo restringe; en pantallas dedicadas se resuelve con modo quiosco/MDM); no hay panel web de administración todavía, solo la API.
+  lo restringe; en pantallas dedicadas se resuelve con modo quiosco/MDM); el panel no permite cambiar la contraseña desde la
+  interfaz (se edita en el archivo de configuración) ni tiene varios usuarios; sirve por HTTP simple, así que conviene usarlo
+  dentro de la red local o detrás de un proxy HTTPS.

@@ -1,11 +1,15 @@
 import { createServer } from "node:http";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { WebSocketServer } from "ws";
+import { createAuth, LoginError, sameSecret } from "./auth.js";
 import { Db } from "./db.js";
 import { buildManifest } from "./manifest.js";
 import { classify, extensionOf, ORIENTATIONS, parseCarousel, ValidationError } from "./model.js";
@@ -20,11 +24,17 @@ class HttpError extends Error {
   }
 }
 
-function same(a, b) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+const PUBLIC_DIR = fileURLToPath(new URL("../public", import.meta.url));
+const STATIC_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+};
 
 /**
  * Creates the content server.
@@ -32,27 +42,47 @@ function same(a, b) {
  * @param {object} options
  * @param {string} options.dataDir          where db.json and media/ live
  * @param {string} [options.playerToken]    token the players present; empty means players need no token
- * @param {string} [options.adminToken]     token for /api/admin/*; generated when missing (see `app.adminToken`)
+ * @param {string} [options.adminToken]     token for /api/admin/* (scripts); generated when missing (see `app.adminToken`)
+ * @param {string} [options.adminUser]      panel login user name, "admin" by default
+ * @param {string} [options.adminPassword]  panel login password; generated when missing (see `app.adminPassword`)
+ * @param {string} [options.publicDir]      folder with the built admin panel (served at /admin/)
  * @param {number} [options.maxUploadBytes] upload limit, 2 GiB by default
  */
-export async function createApp({ dataDir, playerToken = "", adminToken = "", maxUploadBytes = 2 * 1024 ** 3 }) {
+export async function createApp({
+  dataDir,
+  playerToken = "",
+  adminToken = "",
+  adminUser = "admin",
+  adminPassword = "",
+  publicDir = PUBLIC_DIR,
+  maxUploadBytes = 2 * 1024 ** 3,
+}) {
   const db = await new Db(dataDir).load();
   const admin = adminToken || randomBytes(18).toString("base64url");
+  const password = adminPassword || randomBytes(12).toString("base64url");
+  const auth = await createAuth({ dataDir, user: adminUser, password });
+  const startedAt = Date.now();
 
   /** Players connected through WebSocket: socket -> { orientation, version }. */
   const sockets = new Map();
 
-  const isAdmin = (req, url) => {
+  const bearer = (req) => {
     const header = req.headers.authorization ?? "";
-    return header.startsWith("Bearer ") && same(header.slice(7), admin);
+    return header.startsWith("Bearer ") ? header.slice(7) : "";
+  };
+
+  /** The admin token (scripts) or a session token from the panel's login. */
+  const isAdmin = (req) => {
+    const given = bearer(req);
+    return given !== "" && (sameSecret(given, admin) || auth.verify(given));
   };
 
   const isPlayer = (req, url) => {
-    if (isAdmin(req, url)) return true;
+    if (isAdmin(req)) return true;
     if (!playerToken) return true;
-    const header = req.headers.authorization ?? "";
-    const given = header.startsWith("Bearer ") ? header.slice(7) : (url.searchParams.get("token") ?? "");
-    return same(given, playerToken);
+    const given = bearer(req) || (url.searchParams.get("token") ?? "");
+    // The panel previews media with <video src>, which cannot send headers, so it passes its session in the query.
+    return sameSecret(given, playerToken) || auth.verify(url.searchParams.get("token"));
   };
 
   const orientationOf = (url) => {
@@ -101,7 +131,13 @@ export async function createApp({ dataDir, playerToken = "", adminToken = "", ma
       return socket.destroy();
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const state = { orientation, version: buildManifest(db, orientation).version, alive: true };
+      const state = {
+        orientation,
+        version: buildManifest(db, orientation).version,
+        alive: true,
+        address: req.socket.remoteAddress ?? "",
+        since: Date.now(),
+      };
       sockets.set(ws, state);
       ws.on("pong", () => (state.alive = true));
       ws.on("close", () => sockets.delete(ws));
@@ -139,6 +175,9 @@ export async function createApp({ dataDir, playerToken = "", adminToken = "", ma
     }
 
     if (path === "/health") return sendJson(res, 200, { ok: true });
+    if (path === "/") return void res.writeHead(302, { Location: "/admin/" }).end();
+    if (path === "/admin") return void res.writeHead(302, { Location: "/admin/" }).end();
+    if (path.startsWith("/admin/") && (req.method === "GET" || req.method === "HEAD")) return servePanel(req, res, path);
 
     // ---- player API
     if (path === "/api/v1/manifest" && req.method === "GET") {
@@ -151,11 +190,47 @@ export async function createApp({ dataDir, playerToken = "", adminToken = "", ma
     }
 
     // ---- admin API
+    if (path === "/api/admin/login" && req.method === "POST") return login(req, res);
     if (path.startsWith("/api/admin/")) {
-      if (!isAdmin(req, url)) throw new HttpError(401, "invalid admin token");
+      if (!isAdmin(req)) throw new HttpError(401, "invalid admin token or session");
       return handleAdmin(req, res, url, path.slice("/api/admin/".length));
     }
     throw new HttpError(404, "not found");
+  }
+
+  async function login(req, res) {
+    const body = await readJson(req);
+    try {
+      const session = auth.login(body?.username, body?.password, req.socket.remoteAddress ?? "");
+      return sendJson(res, 200, { ...session, user: adminUser });
+    } catch (error) {
+      if (!(error instanceof LoginError)) throw error;
+      if (error.retryAfterMs) res.setHeader("Retry-After", Math.ceil(error.retryAfterMs / 1000));
+      throw new HttpError(error.status, error.message);
+    }
+  }
+
+  /** The built admin panel: static files, HTML never cached, hashed assets cached for a year. */
+  async function servePanel(req, res, path) {
+    const relative = path === "/admin/" ? "index.html" : path.slice("/admin/".length);
+    const root = resolve(publicDir, "admin");
+    const file = resolve(root, relative);
+    if (file !== root && !file.startsWith(root + sep)) throw new HttpError(404, "not found");
+    let data;
+    try {
+      data = await readFile(file);
+    } catch {
+      throw new HttpError(404, "not found");
+    }
+    const type = STATIC_TYPES[extname(file)] ?? "application/octet-stream";
+    res.writeHead(200, {
+      "Content-Type": type,
+      "Content-Length": data.length,
+      "Cache-Control": relative.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+    });
+    res.end(req.method === "HEAD" ? undefined : data);
   }
 
   async function serveMedia(req, res, file) {
@@ -202,6 +277,17 @@ export async function createApp({ dataDir, playerToken = "", adminToken = "", ma
 
   async function handleAdmin(req, res, url, route) {
     const [collection, id] = route.split("/");
+
+    if (collection === "status" && req.method === "GET" && !id) {
+      return sendJson(res, 200, {
+        uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+        media: { count: db.media.length, bytes: db.media.reduce((sum, m) => sum + m.size, 0) },
+        carousels: { total: db.carousels.length, active: db.carousels.filter((c) => c.active).length },
+        // The admin may need it to set up a screen; the panel shows it behind a reveal button.
+        playerToken,
+        players: [...sockets.values()].map((s) => ({ orientation: s.orientation, address: s.address, since: s.since })),
+      });
+    }
 
     if (collection === "media") {
       if (req.method === "GET" && !id) return sendJson(res, 200, db.media);
@@ -297,6 +383,8 @@ export async function createApp({ dataDir, playerToken = "", adminToken = "", ma
     server,
     db,
     adminToken: admin,
+    adminUser,
+    adminPassword: password,
     listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
     close: async () => {
       clearInterval(heartbeat);
