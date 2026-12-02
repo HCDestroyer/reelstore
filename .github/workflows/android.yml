@@ -1,8 +1,10 @@
 name: Android APK
 
+# Builds the (debug-signed) APK on every change to the player, so a broken Android build shows up early.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    paths: ["app/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 jobs:
