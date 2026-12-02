@@ -33,6 +33,35 @@ generada, además del token que usan las pantallas. Todo queda guardado en `/etc
 
 Los datos están en `/var/lib/reelstore` (`media/` y `db.json`).
 
+## Detrás de Nginx Proxy Manager (o cualquier proxy inverso)
+
+Sirve para tener HTTPS y un dominio (`https://ads.tudominio.com`), sin puerto. En el *Proxy Host*:
+
+- **Forward:** `http`, la IP del servidor ReelStore y el puerto `8080`.
+- **Websockets Support:** activado (las pantallas reciben los cambios al instante por WebSocket).
+- **SSL:** certificado de Let's Encrypt y *Force SSL*.
+- Pestaña **Advanced**, para poder subir videos grandes:
+
+```nginx
+client_max_body_size 0;
+proxy_request_buffering off;
+proxy_read_timeout 3600s;
+proxy_send_timeout 3600s;
+```
+
+Y dile al servidor que confíe en el proxy, para que vea la dirección real de cada pantalla (en *Resumen*) y el límite de
+intentos del login se cuente por persona y no por proxy:
+
+```bash
+echo "REELSTORE_TRUST_PROXY=1" | sudo tee -a /etc/reelstore/reelstore.env
+sudo systemctl restart reelstore
+```
+
+(O al instalar: `... | sudo REELSTORE_TRUST_PROXY=1 REELSTORE_REF=... bash`.) Actívalo **solo** si el puerto 8080 no es
+accesible directamente por los clientes y hay un único proxy delante: el servidor toma la última dirección de
+`X-Forwarded-For`, la que añade el proxy. Si el proxy está en la misma máquina, puedes cerrar el acceso directo con
+`HOST=127.0.0.1` en ese mismo archivo. En la app de las pantallas escribe `https://ads.tudominio.com` como servidor.
+
 ## El panel de administración
 
 Abre `http://IP:8080/admin/` y entra con el usuario y la contraseña que mostró el instalador (la sesión dura 12 horas; tras

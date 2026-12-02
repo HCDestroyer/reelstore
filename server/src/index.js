@@ -9,6 +9,7 @@ const app = await createApp({
   adminToken: process.env.REELSTORE_ADMIN_TOKEN ?? "",
   adminUser: process.env.REELSTORE_ADMIN_USER || "admin",
   adminPassword: process.env.REELSTORE_ADMIN_PASSWORD ?? "",
+  trustProxy: ["1", "true", "yes"].includes((process.env.REELSTORE_TRUST_PROXY ?? "").toLowerCase()),
   maxUploadBytes: process.env.MAX_UPLOAD_MB ? Number(process.env.MAX_UPLOAD_MB) * 1024 * 1024 : undefined,
 });
 const address = await app.listen(port, host);

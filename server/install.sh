@@ -10,7 +10,8 @@
 # a systemd service. Running it again upgrades the code and keeps your data, tokens and password.
 #
 # Environment: REELSTORE_REF (branch or tag to download, default main), REELSTORE_REPO (owner/name),
-#              PORT (default 8080), REELSTORE_NO_SYSTEMD=1 (install only; for containers).
+#              PORT (default 8080), REELSTORE_TRUST_PROXY=1 (behind one reverse proxy),
+#              REELSTORE_NO_SYSTEMD=1 (install only; for containers).
 set -euo pipefail
 
 NAME=reelstore
@@ -145,6 +146,15 @@ if ! grep -q '^REELSTORE_ADMIN_PASSWORD=' "$ENV_FILE"; then
     echo "REELSTORE_ADMIN_USER=admin"
     echo "REELSTORE_ADMIN_PASSWORD=$(token)"
   } >>"$ENV_FILE"
+fi
+# Behind a reverse proxy (Nginx Proxy Manager...): REELSTORE_TRUST_PROXY=1 makes the server read the client address
+# from X-Forwarded-For. Only set it when ONE trusted proxy is in front, never when clients can reach the port directly.
+if [ -n "${REELSTORE_TRUST_PROXY:-}" ]; then
+  if grep -q '^REELSTORE_TRUST_PROXY=' "$ENV_FILE"; then
+    sed -i "s/^REELSTORE_TRUST_PROXY=.*/REELSTORE_TRUST_PROXY=$REELSTORE_TRUST_PROXY/" "$ENV_FILE"
+  else
+    echo "REELSTORE_TRUST_PROXY=$REELSTORE_TRUST_PROXY" >>"$ENV_FILE"
+  fi
 fi
 chmod 640 "$ENV_FILE"
 chgrp "$NAME" "$ENV_FILE"

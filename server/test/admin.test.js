@@ -124,3 +124,51 @@ test("the static route cannot read outside the panel folder", async () => {
   }
   assert.equal((await fetch(`${base}/admin/missing.js`)).status, 404);
 });
+
+const failLogin = (headers = {}) =>
+  fetch(`${base}/api/admin/login`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ username: "boss", password: "bad" }) });
+
+async function restart(options) {
+  await app.close();
+  app = await createApp({ dataDir: join(dir, "data"), adminToken: "tok", adminUser: "boss", adminPassword: "s3cret pass", playerToken: "player", publicDir, ...options });
+  const { port } = await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${port}`;
+}
+
+test("without trustProxy, X-Forwarded-For is ignored: forging it cannot dodge the login throttle", async () => {
+  for (let i = 0; i < 5; i++) await failLogin({ "X-Forwarded-For": `10.0.0.${i}` });
+  const res = await failLogin({ "X-Forwarded-For": "10.9.9.9" });
+  assert.equal(res.status, 429);
+});
+
+test("behind a trusted proxy, failures are counted per real client, not per proxy", async () => {
+  await restart({ trustProxy: true });
+  for (let i = 0; i < 5; i++) await failLogin({ "X-Forwarded-For": "203.0.113.7" });
+  assert.equal((await failLogin({ "X-Forwarded-For": "203.0.113.7" })).status, 429, "the abusive client is locked");
+  const other = await login("boss", "s3cret pass"); // direct address, a different "client"
+  assert.equal(other.status, 200, "everyone else is unaffected");
+  const viaProxy = await fetch(`${base}/api/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Forwarded-For": "198.51.100.4" },
+    body: JSON.stringify({ username: "boss", password: "s3cret pass" }),
+  });
+  assert.equal(viaProxy.status, 200);
+});
+
+test("behind a trusted proxy only the last entry counts, so a client cannot choose its own address", async () => {
+  await restart({ trustProxy: true });
+  // The client prepends fake addresses; the proxy appends the real one at the end.
+  for (let i = 0; i < 5; i++) await failLogin({ "X-Forwarded-For": `10.1.1.${i}, 203.0.113.9` });
+  assert.equal((await failLogin({ "X-Forwarded-For": "10.2.2.2, 203.0.113.9" })).status, 429);
+});
+
+test("behind a trusted proxy, the status shows the real address of each screen", async () => {
+  await restart({ trustProxy: true });
+  const { WebSocket } = await import("ws");
+  const ws = new WebSocket(`${base.replace("http", "ws")}/ws?orientation=landscape&token=player`, { headers: { "X-Forwarded-For": "192.0.2.50" } });
+  await new Promise((resolve) => ws.on("open", resolve));
+  await new Promise((r) => setTimeout(r, 50));
+  const status = await (await fetch(`${base}/api/admin/status`, { headers: bearer("tok") })).json();
+  assert.equal(status.players[0].address, "192.0.2.50");
+  ws.close();
+});

@@ -45,6 +45,7 @@ const STATIC_TYPES = {
  * @param {string} [options.adminToken]     token for /api/admin/* (scripts); generated when missing (see `app.adminToken`)
  * @param {string} [options.adminUser]      panel login user name, "admin" by default
  * @param {string} [options.adminPassword]  panel login password; generated when missing (see `app.adminPassword`)
+ * @param {boolean} [options.trustProxy]    behind ONE reverse proxy (Nginx, NPM): take the client address from X-Forwarded-For
  * @param {string} [options.publicDir]      folder with the built admin panel (served at /admin/)
  * @param {number} [options.maxUploadBytes] upload limit, 2 GiB by default
  */
@@ -54,6 +55,7 @@ export async function createApp({
   adminToken = "",
   adminUser = "admin",
   adminPassword = "",
+  trustProxy = false,
   publicDir = PUBLIC_DIR,
   maxUploadBytes = 2 * 1024 ** 3,
 }) {
@@ -65,6 +67,19 @@ export async function createApp({
 
   /** Players connected through WebSocket: socket -> { orientation, version }. */
   const sockets = new Map();
+
+  /**
+   * Who is really calling. Behind a trusted reverse proxy that is the LAST X-Forwarded-For entry: the proxy appends
+   * the address it saw, while anything before it was written by the client and can be forged. Without `trustProxy`
+   * the header is ignored, otherwise anyone could dodge the login throttle by inventing addresses.
+   */
+  const clientAddress = (req) => {
+    if (trustProxy) {
+      const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").pop()?.trim();
+      if (forwarded) return forwarded;
+    }
+    return req.socket.remoteAddress ?? "";
+  };
 
   const bearer = (req) => {
     const header = req.headers.authorization ?? "";
@@ -135,7 +150,7 @@ export async function createApp({
         orientation,
         version: buildManifest(db, orientation).version,
         alive: true,
-        address: req.socket.remoteAddress ?? "",
+        address: clientAddress(req),
         since: Date.now(),
       };
       sockets.set(ws, state);
@@ -201,7 +216,7 @@ export async function createApp({
   async function login(req, res) {
     const body = await readJson(req);
     try {
-      const session = auth.login(body?.username, body?.password, req.socket.remoteAddress ?? "");
+      const session = auth.login(body?.username, body?.password, clientAddress(req));
       return sendJson(res, 200, { ...session, user: adminUser });
     } catch (error) {
       if (!(error instanceof LoginError)) throw error;

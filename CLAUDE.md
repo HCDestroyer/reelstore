@@ -90,6 +90,13 @@ The same `app/` build also runs in a desktop browser (useful for development and
   tabs on a phone), Spanish strings in `admin/src/i18n/es.ts`, all network in `admin/src/api.ts`, pure logic in
   `admin/src/carousel.ts` with tests.
 
+## Behind a reverse proxy
+
+- `REELSTORE_TRUST_PROXY=1` (option `trustProxy`) makes `clientAddress()` in `server/src/app.js` use the **last** `X-Forwarded-For`
+  entry (the one the single trusted proxy appended; earlier ones are client-forged). It feeds the login throttle and the
+  player addresses in `/api/admin/status`. Off by default: with it off the header is ignored, so nobody can dodge the throttle.
+  Never enable it if clients can reach the port directly. Proxies need Websockets on and `client_max_body_size 0` (uploads).
+
 ## HeroUI v3 pitfalls found by testing (keep these)
 
 - `Switch` only renders its `<input role="switch">` inside `Switch.Content`. A switch with just `Switch.Control` is invisible to
