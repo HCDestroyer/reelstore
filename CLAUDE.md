@@ -1,6 +1,6 @@
 # ReelStore
 
-Digital-signage system. Three parts in one repository:
+Digital-signage system. Four parts in one repository:
 
 - `server/` — content server (Node 20+, one dependency: `ws`). Holds the media library, the carousels, serves a per-player
   **manifest**, serves the files (with HTTP Range), and tells connected players over WebSocket when something changed.
@@ -8,6 +8,8 @@ Digital-signage system. Three parts in one repository:
 - `admin/` — the web admin panel (React 19 + Vite + Tailwind v4 + HeroUI v3): login, dashboard, media library with
   uploads, carousel editor. **It builds into `server/public/admin/`, which is committed** so the installer needs no build
   step on the server. After changing anything in `admin/`, run `npm run build` there and commit the result (CI fails if stale).
+- `native/` — the **native Android player** (Kotlin, Media3 ExoPlayer, OkHttp, AndroidX Preference; no WebView). Same server contract
+  and behaviour as `app/`; see "Native player" below.
 - `app/` — the Android player (React 19 + Vite + Tailwind v4 + HeroUI v3, wrapped with Capacitor 7). It is configured with
   the server address, keeps its own copy of the content, and plays it full screen, in a loop, with configurable transitions.
 
@@ -301,3 +303,24 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - Release: pushing a tag `v*` builds the debug-signed APK (version from the tag) and attaches it to a draft release.
 - Not verified here: live streams on an Android WebView, the APK on a device, and `server/install.sh` under systemd (it was run without systemd).
   Say so when reporting; do not claim them.
+
+## Native player (`native/`)
+
+- Exists because old Android WebViews (Chrome 74) are a constant source of breakage. Application id `net.reelstore.nativeplayer`
+  (installs beside the WebView app), minSdk 23, signed with the same fixed debug key as `app/` (`../app/android/app/reelstore-debug.keystore`).
+- **Pure logic is in `core/` and mirrors `app/src/core`** (`ManifestParser.kt` = `manifest.ts`, `Playlist.kt` = `playlist.ts`,
+  `Priority.kt` = `priority.ts`, `Urls.kt` = `http.ts`/`playlists.ts`/backoff). **Change both sides together** when the contract
+  changes; JVM tests in `native/app/src/test` (`CoreTest.kt`) run with `./gradlew testDebugUnitTest` (they use `org.json:json`
+  because the JVM has no Android `org.json`).
+- Layers: `sync/SyncEngine` (manifest -> download -> sha256/size check -> prune only when all is in place; persisted manifest never
+  carries the priority) and `sync/UpdateSocket` (WebSocket `update` = fetch again, reconnect forever); `data/MediaStore` (files named by sha256,
+  temp + rename); `ui/LoopController` + `ui/Slot` (two ExoPlayer layers, `TextureView` so they can be animated; 250 ms tick;
+  streams: 8 s to become ready, 12 s stall, dead for 60 s; priority failure -> `onPriorityFailed` -> blocked 60 s);
+  `ui/PlayerActivity` (kiosk window flags, 5-tap corner gesture, PIN dialog, optional controls); `ui/SettingsActivity` (AndroidX Preference,
+  `res/xml/preferences.xml`).
+- **Settings order is a rule**: Estado, Conexión, Contenido, Reproducción, Dispositivo, Seguridad, then the "Zona de riesgo"
+  (clear stored content, reset, about) last; destructive actions always confirm and say what is lost. The WebView app's page
+  follows the same order (`app/src/pages/SettingsPage.tsx`, checked by the smoke e2e).
+- Strings are Spanish in `res/values/strings.xml`; code and comments in English.
+- **Not verified**: it compiles and its unit tests pass (also in CI: `native.yml`, `release.yml` attaches
+  `reelstore-native-<tag>-debug.apk`), but it has **never been run on a device or emulator**. Say so when reporting.

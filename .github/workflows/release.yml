@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 builds the Android APK and attaches it to a draft release for you to review and publish.
+# Pushing a tag such as v0.1.0 builds both Android APKs (web-based and native) and attaches them to a draft release for you to review and publish.
 # The APK is signed with the debug key (not a store release): Android installs it once "install unknown apps" is allowed.
 on:
   push:
@@ -44,8 +44,33 @@ jobs:
           name: apk
           path: reelstore-*-debug.apk
 
+  native:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android SDK packages
+        run: |
+          SDKM="$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests and debug APK (version taken from the tag)
+        run: ./gradlew testDebugUnitTest assembleDebug -PappVersion="${GITHUB_REF_NAME#v}" -PappCode="${GITHUB_RUN_NUMBER}"
+      - name: Name the APK after the version
+        run: cp app/build/outputs/apk/debug/app-debug.apk "../reelstore-native-${GITHUB_REF_NAME}-debug.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-native
+          path: reelstore-native-*-debug.apk
+
   publish:
-    needs: [apk]
+    needs: [apk, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

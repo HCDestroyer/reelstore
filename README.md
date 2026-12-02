@@ -246,10 +246,11 @@ Transiciones: `none`, `fade`, `slide-left`, `slide-up`, `zoom`.
 Para volver a los ajustes: **5 toques seguidos en la esquina superior derecha** (pide el PIN si lo configuraste).
 La pantalla no se apaga y el Android queda en modo inmersivo.
 
-Ajustes disponibles: servidor y token, formato (vertical/horizontal), **playlist** a reproducir, mostrar controles
-(anterior/pausa/siguiente al tocar), **sonido en los videos** (apagado por defecto), **puntos de posición** (puntos al pie que
-indican en qué elemento de la lista va), transición (según el servidor o una fija para todos), segundos por imagen,
-frecuencia de revisión, PIN y tema.
+Los ajustes están ordenados en bloques, de lo que se mira a lo que se toca poco: **Estado**, **Conexión** (servidor, token,
+probar), **Contenido** (formato, playlist, transmisión prioritaria, frecuencia de revisión), **Reproducción** (transición,
+segundos por imagen, sonido, puntos de posición, controles), **Dispositivo** (inicio automático y superposición, solo Android),
+**Seguridad** (PIN, tema) y, al final, una **zona de riesgo** con *Borrar contenido guardado* y *Restablecer ajustes*; las dos
+piden confirmación y dicen qué se pierde.
 
 **Dispositivo** (solo dentro de la app de Android):
 - **Iniciar al encender el dispositivo**: la app se abre sola cuando el equipo arranca, y se muestra sobre la pantalla de
@@ -264,6 +265,50 @@ Cuando no hay nada que reproducir (sin contenido, sin conexión al arrancar por 
 reproducir) la pantalla muestra un **salvapantallas**: el logo se mueve despacio y cambia de color, con el motivo en letra
 pequeña. Así no parece un video dañado y no se marcan las pantallas OLED.
 
+### App nativa (Kotlin + ExoPlayer)
+
+Además de la app basada en WebView hay una **app nativa** (`native/`) pensada para equipos con Android viejo o con un WebView
+que no se puede actualizar (por ejemplo una tablet Android 7 sin Play Store): no usa WebView, así que no depende de él.
+Reproduce con ExoPlayer (Media3), descarga con OkHttp y habla el mismo protocolo con el servidor (manifiesto, WebSocket,
+transmisiones en vivo, transmisión prioritaria, `?carousels=`, `caps=`), así que el servidor no cambia. Mismo comportamiento: la
+pantalla nunca espera a la red, doble capa (la actual y la siguiente ya cargada), transiciones, la lista no se reinicia al
+actualizar, una cámara caída se salta, salvapantallas cuando no hay nada.
+
+- **Se instala al lado de la otra** (`net.reelstore.nativeplayer`, otro id): puedes probarla sin tocar la que ya tienes.
+  Usa la misma clave de depuración, así que las versiones nuevas se instalan encima.
+- **Descarga**: en el *release* aparece `reelstore-native-vX.Y.Z-debug.apk` junto al otro APK; cada cambio en `native/` también
+  la compila (*Actions → Native player → artefacto `reelstore-native-debug-apk`*).
+- Los ajustes están en el mismo orden (Estado, Conexión, Contenido, Reproducción, Dispositivo, Seguridad) y se abren igual:
+  5 toques en la esquina superior derecha.
+- Local: `cd native && ./gradlew testDebugUnitTest assembleDebug` (JDK 17+ y Android SDK 35).
+- **Verificado**: la lógica (manifiesto, lista, relocalización, prioridad, URLs, reintentos) con pruebas JVM y que el APK compila.
+  **No verificado**: la app nativa **no se ha ejecutado en ningún dispositivo ni emulador**; hay que probarla en la tablet y
+  contarme qué falla (reproducción, transiciones, inicio automático, ajustes).
+
+### ¿Y una versión de escritorio (Windows, Linux)?
+
+El reproductor web ya corre en un navegador de escritorio, así que lo que falta es **empaquetarlo como programa** y darle
+comportamiento de pantalla dedicada:
+
+1. **Envoltorio con Electron** (recomendado): una ventana a pantalla completa y sin marcos que carga la app de `app/`, con
+   instaladores `.exe`/`.msi` para Windows y `.deb`/`.AppImage` para Linux. Chromium va incluido y actualizado, así que no hay
+   problema de versiones como en Android. Tauri es más ligero pero usa el WebView del sistema (en Linux depende de WebKitGTK,
+   que reproduce peor video y HLS); para video conviene Electron.
+2. **Almacenamiento**: el contenido hoy se guarda en la Cache API; en escritorio conviene una carpeta en disco (sin límite de
+   cuota del navegador) con la misma regla por sha256. Es el único cambio en `app/src/core/media.ts` y `cache.ts`.
+3. **Inicio automático**: Windows (carpeta de inicio o servicio/tarea programada al iniciar sesión) y Linux (`systemd --user` o
+   entrada de autostart), más «no suspender pantalla» (el equivalente al *keep awake*), ocultar el cursor y cerrar solo con una
+   combinación de teclas protegida por el PIN.
+4. **Ajustes**: no hay 5 toques en una esquina; se abren con una combinación de teclas (p. ej. Ctrl+Shift+S) o con el mismo gesto
+   si la pantalla es táctil.
+5. **Códecs**: Electron incluye H.264 en sus compilaciones oficiales en Windows y Linux; HLS ya funciona con hls.js.
+6. **Distribución y firma**: sin firma, Windows muestra SmartScreen; para evitarlo hace falta un certificado de firma de código.
+   El actualizador automático (electron-updater) puede apuntar a los *releases* de GitHub.
+7. **Un solo CI**: añadir al `release.yml` un trabajo que compile los instaladores y los adjunte al mismo *release*.
+
+Estimación: un envoltorio mínimo (ventana, pantalla completa, almacenamiento en disco, inicio automático, instaladores) es un
+trabajo pequeño porque la lógica ya es común; lo costoso es probarlo en máquinas reales (Windows y Linux).
+
 ## Estructura
 
 ```
@@ -271,6 +316,7 @@ server/   servidor de contenido (Node, solo depende de ws) + install.sh
   public/admin/  panel ya compilado (se versiona para que el instalador no necesite compilar)
 admin/    código del panel web: React + HeroUI + Tailwind
 app/      reproductor: React + HeroUI + Tailwind + Capacitor (web y Android)
+native/   reproductor Android nativo: Kotlin + ExoPlayer, sin WebView (lógica en core/, con pruebas JVM)
   src/core/     lógica pura y probada: playlist, sincronización, caché, manifiesto, WebSocket
   src/player/   reproductor a pantalla completa con doble capa (actual + siguiente precargada)
   src/pages/    ajustes y PIN
