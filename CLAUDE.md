@@ -155,6 +155,38 @@ The same `app/` build also runs in a desktop browser (useful for development and
   as soon as the user edits a field.
 - Toasts go at `top end` so they never cover the bottom tabs on a phone.
 
+## Live streams
+
+- A **stream** (`db.streams`: name, url, `mode` auto|direct|server, `transcode`, owner, `groupIds`) is a playlist item: items are
+  `{ mediaId }` **or** `{ streamId }`, never both (`parseCarousel` in `server/src/model.js`). Same sharing rules as media
+  (`canSee`, `canViewStream`); **only administrators create or edit streams** (the server opens the addresses it is given).
+- **`via`** (`viaOf`): HLS and plain http(s) video are `direct` (the screen opens the source); RTMP, SRT, RTSP and UDP are always
+  `server` (`server/src/live.js` converts them to HLS with ffmpeg); `mode: "server"` can force it for HLS too. Screens get
+  `/live/<id>/index.m3u8` for `server` streams and never learn the source address or its password.
+- **Address safety is the point of `parseStream`**: only the schemes in `STREAM_SCHEMES` and a host are accepted, no whitespace or
+  control characters, and ffmpeg is always started with an argument array (never a shell) and `-protocol_whitelist` listing no
+  `file`/`concat`/`pipe`/`subfile`/`data`. Tests: `live.test.js` ("addresses ffmpeg could abuse" and the whitelist test) fail if you
+  weaken either; mutate them to check after touching this code. Whoever can use but not manage a stream sees its URL with the
+  credentials masked (`maskUrl`), and the panel's list masks them for everyone (the editor shows them complete).
+- **Gateway lifecycle** (`createLive`): the first playlist request starts ffmpeg and waits for the first segment (502 + `Retry-After`
+  with ffmpeg's reason if it never comes); every request touches it; it stops after `liveIdleSeconds` without requests and its
+  work folder (`<data>/live/<id>`) is removed (also emptied at start); a dead process is restarted by the next request; editing
+  the address restarts it; deleting the stream stops it. `liveMaxStreams` caps concurrent conversions (503). `/live/*` goes
+  through `playerAccess` + `streamAllowed`: a screen token can only watch streams in playlists it is allowed.
+- A `?token=` on the playlist request is copied onto every segment line (a `<video>`/hls.js cannot add headers to segment requests).
+- **Compatibility**: the manifest only includes stream items when the screen sends `caps=stream` (`capsOf`); older apps would reject
+  an unknown item type and lose all content. The app's `manifestQuery` always sends it. Keep this gate for any future item type.
+- **Player** (`app/src/player`): streams are not downloaded (`wantedItems` is files only; `buildPlaylist` treats streams as always
+  ready; `contentKey` replaces sha256 where identity matters). `hls.ts` loads hls.js **lazily** (initial bundle must stay under
+  the budget) and falls back to native HLS; a stream is opened while it waits hidden and jumps to the live edge when it appears;
+  it fails after a start timeout (15 s) or a 12 s stall, and `Player.advance` skips a stream that is not ready (8 s) and leaves it
+  out for 60 s (`DEAD_STREAM_MS`) so one dead camera does not delay every cycle. A lone dead stream ends in the screensaver.
+- **Panel**: `StreamsPage`/`StreamEditor` (test, preview, sharing), `StreamPicker` + tabs in the playlist editor, `LiveVideo`
+  (hls.js, lazy) for previews; direct streams need their own list entry to be previewed inside a playlist.
+- ffmpeg is optional: without it only direct HLS works and the panel says so (`GET /api/admin/streams/capabilities`).
+  `reelstore install-ffmpeg`, `doctor` and `config` (`FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS`) cover it. Server tests use
+  `test/fake-ffmpeg.mjs` for determinism and `live.real.test.js` (skipped without ffmpeg) for real RTMP/SRT/HLS sources.
+
 ## Screens, tokens and playlists
 
 - A **device token** (`rs_…`, made in the panel's *Pantallas*, stored in `db.json`) limits a screen to its `carouselIds`:
@@ -218,8 +250,11 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - Admin: vitest for `src/*.ts`; `admin/e2e/panel.e2e.cjs` drives login, changing the password, users and groups, the library
   (categories, bulk move, search, rename), playlists (create, preview, share, duplicate, delete), screen tokens, a second user
   seeing only what is shared with them, the phone layout, logout and an expired session.
-- App: vitest for `core/`; `app/e2e/smoke.e2e.cjs` drives the real thing (download → local playback → live update →
-  offline reboot → controls → hidden settings gesture).
+- App: vitest for `core/` and `player/hls.ts`; `app/e2e/smoke.e2e.cjs` drives the real thing (download → local playback → live
+  update → offline reboot → controls → hidden settings gesture) and `app/e2e/live.e2e.cjs` plays real streams (HLS direct, RTMP
+  through the server, a mixed loop, a dead camera skipped, the screensaver for a lone dead one).
+- Admin e2e also covers streams (create, test, preview, add to a playlist, a user who cannot manage them and never sees the
+  password).
 - Release: pushing a tag `v*` builds the debug-signed APK (version from the tag) and attaches it to a draft release.
-- Not verified here: the APK on a device, and `server/install.sh` under systemd (it was run without systemd).
+- Not verified here: live streams on an Android WebView, the APK on a device, and `server/install.sh` under systemd (it was run without systemd).
   Say so when reporting; do not claim them.

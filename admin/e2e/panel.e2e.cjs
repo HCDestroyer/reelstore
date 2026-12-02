@@ -1,9 +1,10 @@
 // End-to-end test of the admin panel: real server, real browser, real uploads, several users.
 //   npm run build && npm run e2e      (needs Playwright, ffmpeg and `npm install` in ../server)
 const { spawn, execFileSync } = require("node:child_process");
-const { mkdtempSync } = require("node:fs");
+const { existsSync, mkdirSync, mkdtempSync, readFileSync } = require("node:fs");
+const { createServer } = require("node:http");
 const { tmpdir } = require("node:os");
-const { join, resolve } = require("node:path");
+const { extname, join, resolve } = require("node:path");
 const { chromium } = require("playwright");
 
 const PORT = 8124;
@@ -53,6 +54,18 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=320x180:r=25:d=2", "-c:v", "libvpx", join(work, "clip.webm")]);
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=green:s=320x180", "-frames:v", "1", join(work, "poster.png")]);
 
+  // A "camera": a short HLS recording served with CORS, as a camera's own web server would.
+  const hlsDir = join(work, "hls");
+  mkdirSync(hlsDir);
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15:duration=8", "-c:v", "libx264", "-preset", "ultrafast", "-g", "15", "-pix_fmt", "yuv420p", "-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_segment_filename", join(hlsDir, "seg_%03d.ts"), join(hlsDir, "index.m3u8")]);
+  const mime = { ".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t" };
+  const camera = createServer((req, res) => {
+    const file = join(hlsDir, req.url.split("?")[0].slice(1));
+    if (!file.startsWith(hlsDir) || !existsSync(file)) return void res.writeHead(404, { "Access-Control-Allow-Origin": "*" }).end();
+    res.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream", "Access-Control-Allow-Origin": "*" }).end(readFileSync(file));
+  });
+  await new Promise((r) => camera.listen(8129, "127.0.0.1", r));
+
   server = spawn("node", ["src/index.js"], {
     cwd: resolve(__dirname, "../../server"),
     env: { ...process.env, PORT: String(PORT), DATA_DIR: join(work, "data"), REELSTORE_ADMIN_TOKEN: STATIC, REELSTORE_TOKEN: "player-e2e", REELSTORE_ADMIN_USER: "boss", REELSTORE_ADMIN_PASSWORD: ROOT_PASSWORD },
@@ -88,7 +101,7 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
 
   // ------------------------------------------------- 2. Menu: grouped, with the account at the bottom
   const sidebar = page.locator("aside");
-  for (const label of ["Resumen", "Biblioteca", "Playlists", "Pantallas", "Grupos", "Usuarios"]) {
+  for (const label of ["Resumen", "Biblioteca", "Transmisiones", "Playlists", "Pantallas", "Grupos", "Usuarios"]) {
     check(await sidebar.getByRole("link", { name: label, exact: true }).isVisible(), `sidebar has "${label}"`);
   }
   check((await sidebar.getByText("Contenido", { exact: true }).count()) === 1, "the sidebar is organised in sections");
@@ -238,6 +251,94 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   check(true, "the preview opens from the playlist card too");
   await page.keyboard.press("Escape");
 
+  // ------------------------------------------------------------ 6c. Live streams
+  await sidebar.getByRole("link", { name: "Transmisiones", exact: true }).click();
+  await page.getByRole("heading", { name: "Transmisiones" }).waitFor();
+  check((await page.getByText("Falta ffmpeg en el servidor").count()) === 0, "no ffmpeg warning when the server has it");
+  await page.getByRole("button", { name: "Nueva transmisión" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("Cámara HLS");
+  await page.getByRole("dialog").getByLabel("Dirección de la fuente").fill("file:///etc/passwd");
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("No es una dirección válida").waitFor();
+  check(true, "an address that is not a stream (a local file) is refused in the form");
+  await page.getByRole("dialog").getByLabel("Dirección de la fuente").fill("http://127.0.0.1:8129/index.m3u8");
+  await page.getByRole("dialog").getByText("HLS", { exact: true }).waitFor();
+  await page.getByRole("dialog").getByText("Directa", { exact: true }).waitFor();
+  check(true, "the form tells how it will be delivered (HLS, directly)");
+  await page.getByRole("button", { name: "Probar conexión" }).click();
+  await page.getByText("La fuente responde.").waitFor({ timeout: 15000 });
+  check(true, "testing an HLS source succeeds");
+  await tick(page, "Equipo");
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Transmisión guardada").first().waitFor();
+
+  await page.getByRole("button", { name: "Nueva transmisión" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("Cámara RTMP");
+  await page.getByRole("dialog").getByLabel("Dirección de la fuente").fill("rtmp://user:secret@127.0.0.1:19361/live/x");
+  await page.getByRole("dialog").getByText("Por el servidor", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Probar conexión" }).click();
+  await page.getByText("No se pudo leer la fuente").waitFor({ timeout: 25000 });
+  check(true, "testing a source that is down says so, with the reason");
+  await tick(page, "Equipo");
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Transmisión guardada").first().waitFor();
+  check((await page.locator("code", { hasText: "127.0.0.1:19361" }).innerText()).includes("secret") === false, "even the administrator's list hides the source's password");
+  const streams = (await api("streams")).body;
+  check(streams.length === 2 && streams.find((x) => x.name === "Cámara RTMP").via === "server" && streams.find((x) => x.name === "Cámara HLS").via === "direct", "both streams are saved with the right delivery");
+
+  await page.getByRole("button", { name: "Vista previa" }).first().click();
+  await page.getByRole("heading", { name: /Vista previa: / }).waitFor();
+  await page.waitForFunction(() => { const v = document.querySelector("[role=dialog] video"); return v && v.readyState >= 2 && v.currentTime > 0.3; }, null, { timeout: 25000 });
+  check(true, "a stream can be watched in the panel (hls.js)");
+  await page.screenshot({ path: join(work, "stream-preview.png") });
+  await page.keyboard.press("Escape");
+
+  // A playlist with the stream in it.
+  await sidebar.getByRole("link", { name: "Playlists", exact: true }).click();
+  await page.getByRole("button", { name: "Nueva playlist" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("Con transmisión");
+  await page.getByRole("button", { name: "Añadir contenido" }).first().click();
+  await page.getByRole("button", { name: "Transmisiones", exact: true }).click();
+  await page.getByRole("button", { name: "Añadir transmisión: Cámara HLS" }).click();
+  await page.getByText("EN VIVO").first().waitFor();
+  await page.getByText("Una transmisión sola en la lista no termina nunca.").waitFor();
+  check(true, "a stream is added to a playlist as an item marked EN VIVO, with its own seconds help");
+  await page.getByLabel("Segundos en pantalla").fill("20");
+  await page.getByRole("dialog").getByRole("button", { name: "Vista previa" }).click();
+  await page.getByRole("heading", { name: "Vista previa: Con transmisión" }).waitFor();
+  await page.waitForFunction(() => { const v = document.querySelector(".preview-fade video"); return v && v.readyState >= 2; }, null, { timeout: 25000 });
+  check(true, "the playlist preview plays the live stream too");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Playlist guardada").first().waitFor();
+  const withStream = (await api("carousels")).body.find((c) => c.name === "Con transmisión");
+  check(withStream.items.length === 1 && withStream.items[0].streamId && !withStream.items[0].mediaId && withStream.items[0].durationMs === 20000, "the playlist item is a stream with its seconds");
+
+  // A normal user sees the shared streams, cannot add or change them, and never sees the source's password.
+  const anaContext2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const anaPage2 = await anaContext2.newPage();
+  watch(anaPage2);
+  await login(anaPage2, "ana", "ana-password");
+  await anaPage2.getByRole("heading", { name: "Resumen" }).waitFor();
+  await anaPage2.locator("aside").getByRole("link", { name: "Transmisiones", exact: true }).click();
+  await anaPage2.getByText("Cámara RTMP").waitFor();
+  check((await anaPage2.getByRole("button", { name: "Nueva transmisión" }).count()) === 0, "a normal user cannot add streams");
+  check((await anaPage2.getByRole("button", { name: /^Eliminar: / }).count()) === 0 && (await anaPage2.getByRole("button", { name: "Editar" }).count()) === 0, "nor edit or delete the shared ones");
+  check((await anaPage2.content()).includes("secret") === false, "the password in the source address is never shown to her");
+  const anaToken = JSON.parse(await anaPage2.evaluate(() => localStorage.getItem("reelstore:admin-session"))).state.token;
+  const anaStreams = (await api("streams", "GET", undefined, anaToken)).body;
+  check(anaStreams.length === 2 && anaStreams.every((x) => !x.url.includes("secret") && x.canManage === false), "and the API hides it too");
+  await anaContext2.close();
+
+  // Deleting a stream asks first and takes it out of the playlists.
+  await page.getByRole("link", { name: "Transmisiones", exact: true }).first().click();
+  await page.getByRole("button", { name: "Eliminar: Cámara HLS" }).click();
+  await page.getByText("se quitará de 1 playlist(s)").waitFor();
+  await page.getByRole("button", { name: "Eliminar", exact: true }).last().click();
+  await page.getByText("Transmisión eliminada").first().waitFor();
+  check((await api("carousels")).body.find((c) => c.name === "Con transmisión").items.length === 0, "deleting a stream removes it from the playlists that used it");
+  await api("streams/" + streams.find((x) => x.name === "Cámara RTMP").id, "DELETE");
+
   // ----------------------------------------------------------- 7. Screens: a token with chosen playlists
   await sidebar.getByRole("link", { name: "Pantallas", exact: true }).click();
   await page.getByRole("button", { name: "Nuevo token" }).click();
@@ -317,6 +418,7 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   check(errors.length === 0, `no uncaught page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   console.log(`screenshots in ${work}`);
   await browser.close();
+  camera.close();
 })()
   .then(() => {
     server.kill();

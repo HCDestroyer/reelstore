@@ -168,7 +168,7 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
     return () => document.removeEventListener("visibilitychange", read);
   }, []);
 
-  const wanted = new Set(player.manifest?.carousels.flatMap((c) => c.items.map((i) => i.sha256)));
+  const wanted = new Set(player.manifest?.carousels.flatMap((c) => c.items.flatMap((i) => (i.type === "stream" ? [] : [i.sha256]))));
   const statusLabel = { idle: t.settings.statusIdle, syncing: t.settings.statusSyncing, online: t.settings.statusOnline, offline: t.settings.statusOffline }[player.status];
 
   return (

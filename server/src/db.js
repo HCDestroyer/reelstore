@@ -18,6 +18,7 @@ export class Db {
     this.groups = [];
     this.categories = [];
     this.media = [];
+    this.streams = [];
     this.carousels = [];
     this.tokens = [];
     this.#queue = Promise.resolve();
@@ -28,7 +29,7 @@ export class Db {
     await mkdir(this.mediaDir, { recursive: true });
     try {
       const data = JSON.parse(await readFile(this.file, "utf8"));
-      for (const key of ["users", "groups", "categories", "media", "carousels", "tokens"]) {
+      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens"]) {
         this[key] = Array.isArray(data[key]) ? data[key] : [];
       }
     } catch (error) {
@@ -48,6 +49,10 @@ export class Db {
       m.categoryId ??= null;
       m.groupIds ??= [];
     }
+    for (const s of this.streams) {
+      s.ownerId ??= ownerId;
+      s.groupIds ??= [];
+    }
     for (const c of this.carousels) {
       c.ownerId ??= ownerId;
       c.groupIds ??= [];
@@ -62,6 +67,7 @@ export class Db {
         groups: this.groups,
         categories: this.categories,
         media: this.media,
+        streams: this.streams,
         carousels: this.carousels,
         tokens: this.tokens,
       },
@@ -108,12 +114,21 @@ export class Db {
     return removed;
   }
 
+  /** Removes a stream, and its items from every playlist. */
+  removeStream(id) {
+    const index = this.streams.findIndex((s) => s.id === id);
+    if (index < 0) return null;
+    const [removed] = this.streams.splice(index, 1);
+    for (const carousel of this.carousels) carousel.items = carousel.items.filter((i) => i.streamId !== id);
+    return removed;
+  }
+
   /** Deleting a group un-shares everything that was shared with it. */
   removeGroup(id) {
     const index = this.groups.findIndex((g) => g.id === id);
     if (index < 0) return null;
     const [removed] = this.groups.splice(index, 1);
-    for (const r of [...this.media, ...this.carousels]) r.groupIds = r.groupIds.filter((g) => g !== id);
+    for (const r of [...this.media, ...this.streams, ...this.carousels]) r.groupIds = r.groupIds.filter((g) => g !== id);
     return removed;
   }
 
@@ -131,7 +146,7 @@ export class Db {
     const index = this.users.findIndex((u) => u.id === id);
     if (index < 0) return null;
     const [removed] = this.users.splice(index, 1);
-    for (const r of [...this.media, ...this.carousels, ...this.tokens, ...this.categories]) if (r.ownerId === id) r.ownerId = successorId;
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories]) if (r.ownerId === id) r.ownerId = successorId;
     for (const g of this.groups) g.memberIds = g.memberIds.filter((m) => m !== id);
     return removed;
   }

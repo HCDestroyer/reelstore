@@ -11,6 +11,7 @@
 #
 # Environment: REELSTORE_REF (branch or tag to download, default main), REELSTORE_REPO (owner/name),
 #              PORT (default 8080), REELSTORE_TRUST_PROXY=1 (behind one reverse proxy),
+#              REELSTORE_INSTALL_FFMPEG=1 (also install ffmpeg, for RTMP/SRT/RTSP live sources),
 #              REELSTORE_NO_SYSTEMD=1 (install only; for containers), REELSTORE_QUIET=1 (no summary).
 #
 # It also installs the `reelstore` command (status, logs, upgrade, rollback, backup, restore, config, doctor...).
@@ -176,6 +177,21 @@ CONFIG
 chown -R root:root "$APP_DIR"
 chown -R "$NAME":"$NAME" "$DATA_DIR"
 
+# ---- ffmpeg: only needed for live streams from RTMP, SRT, RTSP or UDP sources (HLS streams work without it)
+if ! command -v ffmpeg >/dev/null 2>&1 && [ -n "${REELSTORE_INSTALL_FFMPEG:-}" ]; then
+  say "Installing ffmpeg (REELSTORE_INSTALL_FFMPEG is set)"
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null || true
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q ffmpeg >/dev/null 2>&1 || dnf install -y -q ffmpeg-free >/dev/null 2>&1 || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q ffmpeg >/dev/null 2>&1 || true
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache ffmpeg >/dev/null 2>&1 || true
+  fi
+  command -v ffmpeg >/dev/null 2>&1 || echo "  warning: ffmpeg could not be installed; install it by hand for RTMP/SRT/RTSP streams"
+fi
+
 # ---- configuration: tokens are made once and kept
 FIRST_RUN=0
 token() { head -c 24 /dev/urandom | base64 | tr -d '=+/\n' | cut -c1-24; }
@@ -282,6 +298,9 @@ echo "  Scripts can use the admin token instead of the login: $REELSTORE_ADMIN_T
 echo "  Tokens and settings are kept in $ENV_FILE; run this installer again to upgrade."
 echo "  Users and passwords live in the panel (and in $DATA_DIR); list or reset them with: sudo reelstore users"
 echo "  Manage the server with the reelstore command: sudo reelstore status | logs | upgrade | backup | doctor"
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "  Live streams: RTMP, SRT, RTSP and UDP sources need ffmpeg (HLS works without it): sudo reelstore install-ffmpeg"
+fi
 # A running service does not mean it is reachable: a host firewall often blocks the new port.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   echo "  Firewall (ufw) is active: open the port with   sudo ufw allow $PORT/tcp"

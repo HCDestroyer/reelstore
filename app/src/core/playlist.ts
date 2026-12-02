@@ -1,4 +1,4 @@
-import type { Manifest, PlayItem, Transition, TransitionType } from "./types";
+import { contentKey, isFile, type FileItem, type Manifest, type PlayItem, type Transition, type TransitionType } from "./types";
 
 export const DEFAULT_IMAGE_MS = 10_000;
 
@@ -9,7 +9,7 @@ export interface PlaylistOptions {
   forcedTransitionMs: number;
   /** Used for images the server gave no duration to. */
   imageMs: number;
-  /** When set, only items whose sha256 is in the set (i.e. already stored on the device) are playable. */
+  /** When set, files are playable only if their sha256 is in the set (stored on the device). Streams need no download. */
   ready?: ReadonlySet<string>;
 }
 
@@ -19,14 +19,14 @@ export function buildPlaylist(manifest: Manifest | null, options: PlaylistOption
   const out: PlayItem[] = [];
   for (const carousel of manifest.carousels) {
     carousel.items.forEach((item, index) => {
-      if (options.ready && !options.ready.has(item.sha256)) return;
+      if (options.ready && isFile(item) && !options.ready.has(item.sha256)) return;
       const transition: Transition =
         options.transitionMode === "server"
           ? (item.transition ?? carousel.transition)
           : { type: options.transitionMode, durationMs: options.transitionMode === "none" ? 0 : options.forcedTransitionMs };
       out.push({
         ...item,
-        key: `${carousel.id}/${index}/${item.sha256}`,
+        key: `${carousel.id}/${index}/${contentKey(item)}`,
         carouselId: carousel.id,
         transition,
         durationMs: item.durationMs ?? options.imageMs,
@@ -49,8 +49,8 @@ export function relocate(next: readonly PlayItem[], current: PlayItem | undefine
   if (current) {
     const byKey = next.findIndex((i) => i.key === current.key);
     if (byKey >= 0) return byKey;
-    const bySha = next.findIndex((i) => i.sha256 === current.sha256);
-    if (bySha >= 0) return bySha;
+    const byContent = next.findIndex((i) => contentKey(i) === contentKey(current));
+    if (byContent >= 0) return byContent;
   }
   return Math.min(Math.max(previousIndex, 0), next.length - 1);
 }
@@ -66,11 +66,11 @@ export function indexAfter(list: readonly PlayItem[], current: PlayItem, current
   return Math.min(Math.max(currentIndex, 0), list.length - 1);
 }
 
-/** The media (by sha256) that must be on the device for this manifest. */
-export function wantedItems(manifest: Manifest | null) {
-  const seen = new Map<string, Manifest["carousels"][number]["items"][number]>();
+/** The files (by sha256) that must be on the device for this manifest. Live streams are not stored. */
+export function wantedItems(manifest: Manifest | null): FileItem[] {
+  const seen = new Map<string, FileItem>();
   for (const carousel of manifest?.carousels ?? []) {
-    for (const item of carousel.items) if (!seen.has(item.sha256)) seen.set(item.sha256, item);
+    for (const item of carousel.items) if (isFile(item) && !seen.has(item.sha256)) seen.set(item.sha256, item);
   }
   return [...seen.values()];
 }

@@ -72,10 +72,64 @@ export interface MediaBrief {
   size: number;
 }
 
+/** An item is a file (`mediaId`) or a live stream (`streamId`), never both. */
 export interface CarouselItem {
-  mediaId: string;
+  mediaId?: string;
+  streamId?: string;
   durationMs?: number;
   transition?: Transition;
+}
+
+export type StreamProtocol = "hls" | "http" | "rtmp" | "rtsp" | "srt" | "udp";
+/** How screens get a stream: `auto` decides from the address. */
+export type StreamMode = "auto" | "direct" | "server";
+
+/** What a playlist item shows about its stream, even when the stream is not in the viewer's own list. */
+export interface StreamBrief {
+  id: string;
+  name: string;
+  protocol: StreamProtocol | null;
+  via: "direct" | "server";
+}
+
+export interface Stream {
+  id: string;
+  name: string;
+  /** The real address for people who manage it; with the password hidden for those it is only shared with. */
+  url: string;
+  mode: StreamMode;
+  transcode: boolean;
+  protocol: StreamProtocol | null;
+  via: "direct" | "server";
+  ownerId: string;
+  ownerName: string;
+  groupIds: string[];
+  createdAt: string;
+  usedIn: number;
+  mine: boolean;
+  canManage: boolean;
+  /** Only for streams the server converts: is it being converted right now. */
+  live: { running: boolean; since: number | null; lastAccess: number | null; error: string | null };
+}
+
+export interface StreamDraft {
+  name: string;
+  url: string;
+  mode: StreamMode;
+  transcode: boolean;
+  groupIds?: string[];
+}
+
+export interface StreamCapabilities {
+  ffmpeg: boolean;
+  version: string;
+  protocols: { rtmp: boolean; srt: boolean; rtsp: boolean };
+  maxStreams: number;
+}
+
+export interface StreamTestResult {
+  ok: boolean;
+  error?: string;
 }
 
 export interface Carousel {
@@ -84,7 +138,7 @@ export interface Carousel {
   active: boolean;
   orientation: CarouselOrientation;
   transition: Transition;
-  items: (CarouselItem & { media: MediaBrief | null })[];
+  items: (CarouselItem & { media: MediaBrief | null; stream: StreamBrief | null })[];
   ownerId: string;
   ownerName: string;
   /** Groups it is shared with. */

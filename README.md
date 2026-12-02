@@ -53,8 +53,9 @@ El instalador deja un comando `reelstore` para manejar el servidor sin recordar 
 | `reelstore backup [--media] [--out ARCHIVO]` | respaldo de la base de datos, la clave de sesión y la configuración; con `--media` también los videos e imágenes. Se guarda en `/var/backups/reelstore` |
 | `reelstore restore ARCHIVO [--config]` | restaura un respaldo (antes hace uno de seguridad). Rechaza archivos con rutas raras. Con `--config` restaura también la configuración y los tokens |
 | `reelstore config` | muestra la configuración (los secretos recortados) |
-| `reelstore config set CLAVE VALOR` | cambia `PORT`, `HOST`, `REELSTORE_TRUST_PROXY` o `MAX_UPLOAD_MB`, validándolo, y reinicia |
-| `reelstore config unset CLAVE` | quita `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB` o `REELSTORE_ADMIN_PASSWORD` |
+| `reelstore config set CLAVE VALOR` | cambia `PORT`, `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB`, `FFMPEG_PATH`, `LIVE_MAX_STREAMS` o `LIVE_IDLE_SECONDS`, validándolo, y reinicia |
+| `reelstore config unset CLAVE` | quita `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB`, `FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS` o `REELSTORE_ADMIN_PASSWORD` |
+| `reelstore install-ffmpeg` | instala ffmpeg (apt, dnf, yum o apk): hace falta para transmisiones RTMP, SRT, RTSP y UDP |
 | `reelstore token rotate player\|admin` | cambia el token compartido de las pantallas o el de administración (scripts) |
 | `reelstore users` / `passwd USUARIO [CLAVE]` | lista usuarios del panel / cambia una contraseña (cierra sus sesiones) |
 | `reelstore version` | versión instalada |
@@ -103,7 +104,8 @@ accesible directamente por los clientes y hay un único proxy delante: el servid
 Abre `http://IP:8080/admin/` y entra con el usuario `admin` y la contraseña inicial que mostró el instalador (la sesión dura
 12 horas; tras 5 intentos fallidos se bloquea unos segundos). **Cámbiala enseguida en *Mi cuenta*.**
 
-El menú está agrupado: *General* (Resumen), *Contenido* (Biblioteca, Playlists), *Pantallas* y *Equipo* (Grupos, Usuarios).
+El menú está agrupado: *General* (Resumen), *Contenido* (Biblioteca, Transmisiones, Playlists), *Pantallas* y *Equipo* (Grupos,
+Usuarios).
 Abajo tienes tu cuenta, el tema claro/oscuro y cerrar sesión. En el teléfono quedan cuatro pestañas y **Más** con el resto.
 
 - **Resumen**: archivos, playlists activas, pantallas conectadas en este momento y los datos para conectar una pantalla.
@@ -113,6 +115,8 @@ Abajo tienes tu cuenta, el tema claro/oscuro y cerrar sesión. En el teléfono q
   que subas va dentro de ella. Con **Seleccionar** haces acciones en lote: mover a una categoría, compartir con grupos o
   eliminar. Al abrir un archivo ves su vista previa y puedes **renombrarlo** (el nombre visible; el archivo no cambia),
   recategorizarlo, compartirlo con grupos y ver en cuántas playlists se usa.
+- **Transmisiones**: fuentes en vivo (cámaras, encoders, canales) que se ponen en una playlist como un elemento más. Ver
+  *Transmisiones en vivo* abajo.
 - **Playlists**: crear, editar, **duplicar** y eliminar, con **vista previa** que las reproduce en el propio panel (también
   desde el editor, antes de guardar), en un marco con la forma de la pantalla (horizontal o vertical). Cada playlist tiene
   nombre, formato, activa/inactiva, transición por defecto, orden del contenido, segundos por imagen y una transición distinta
@@ -126,6 +130,37 @@ Abajo tienes tu cuenta, el tema claro/oscuro y cerrar sesión. En el teléfono q
   en los demás dispositivos).
 
 En cuanto guardas un cambio, las pantallas conectadas lo reciben sin tocar nada.
+
+### Transmisiones en vivo
+
+Una **transmisión** es una fuente en vivo (cámara IP, encoder, canal de otro servidor) que se añade a una playlist como cualquier
+archivo: la pantalla la muestra durante los segundos que indiques y pasa al siguiente elemento (una transmisión sola en la
+lista no termina nunca).
+
+| Dirección de la fuente | Cómo llega a las pantallas |
+| --- | --- |
+| `https://…/stream.m3u8` (HLS) o un video por `http(s)` | **Directa**: la pantalla abre la fuente por sí misma. No hace falta nada en el servidor. |
+| `rtmp://` / `rtmps://`, `srt://`, `rtsp://` / `rtsps://`, `udp://` | **Por el servidor**: ffmpeg la convierte a HLS y las pantallas leen esa copia. |
+
+- **Por el servidor** también se puede forzar para una fuente HLS (por ejemplo para ocultar su dirección y contraseña a las
+  pantallas, o si la fuente no permite CORS). Las pantallas solo conocen la dirección del servidor, nunca la de la fuente.
+- La conversión **solo corre mientras alguna pantalla (o la vista previa) la mira**: arranca con la primera petición, se mantiene
+  con cada una y se detiene a los 30 s sin nadie. Si la fuente se cae, la siguiente petición la reconecta. Se pueden convertir
+  hasta 4 fuentes a la vez (`LIVE_MAX_STREAMS`). Por omisión se copia el video tal cual y se recodifica el audio a AAC; la
+  opción **Recodificar a H.264** sirve para fuentes con otro códec (H.265...) y gasta CPU.
+- Requiere **ffmpeg** en el servidor para las fuentes RTMP, SRT, RTSP y UDP: `sudo reelstore install-ffmpeg` (o instalar con
+  `REELSTORE_INSTALL_FFMPEG=1`). Sin ffmpeg, el panel avisa y solo admite HLS directo. En Fedora/RHEL el ffmpeg completo está en
+  RPM Fusion.
+- **Probar conexión** lee la fuente una vez desde el servidor y dice si responde o por qué no. **Vista previa** la reproduce en el
+  panel (la primera vez, una fuente convertida tarda unos segundos en arrancar).
+- **Una fuente caída no frena el bucle**: la pantalla espera unos segundos, la deja fuera durante un minuto y sigue con el
+  resto; si es lo único que hay, muestra el salvapantallas con el motivo, y se recupera sola cuando la fuente vuelve.
+- Solo los **administradores** añaden y editan transmisiones (son infraestructura: el servidor abre las direcciones que se le
+  dan). Se comparten con grupos como los archivos; quien solo puede usarla la ve **sin usuario ni contraseña** en la dirección.
+  Las direcciones se aceptan solo con los esquemas `http(s)`, `rtmp(s)`, `rtsp(s)`, `srt` y `udp`: nada que pueda leer archivos del
+  servidor. Las **apps antiguas** (anteriores a las transmisiones) no reciben transmisiones; siguen viendo solo los archivos.
+- Las direcciones **directas** (HLS/http) llegan a las pantallas tal cual, con su contraseña si la tienen; si eso no te sirve,
+  usa «Por el servidor».
 
 ### Usuarios, grupos y quién ve qué
 
@@ -242,8 +277,12 @@ npm run build && npm run e2e                 # (en app/ y en admin/) servidor + 
   biblioteca con categorías y selección en lote, playlists con vista previa, compartir, un usuario normal viendo solo lo
   suyo, móvil, sesión caducada). El instalador se probó instalando, entrando al panel instalado, usando
   `reelstore` (status, config, backup, restore, doctor, token), actualizando con `upgrade` y volviendo con `rollback`, y
-  comprobando que una actualización que falla deja el código y los datos como estaban.
-- **No verificado**: el APK en un dispositivo real, y en particular el **inicio automático y el permiso de superposición**
+  comprobando que una actualización que falla deja el código y los datos como estaban. Las transmisiones se probaron con ffmpeg real:
+  fuentes RTMP, SRT y HLS convertidas por el servidor (los segmentos resultantes se decodifican), una HLS directa y una RTMP
+  reproducidas en un navegador, una cámara caída saltada sin frenar el bucle, y el salvapantallas cuando es lo único que hay.
+- **No verificado**: las transmisiones en un Android real (en navegador sí; el reproductor del WebView usa hls.js, que necesita
+  MSE, presente en el WebView de Chrome) ni con cámaras reales concretas (los códecs de cada marca pueden dar sorpresas, por eso
+  existe «Recodificar»); el APK en un dispositivo real, y en particular el **inicio automático y el permiso de superposición**
   (el código Java solo lo compila GitHub Actions; no se probó reiniciando un equipo); y el instalador bajo systemd (se probó en
   un entorno sin systemd, donde se instala pero no crea el servicio).
 - Limitaciones conocidas: el almacenamiento local usa la Cache API del WebView (suficiente para decenas de videos; para

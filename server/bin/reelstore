@@ -11,6 +11,7 @@
 #   reelstore restore ARCHIVO [--config]        restaura un respaldo
 #   reelstore config [set CLAVE VALOR | unset CLAVE]  ver o cambiar la configuración
 #   reelstore token rotate player|admin cambia un token
+#   reelstore install-ffmpeg            instala ffmpeg (necesario para transmisiones RTMP, SRT, RTSP y UDP)
 #   reelstore doctor                    diagnóstico de problemas comunes
 #   reelstore users | passwd USUARIO [CLAVE]   usuarios del panel
 #   reelstore version                   versión instalada
@@ -326,7 +327,10 @@ cmd_config() {
         HOST) [[ "$value" =~ ^[A-Za-z0-9.:_-]+$ ]] || die "HOST no es válido" ;;
         REELSTORE_TRUST_PROXY) [[ "$value" =~ ^(0|1|true|false|yes|no)$ ]] || die "REELSTORE_TRUST_PROXY: 0 o 1" ;;
         MAX_UPLOAD_MB) [[ "$value" =~ ^[0-9]+$ ]] || die "MAX_UPLOAD_MB debe ser un número" ;;
-        *) die "no se puede cambiar $key desde aquí (permitidas: PORT, HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB)" ;;
+        FFMPEG_PATH) [[ "$value" =~ ^[A-Za-z0-9_./-]+$ ]] || die "FFMPEG_PATH: solo letras, números y . / _ -" ;;
+        LIVE_MAX_STREAMS) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 1 ] && [ "$value" -le 50 ] || die "LIVE_MAX_STREAMS debe estar entre 1 y 50" ;;
+        LIVE_IDLE_SECONDS) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 5 ] && [ "$value" -le 3600 ] || die "LIVE_IDLE_SECONDS debe estar entre 5 y 3600" ;;
+        *) die "no se puede cambiar $key desde aquí (permitidas: PORT, HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB, FFMPEG_PATH, LIVE_MAX_STREAMS, LIVE_IDLE_SECONDS)" ;;
       esac
       env_set "$key" "$value"
       ok "$key=$value"
@@ -335,7 +339,7 @@ cmd_config() {
     unset)
       need_root
       local key="${2:-}"
-      case "$key" in HOST|REELSTORE_TRUST_PROXY|MAX_UPLOAD_MB|REELSTORE_ADMIN_PASSWORD) ;; *) die "solo se pueden quitar HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB y REELSTORE_ADMIN_PASSWORD" ;; esac
+      case "$key" in HOST|REELSTORE_TRUST_PROXY|MAX_UPLOAD_MB|REELSTORE_ADMIN_PASSWORD|FFMPEG_PATH|LIVE_MAX_STREAMS|LIVE_IDLE_SECONDS) ;; *) die "solo se pueden quitar HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB, REELSTORE_ADMIN_PASSWORD, FFMPEG_PATH, LIVE_MAX_STREAMS y LIVE_IDLE_SECONDS" ;; esac
       env_unset "$key"; ok "$key quitada"
       if has_systemd; then systemctl restart "$NAME"; fi
       ;;
@@ -400,6 +404,20 @@ cmd_doctor() {
     local owner; owner="$(stat -c %U "$DATA_DIR" 2>/dev/null)"
     [ "$owner" = "$NAME" ] && ok "los datos pertenecen al usuario $NAME" || { bad "los datos pertenecen a $owner (deberían ser de $NAME)"; fails=$((fails + 1)); }
   fi
+  # ffmpeg: needed only for RTMP/SRT/RTSP/UDP streams (and HLS delivered through the server).
+  local ffmpeg_bin; ffmpeg_bin="$(env_get FFMPEG_PATH)"; ffmpeg_bin="${ffmpeg_bin:-ffmpeg}"
+  if command -v "$ffmpeg_bin" >/dev/null 2>&1; then
+    ok "ffmpeg para transmisiones en vivo: $("$ffmpeg_bin" -version 2>/dev/null | head -1 | cut -d' ' -f1-3)"
+    # La salida se guarda antes de buscar en ella: con "grep -q" directo en una tubería, grep cierra al primer acierto,
+    # ffmpeg muere por SIGPIPE y pipefail lo cuenta como error aunque el texto esté ahí.
+    local ff_protocols ff_encoders
+    ff_protocols="$("$ffmpeg_bin" -hide_banner -protocols 2>/dev/null)"
+    ff_encoders="$("$ffmpeg_bin" -hide_banner -encoders 2>/dev/null)"
+    grep -qw srt <<<"$ff_protocols" || warn "este ffmpeg no tiene soporte SRT (las direcciones srt:// no funcionarán)"
+    grep -q libx264 <<<"$ff_encoders" || warn "este ffmpeg no tiene libx264: la opción «Recodificar» de las transmisiones no funcionará"
+  else
+    warn "ffmpeg no está instalado: las transmisiones RTMP, SRT, RTSP y UDP no funcionarán (HLS directo sí). sudo reelstore install-ffmpeg"
+  fi
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
     ufw status 2>/dev/null | grep -q "$p" && ok "ufw permite el puerto $p" || warn "ufw está activo y no veo el puerto $p: sudo ufw allow $p/tcp"
   elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
@@ -417,13 +435,37 @@ cmd_doctor() {
   return 1
 }
 
+cmd_install_ffmpeg() {
+  need_root
+  if command -v ffmpeg >/dev/null 2>&1; then
+    ok "ffmpeg ya está instalado: $(ffmpeg -version 2>/dev/null | head -1)"
+    return 0
+  fi
+  say "Instalando ffmpeg"
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+  elif command -v dnf >/dev/null 2>&1; then
+    # En Fedora/RHEL el ffmpeg completo (con H.264) está en RPM Fusion; el "free" sirve para reenviar H.264 sin recodificar.
+    dnf install -y -q ffmpeg || dnf install -y -q ffmpeg-free
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q ffmpeg
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache ffmpeg
+  else
+    die "no sé instalar paquetes en este sistema: instala ffmpeg a mano"
+  fi || die "no se pudo instalar ffmpeg"
+  command -v ffmpeg >/dev/null 2>&1 || die "ffmpeg no aparece tras instalarlo"
+  ok "ffmpeg instalado: $(ffmpeg -version 2>/dev/null | head -1)"
+  echo "  El servidor lo detecta solo (hasta un minuto); no hace falta reiniciar."
+}
+
 cmd_uninstall() {
   need_root
   [ -f "$APP_DIR/install.sh" ] || die "no encuentro $APP_DIR/install.sh"
   exec bash "$APP_DIR/install.sh" --uninstall "$@"
 }
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
 
 main() {
   CMD="${1:-help}"
@@ -446,6 +488,7 @@ main() {
     config) cmd_config "$@" ;;
     token) cmd_token "$@" ;;
     doctor) cmd_doctor ;;
+    install-ffmpeg) cmd_install_ffmpeg ;;
     users|passwd) admin_cli "$CMD" "$@" ;;
     uninstall) cmd_uninstall "$@" ;;
     help|-h|--help) usage ;;

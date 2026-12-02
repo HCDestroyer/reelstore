@@ -18,10 +18,13 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: server/package-lock.json
+      # The live-stream tests also run against a real ffmpeg (RTMP and SRT sources); they skip themselves without one.
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: npm ci
       - run: npm test
-      - name: Installer syntax
-        run: bash -n install.sh
+      - name: Scripts syntax
+        run: bash -n install.sh && bash -n bin/reelstore
 
   app:
     runs-on: ubuntu-latest

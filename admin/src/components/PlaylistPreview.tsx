@@ -4,11 +4,17 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { mediaUrl } from "../api";
 import { previewSeconds } from "../library";
 import { fmt, t } from "../i18n/es";
-import type { CarouselOrientation, MediaBrief } from "../types";
+import type { CarouselOrientation, MediaBrief, StreamBrief } from "../types";
+import { LiveVideo } from "./LiveVideo";
+import { StreamThumb } from "./StreamThumb";
 import { Thumb } from "./Thumb";
 
+/** One step of a preview: a file, or a live stream (with the address to play it from, when the viewer may know it). */
 export interface PreviewItem {
   media: MediaBrief | null;
+  stream?: StreamBrief | null;
+  /** Where to play the stream from; null when it cannot be previewed. */
+  playUrl?: string | null;
   durationMs?: number;
 }
 
@@ -38,23 +44,28 @@ export function PlaylistPreview({ state, name, orientation, items }: Props) {
   );
 }
 
+type Playable = PreviewItem & ({ media: MediaBrief } | { stream: StreamBrief });
+
 function Player({ orientation, items }: Pick<Props, "orientation" | "items">) {
   // Files that were deleted cannot be shown; the real screens skip them too.
-  const playable = items.filter((i): i is { media: MediaBrief; durationMs?: number } => i.media !== null);
+  const playable = items.filter((i): i is Playable => i.media !== null || (i.stream ?? null) !== null);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const count = playable.length;
   const current = playable[index];
+  const currentStream = current?.stream ?? null;
+  const currentFile = current?.media ?? null;
 
   const go = (delta: number) => setIndex((i) => (i + delta + count) % count);
 
-  // Images stay for their time (the playlist's, or 10 s like the screens' default); videos tell when they end.
+  // Images and streams stay for their time (the playlist's, or 10 s like the screens' default); videos tell when they end.
   useEffect(() => {
-    if (!current || current.media.type !== "image" || paused || count < 2) return;
+    if (!current || paused || count < 2) return;
+    if (currentFile?.type === "video") return;
     const timer = setTimeout(() => setIndex((i) => (i + 1) % count), previewSeconds(current.durationMs) * 1000);
     return () => clearTimeout(timer);
-  }, [current, paused, count]);
+  }, [current, currentFile, paused, count]);
 
   useEffect(() => {
     const el = video.current;
@@ -71,13 +82,19 @@ function Player({ orientation, items }: Pick<Props, "orientation" | "items">) {
       <div className={`relative mx-auto w-full overflow-hidden rounded-xl bg-black ${portrait ? "aspect-[9/16] max-h-[55dvh] w-auto" : "aspect-video"}`}>
         {current ? (
           // The key restarts the fade for every item, so each change is visible.
-          <div key={`${index}-${current.media.id}`} className="preview-fade absolute inset-0">
-            {current.media.type === "image" ? (
-              <img src={mediaUrl(current.media)} alt={current.media.name} className="h-full w-full object-contain" />
-            ) : (
+          <div key={`${index}-${currentFile?.id ?? currentStream?.id}`} className="preview-fade absolute inset-0">
+            {currentStream ? (
+              current.playUrl ? (
+                <LiveVideo src={current.playUrl} className="h-full w-full object-contain" />
+              ) : (
+                <div className="grid h-full w-full place-items-center px-4 text-center text-sm text-white/80">{t.preview.noPreview}</div>
+              )
+            ) : currentFile?.type === "image" ? (
+              <img src={mediaUrl(currentFile)} alt={currentFile.name} className="h-full w-full object-contain" />
+            ) : currentFile ? (
               <video
                 ref={video}
-                src={mediaUrl(current.media)}
+                src={mediaUrl(currentFile)}
                 className="h-full w-full object-contain"
                 autoPlay
                 muted
@@ -85,7 +102,7 @@ function Player({ orientation, items }: Pick<Props, "orientation" | "items">) {
                 loop={count === 1}
                 onEnded={() => count > 1 && go(1)}
               />
-            )}
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -106,23 +123,27 @@ function Player({ orientation, items }: Pick<Props, "orientation" | "items">) {
       </p>
 
       <ol className="flex flex-col gap-1">
-        {playable.map((item, i) => (
-          <li key={`${i}-${item.media.id}`}>
-            <button
-              type="button"
-              onClick={() => setIndex(i)}
-              aria-current={i === index ? "true" : undefined}
-              className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-left ${i === index ? "bg-[var(--surface-secondary)]" : "hover:bg-[var(--surface-secondary)]"}`}
-            >
-              <span className="tabular w-5 text-center text-xs text-[var(--muted)]">{i + 1}</span>
-              <Thumb media={item.media} className="h-9 w-16 shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-sm">{item.media.name}</span>
-              <span className="tabular text-xs text-[var(--muted)]">
-                {item.media.type === "video" ? t.preview.video : fmt(t.preview.seconds, { n: previewSeconds(item.durationMs) })}
-              </span>
-            </button>
-          </li>
-        ))}
+        {playable.map((item, i) => {
+          const file = item.media;
+          const live = item.stream ?? null;
+          return (
+            <li key={`${i}-${file?.id ?? live?.id}`}>
+              <button
+                type="button"
+                onClick={() => setIndex(i)}
+                aria-current={i === index ? "true" : undefined}
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-left ${i === index ? "bg-[var(--surface-secondary)]" : "hover:bg-[var(--surface-secondary)]"}`}
+              >
+                <span className="tabular w-5 text-center text-xs text-[var(--muted)]">{i + 1}</span>
+                {live ? <StreamThumb stream={live} className="h-9 w-16 shrink-0" /> : file ? <Thumb media={file} className="h-9 w-16 shrink-0" /> : null}
+                <span className="min-w-0 flex-1 truncate text-sm">{live?.name ?? file?.name}</span>
+                <span className="tabular text-xs text-[var(--muted)]">
+                  {file?.type === "video" ? t.preview.video : fmt(t.preview.seconds, { n: previewSeconds(item.durationMs) })}
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
       <p className="text-xs text-[var(--muted)]">{t.preview.help}</p>
     </div>

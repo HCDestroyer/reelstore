@@ -1,7 +1,7 @@
-import type { ManifestItem } from "./types";
+import type { FileItem } from "./types";
 
 /** What to fetch and what to delete so the device holds exactly the media the manifest names. */
-export function planSync(wanted: readonly ManifestItem[], stored: ReadonlySet<string>) {
+export function planSync(wanted: readonly FileItem[], stored: ReadonlySet<string>) {
   const wantedShas = new Set(wanted.map((i) => i.sha256));
   return {
     download: wanted.filter((i) => !stored.has(i.sha256)),
@@ -57,7 +57,7 @@ export async function sha256Hex(blob: Blob): Promise<string | null> {
  * Checks a stored file against the manifest: the size always, the hash when it is cheap to compute.
  * A file that fails is deleted by the caller, so a truncated download never reaches the screen.
  */
-export async function verifyStored(store: MediaStore, item: ManifestItem): Promise<boolean> {
+export async function verifyStored(store: MediaStore, item: FileItem): Promise<boolean> {
   const blob = await store.get(item.sha256);
   if (!blob || blob.size !== item.size) return false;
   if (blob.size <= HASH_CHECK_MAX) {

@@ -12,7 +12,8 @@
     "android:sync": "npm run build && cap sync android",
     "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "android:open": "cap open android",
-    "e2e": "node e2e/smoke.e2e.cjs"
+    "e2e": "node e2e/smoke.e2e.cjs && node e2e/live.e2e.cjs",
+    "e2e:live": "node e2e/live.e2e.cjs"
   },
   "dependencies": {
     "@capacitor/app": "^7.0.1",
@@ -20,6 +21,7 @@
     "@capacitor/screen-orientation": "^7.0.1",
     "@heroui/react": "^3.2.8",
     "@heroui/styles": "^3.2.8",
+    "hls.js": "^1.7.4",
     "lucide-react": "^1.80.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

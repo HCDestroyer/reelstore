@@ -4,12 +4,16 @@ import { ArrowDown, ArrowUp, Eye, Plus, Trash2, X } from "lucide-react";
 import { api, ApiError } from "../api";
 import { emptyForm, formFrom, moveItem, newKey, toDraft, validateForm, type CarouselForm } from "../carousel";
 import { fmt, t } from "../i18n/es";
-import { CAROUSEL_ORIENTATIONS, type Carousel, type CarouselOrientation, type Category, type Group, type Media, type MediaBrief } from "../types";
+import { briefPreviewUrl } from "../streams";
+import { useSession } from "../store/session";
+import { CAROUSEL_ORIENTATIONS, type Carousel, type CarouselOrientation, type Category, type Group, type Media, type MediaBrief, type Stream, type StreamBrief } from "../types";
 import { MediaPicker } from "./MediaPicker";
 import { PlaylistPreview, type PreviewItem } from "./PlaylistPreview";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
 import { SelectField } from "./SelectField";
 import { ShareGroups } from "./ShareGroups";
+import { StreamPicker } from "./StreamPicker";
+import { StreamThumb } from "./StreamThumb";
 import { Thumb } from "./Thumb";
 import { TransitionPicker } from "./TransitionPicker";
 
@@ -18,6 +22,8 @@ interface Props {
   /** Playlist being edited, or undefined to create one. */
   carousel?: Carousel;
   media: readonly Media[];
+  /** The live streams this person can use. */
+  streams: readonly Stream[];
   categories: readonly Category[];
   groups: readonly Group[];
   onSaved: () => void;
@@ -30,9 +36,11 @@ export function CarouselEditor(props: Props) {
 
 const toBrief = (m: Media): MediaBrief => ({ id: m.id, name: m.name, filename: m.filename, type: m.type, size: m.size });
 
-function EditorBody({ state, carousel, media, categories, groups, onSaved }: Props) {
+function EditorBody({ state, carousel, media, streams, categories, groups, onSaved }: Props) {
   const [form, setForm] = useState<CarouselForm>(() => (carousel ? formFrom(carousel) : emptyForm()));
   const [showLibrary, setShowLibrary] = useState(false);
+  const [pickerTab, setPickerTab] = useState<"files" | "streams">("files");
+  const sessionToken = useSession((s) => s.token);
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
   const preview = useOverlayState();
@@ -40,10 +48,19 @@ function EditorBody({ state, carousel, media, categories, groups, onSaved }: Pro
   // What to show for each item: the library entry, or what the server told about files that are not in this library.
   const briefs = useMemo(() => {
     const map = new Map<string, MediaBrief>();
-    for (const item of carousel?.items ?? []) if (item.media) map.set(item.mediaId, item.media);
+    for (const item of carousel?.items ?? []) if (item.media && item.mediaId) map.set(item.mediaId, item.media);
     for (const m of media) map.set(m.id, toBrief(m));
     return map;
   }, [carousel, media]);
+
+  // The same for streams: the visible list, or what the server told about ones that only appear inside this playlist.
+  const streamById = useMemo(() => new Map(streams.map((s) => [s.id, s])), [streams]);
+  const streamBriefs = useMemo(() => {
+    const map = new Map<string, StreamBrief>();
+    for (const item of carousel?.items ?? []) if (item.stream && item.streamId) map.set(item.streamId, item.stream);
+    for (const s of streams) map.set(s.id, { id: s.id, name: s.name, protocol: s.protocol, via: s.via });
+    return map;
+  }, [carousel, streams]);
 
   const errors = validateForm(form);
   const memberOnly = carousel !== undefined && !carousel.canManage;
@@ -51,10 +68,14 @@ function EditorBody({ state, carousel, media, categories, groups, onSaved }: Pro
   const patchItem = (index: number, change: Partial<CarouselForm["items"][number]>) =>
     set("items", form.items.map((item, i) => (i === index ? { ...item, ...change } : item)));
 
-  const previewItems: PreviewItem[] = form.items.map((item) => ({
-    media: briefs.get(item.mediaId) ?? null,
-    ...(item.seconds.trim() !== "" && Number.isFinite(Number(item.seconds)) ? { durationMs: Math.round(Number(item.seconds) * 1000) } : {}),
-  }));
+  const previewItems: PreviewItem[] = form.items.map((item) => {
+    const durationMs = item.seconds.trim() !== "" && Number.isFinite(Number(item.seconds)) ? { durationMs: Math.round(Number(item.seconds) * 1000) } : {};
+    if (item.streamId !== undefined) {
+      const brief = streamBriefs.get(item.streamId) ?? null;
+      return { media: null, stream: brief, playUrl: brief ? briefPreviewUrl(brief, streamById, sessionToken) : null, ...durationMs };
+    }
+    return { media: briefs.get(item.mediaId ?? "") ?? null, ...durationMs };
+  });
 
   const save = async () => {
     setSubmitted(true);
@@ -136,25 +157,49 @@ function EditorBody({ state, carousel, media, categories, groups, onSaved }: Pro
             </div>
 
             {showLibrary ? (
-              media.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">{t.editor.libraryEmpty}</p>
-              ) : (
-                <MediaPicker media={media} categories={categories} onPick={(m) => set("items", [...form.items, { key: newKey(), mediaId: m.id, seconds: "", transition: null }])} />
-              )
+              <div className="flex flex-col gap-2">
+                <div className="flex gap-1.5" role="group" aria-label={t.editor.add}>
+                  {(["files", "streams"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      aria-pressed={pickerTab === tab}
+                      onClick={() => setPickerTab(tab)}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium ${pickerTab === tab ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--surface-secondary)] text-[var(--muted)]"}`}
+                    >
+                      {tab === "files" ? t.editor.tabFiles : t.editor.tabStreams}
+                    </button>
+                  ))}
+                </div>
+                {pickerTab === "streams" ? (
+                  <StreamPicker streams={streams} onPick={(s) => set("items", [...form.items, { key: newKey(), streamId: s.id, seconds: "", transition: null }])} />
+                ) : media.length === 0 ? (
+                  <p className="text-sm text-[var(--muted)]">{t.editor.libraryEmpty}</p>
+                ) : (
+                  <MediaPicker media={media} categories={categories} onPick={(m) => set("items", [...form.items, { key: newKey(), mediaId: m.id, seconds: "", transition: null }])} />
+                )}
+              </div>
             ) : null}
 
             {form.items.length === 0 ? <p className="text-sm text-[var(--muted)]">{t.editor.noItems}</p> : null}
 
             <ol className="flex flex-col gap-3">
               {form.items.map((item, index) => {
-                const m = briefs.get(item.mediaId);
+                const live = item.streamId !== undefined ? (streamBriefs.get(item.streamId) ?? null) : null;
+                const m = item.mediaId !== undefined ? briefs.get(item.mediaId) : undefined;
                 const bad = submitted && errors.some((e) => typeof e === "object" && e.item === index);
                 return (
                   <li key={item.key} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3">
                     <div className="flex items-center gap-3">
                       <span className="tabular w-5 text-center text-sm text-[var(--muted)]">{index + 1}</span>
-                      {m ? <Thumb media={m} className="h-12 w-20 shrink-0" /> : <div className="h-12 w-20 shrink-0 rounded-lg bg-[var(--surface-secondary)]" />}
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{m?.name ?? t.editor.missing}</span>
+                      {item.streamId !== undefined ? (
+                        <StreamThumb stream={live ?? { name: t.editor.missing }} className="h-12 w-20 shrink-0" />
+                      ) : m ? (
+                        <Thumb media={m} className="h-12 w-20 shrink-0" />
+                      ) : (
+                        <div className="h-12 w-20 shrink-0 rounded-lg bg-[var(--surface-secondary)]" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.streamId !== undefined ? (live?.name ?? t.editor.missing) : (m?.name ?? t.editor.missing)}</span>
                       <Button isIconOnly size="sm" variant="ghost" aria-label={t.editor.up} isDisabled={index === 0} onPress={() => set("items", moveItem(form.items, index, -1))}>
                         <ArrowUp size={16} aria-hidden />
                       </Button>
@@ -166,11 +211,11 @@ function EditorBody({ state, carousel, media, categories, groups, onSaved }: Pro
                       </Button>
                     </div>
                     <div className="flex flex-wrap items-start gap-3">
-                      {m?.type !== "video" ? (
+                      {item.streamId !== undefined || m?.type !== "video" ? (
                         <TextField value={item.seconds} onChange={(v) => patchItem(index, { seconds: v })} isInvalid={bad} inputMode="decimal" className="w-40">
                           <Label>{t.editor.seconds}</Label>
                           <Input placeholder="—" />
-                          <p className="text-xs text-[var(--muted)]">{t.editor.secondsHelp}</p>
+                          <p className="text-xs text-[var(--muted)]">{item.streamId !== undefined ? t.editor.streamSecondsHelp : t.editor.secondsHelp}</p>
                         </TextField>
                       ) : null}
                       <div className="min-w-56 flex-1">

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { retainSources, sourceFor } from "../core/media";
 import { indexAfter, prevIndex, relocate } from "../core/playlist";
 import { transitionFrames } from "../core/transitions";
-import type { PlayItem, Transition } from "../core/types";
+import { contentKey, type PlayItem, type Transition } from "../core/types";
 import { t } from "../i18n/es";
 import { Screensaver } from "./Screensaver";
 import { Slide } from "./Slide";
@@ -29,6 +29,10 @@ interface PlayerProps {
 }
 
 const READY_TIMEOUT_MS = 5000;
+/** A live stream that did not answer is left out of the loop this long, so one dead camera does not slow every cycle. */
+const DEAD_STREAM_MS = 60_000;
+/** A live stream connects over the network (and the server may have to start converting it first): it gets longer. */
+const STREAM_READY_TIMEOUT_MS = 8000;
 const RETRY_MS = 2000;
 const CONTROLS_VISIBLE_MS = 4000;
 /** Nothing loaded successfully this long after a failure: show the screensaver instead of a frozen black screen. */
@@ -84,7 +88,11 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
 
   const nodes = useRef(new Map<number, HTMLDivElement>());
   const ready = useRef(new Set<number>());
-  const waiters = useRef(new Map<number, () => void>());
+  const failed = useRef(new Set<number>());
+  /** contentKey of a stream -> when it may be tried again. */
+  const deadUntil = useRef(new Map<string, number>());
+  const isDead = (item: PlayItem) => item.type === "stream" && (deadUntil.current.get(contentKey(item)) ?? 0) > Date.now();
+  const waiters = useRef(new Map<number, (ok: boolean) => void>());
   const busy = useRef(false);
   const starting = useRef(false);
   const nextId = useRef(1);
@@ -94,21 +102,30 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
   const commit = useCallback((next: Layer[]) => {
     layersRef.current = next;
     setLayers(next);
-    retainSources(new Set(next.map((l) => l.item.sha256)));
-    for (const id of [...ready.current]) if (!next.some((l) => l.id === id)) ready.current.delete(id);
+    retainSources(new Set(next.flatMap((l) => (l.item.type === "stream" ? [] : [l.item.sha256]))));
+    for (const set of [ready.current, failed.current]) for (const id of [...set]) if (!next.some((l) => l.id === id)) set.delete(id);
   }, []);
 
   /** Builds a layer for `index`, skipping items whose file is not available; null when none is playable. */
   const makeLayer = useCallback(async (index: number): Promise<Layer | null> => {
     const list = playlistRef.current;
+    let fallback: Layer | null = null;
     for (let k = 0; k < list.length; k++) {
       const i = (index + k) % list.length;
       const item = list[i];
       if (!item) continue;
       const src = await sourceFor(item, source.current.serverUrl, source.current.token);
-      if (src) return { id: nextId.current++, index: i, item, src, active: false, hidden: true };
+      if (!src) continue;
+      const layer: Layer = { id: nextId.current++, index: i, item, src, active: false, hidden: true };
+      // A stream that was just found dead is passed over; if nothing else is playable it is still tried.
+      if (isDead(item)) {
+        fallback ??= layer;
+        continue;
+      }
+      return layer;
     }
-    return null;
+    return fallback;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /** Loads whatever comes after the current item behind it. */
@@ -129,20 +146,23 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
     commit([current, layer]);
   }, [commit, makeLayer]);
 
+  /** Resolves true when the layer loaded, false when it failed or took too long. */
   const waitReady = useCallback(
-    (id: number) =>
+    (id: number, timeoutMs: number): Promise<boolean> =>
       ready.current.has(id)
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            const timer = setTimeout(() => {
-              waiters.current.delete(id);
-              resolve(); // too slow: show it anyway, the slide skips itself if it turns out broken
-            }, READY_TIMEOUT_MS);
-            waiters.current.set(id, () => {
-              clearTimeout(timer);
-              resolve();
-            });
-          }),
+        ? Promise.resolve(true)
+        : failed.current.has(id)
+          ? Promise.resolve(false)
+          : new Promise<boolean>((resolve) => {
+              const timer = setTimeout(() => {
+                waiters.current.delete(id);
+                resolve(false);
+              }, timeoutMs);
+              waiters.current.set(id, (ok) => {
+                clearTimeout(timer);
+                resolve(ok);
+              });
+            }),
     [],
   );
 
@@ -158,9 +178,22 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
         return;
       }
     }
-    const [current, next] = layersRef.current as [Layer, Layer];
+    const [current, next0] = layersRef.current as [Layer, Layer];
+    let next = next0;
     busy.current = true;
-    await waitReady(next.id);
+    // Files that are slow or broken are shown anyway (the slide skips itself); a live stream that is not answering is
+    // skipped for this round, so one dead camera does not hold the whole loop.
+    let ok = await waitReady(next.id, next.item.type === "stream" ? STREAM_READY_TIMEOUT_MS : READY_TIMEOUT_MS);
+    const list = playlistRef.current;
+    for (let tries = 0; !ok && next.item.type === "stream" && tries < list.length; tries++) {
+      deadUntil.current.set(contentKey(next.item), Date.now() + DEAD_STREAM_MS);
+      const layer = await makeLayer((next.index + 1) % list.length);
+      // Nothing else to show (back at the playing item, or only dead streams): the stream gets its chance on screen.
+      if (!layer || layer.item.key === current.item.key || layer.item.key === next.item.key) break;
+      commit([current, layer]);
+      next = layer;
+      ok = await waitReady(next.id, next.item.type === "stream" ? STREAM_READY_TIMEOUT_MS : READY_TIMEOUT_MS);
+    }
     const outgoing = nodes.current.get(current.id);
     const incoming = nodes.current.get(next.id);
     if (outgoing) outgoing.style.zIndex = "1";
@@ -262,8 +295,12 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
               // One bad file among good ones is skipped quietly: the next one loading clears this timer.
               brokenTimer.current = setTimeout(() => setBroken(true), BROKEN_AFTER_MS);
             }
-            ready.current.add(layer.id);
-            waiters.current.get(layer.id)?.();
+            (ok ? ready.current : failed.current).add(layer.id);
+            if (layer.item.type === "stream") {
+              if (ok) deadUntil.current.delete(contentKey(layer.item));
+              else deadUntil.current.set(contentKey(layer.item), Date.now() + DEAD_STREAM_MS);
+            }
+            waiters.current.get(layer.id)?.(ok);
             waiters.current.delete(layer.id);
           }}
           onDone={() => {

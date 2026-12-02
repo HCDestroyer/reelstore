@@ -143,8 +143,8 @@ describe("socket", () => {
     expect(reconnectDelay(20, 1)).toBe(37_500);
   });
   it("uses ws/wss and passes orientation and token", () => {
-    expect(socketUrl("http://h:8080", "t k", "portrait")).toBe("ws://h:8080/ws?orientation=portrait&token=t+k");
-    expect(socketUrl("https://h", "", "landscape")).toBe("wss://h/ws?orientation=landscape");
+    expect(socketUrl("http://h:8080", "t k", "portrait")).toBe("ws://h:8080/ws?orientation=portrait&caps=stream&token=t+k");
+    expect(socketUrl("https://h", "", "landscape")).toBe("wss://h/ws?orientation=landscape&caps=stream");
   });
 });
 
@@ -160,12 +160,12 @@ describe("transitions", () => {
 
 describe("playlist selection", () => {
   it("asks for the chosen playlists only when there is a choice", () => {
-    expect(manifestQuery("landscape", []).toString()).toBe("orientation=landscape");
-    expect(manifestQuery("portrait", ["a", "b"]).toString()).toBe("orientation=portrait&carousels=a%2Cb");
+    expect(manifestQuery("landscape", []).toString()).toBe("orientation=landscape&caps=stream");
+    expect(manifestQuery("portrait", ["a", "b"]).toString()).toBe("orientation=portrait&caps=stream&carousels=a%2Cb");
   });
   it("puts the choice in the WebSocket address too", () => {
-    expect(socketUrl("http://h:1", "t", "landscape", ["a", "b"])).toBe("ws://h:1/ws?orientation=landscape&carousels=a%2Cb&token=t");
-    expect(socketUrl("http://h:1", "", "landscape")).toBe("ws://h:1/ws?orientation=landscape");
+    expect(socketUrl("http://h:1", "t", "landscape", ["a", "b"])).toBe("ws://h:1/ws?orientation=landscape&caps=stream&carousels=a%2Cb&token=t");
+    expect(socketUrl("http://h:1", "", "landscape")).toBe("ws://h:1/ws?orientation=landscape&caps=stream");
   });
   it("accepts the server's list and drops malformed entries", () => {
     expect(
@@ -182,5 +182,57 @@ describe("playlist selection", () => {
       { id: "c", name: "Sin formato", orientation: "any", items: 0 },
     ]);
     expect(() => parsePlaylists({})).toThrow();
+  });
+});
+
+describe("live streams", () => {
+  const stream = (over = {}) => ({ id: "s1", type: "stream" as const, name: "Entrada", protocol: "rtmp" as const, via: "server" as const, url: "/live/s1/index.m3u8", ...over });
+  const withStream: Manifest = {
+    version: "v2",
+    orientation: "landscape",
+    carousels: [{ id: "L", name: "Vivo", transition: fade, items: [item("a1", "1"), stream({ durationMs: 20_000 }), stream({ id: "s2", via: "direct", protocol: "hls", url: "https://cdn.example/a/index.m3u8" })] }],
+  };
+
+  it("accepts stream items from the server and keeps files as they were", () => {
+    const parsed = parseManifest(JSON.parse(JSON.stringify(withStream)));
+    expect(parsed.carousels[0]!.items.map((i) => i.type)).toEqual(["video", "stream", "stream"]);
+    expect(parsed).toEqual(withStream);
+  });
+
+  it.each([
+    ["unknown protocol", { protocol: "ftp" }],
+    ["unknown delivery", { via: "pigeon" }],
+    ["a server stream with an outside address", { via: "server", url: "https://evil.example/x.m3u8" }],
+    ["a direct stream with a path instead of an address", { via: "direct", url: "/live/x/index.m3u8" }],
+    ["a direct stream with a non-http address", { via: "direct", url: "file:///etc/passwd" }],
+    ["a missing name", { name: undefined }],
+    ["a bad duration", { durationMs: 0 }],
+  ])("rejects %s", (_name, change) => {
+    const raw = JSON.parse(JSON.stringify(withStream));
+    Object.assign(raw.carousels[0].items[1], change);
+    expect(() => parseManifest(raw)).toThrow(ManifestError);
+  });
+
+  it("streams are playable without being stored, and only files are downloaded", () => {
+    // Nothing on the device yet: the file waits for its download, the streams play.
+    const list = buildPlaylist(withStream, { ...options, ready: new Set() });
+    expect(list.map((i) => i.type)).toEqual(["stream", "stream"]);
+    expect(wantedItems(withStream).map((i) => i.id)).toEqual(["a1"]);
+    expect(planSync(wantedItems(withStream), new Set()).download.map((i) => i.id)).toEqual(["a1"]);
+  });
+
+  it("a stream gets the default time like an image, and its own when the server says", () => {
+    const list = buildPlaylist(withStream, options);
+    expect(list.find((i) => i.id === "s1")?.durationMs).toBe(20_000);
+    expect(list.find((i) => i.id === "s2")?.durationMs).toBe(10_000);
+  });
+
+  it("keeps its place when an update arrives while a stream is playing", () => {
+    const before = buildPlaylist(withStream, options);
+    const current = before[1]!; // s1
+    const edited: Manifest = { ...withStream, carousels: [{ ...withStream.carousels[0]!, items: [stream({ id: "s0" }), ...withStream.carousels[0]!.items] }] };
+    const after = buildPlaylist(edited, options);
+    expect(after[relocate(after, current, 1)]?.id).toBe("s1");
+    expect(new Set(after.map((i) => i.key)).size).toBe(after.length);
   });
 });

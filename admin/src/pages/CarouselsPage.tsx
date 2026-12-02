@@ -7,9 +7,12 @@ import { CarouselEditor } from "../components/CarouselEditor";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { PlaylistPreview } from "../components/PlaylistPreview";
 import { SelectField } from "../components/SelectField";
+import { StreamThumb } from "../components/StreamThumb";
 import { Thumb } from "../components/Thumb";
 import { useAsync } from "../hooks/useAsync";
 import { fmt, t } from "../i18n/es";
+import { useSession } from "../store/session";
+import { briefPreviewUrl } from "../streams";
 import type { Carousel } from "../types";
 
 type Filter = "all" | "mine" | "shared";
@@ -18,6 +21,8 @@ const detail = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 export function CarouselsPage() {
   const carousels = useAsync(api.listCarousels);
   const media = useAsync(api.listMedia);
+  const streams = useAsync(api.listStreams);
+  const sessionToken = useSession((s) => s.token);
   const categories = useAsync(api.listCategories);
   const groups = useAsync(api.listGroups);
   const editor = useOverlayState();
@@ -135,7 +140,9 @@ export function CarouselsPage() {
               </div>
 
               <div className="flex gap-1.5 overflow-hidden">
-                {c.items.slice(0, 6).map((item, i) => (item.media ? <Thumb key={i} media={item.media} className="h-12 w-20 shrink-0" /> : null))}
+                {c.items.slice(0, 6).map((item, i) =>
+                  item.stream ? <StreamThumb key={i} stream={item.stream} className="h-12 w-20 shrink-0" /> : item.media ? <Thumb key={i} media={item.media} className="h-12 w-20 shrink-0" /> : null,
+                )}
                 {c.items.length > 6 ? <span className="grid h-12 place-items-center px-2 text-xs text-[var(--muted)]">+{c.items.length - 6}</span> : null}
               </div>
 
@@ -166,6 +173,7 @@ export function CarouselsPage() {
         state={editor}
         carousel={editing}
         media={media.data ?? []}
+        streams={streams.data ?? []}
         categories={(categories.data ?? []).filter((c) => (media.data ?? []).some((m) => m.categoryId === c.id))}
         groups={groups.data ?? []}
         onSaved={() => {
@@ -174,7 +182,12 @@ export function CarouselsPage() {
         }}
       />
 
-      <PlaylistPreview state={preview} name={previewing?.name ?? ""} orientation={previewing?.orientation ?? "landscape"} items={previewing?.items ?? []} />
+      <PlaylistPreview state={preview} name={previewing?.name ?? ""} orientation={previewing?.orientation ?? "landscape"} items={(previewing?.items ?? []).map((item) => ({
+          media: item.media,
+          stream: item.stream,
+          playUrl: item.stream ? briefPreviewUrl(item.stream, new Map((streams.data ?? []).map((s) => [s.id, s])), sessionToken) : null,
+          ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}),
+        }))} />
 
       <AlertDialog isOpen={deleteDialog.isOpen} onOpenChange={deleteDialog.setOpen}>
         <AlertDialog.Backdrop>

@@ -10,14 +10,18 @@ import { HttpError, readJson, sendJson } from "./http.js";
 import {
   classify,
   extensionOf,
+  maskUrl,
   parseCarousel,
   parseCategory,
   parseGroup,
   parseMediaPatch,
   parseNewUser,
   parseShare,
+  parseStream,
   parseToken,
   parseUserPatch,
+  streamProtocol,
+  viaOf,
 } from "./model.js";
 import { hashPassword, passwordProblem, verifyPassword } from "./passwords.js";
 
@@ -27,9 +31,9 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
  * The admin API (`/api/admin/*`): everything the panel does. Every handler gets the `actor` (the logged-in user, or the
  * first administrator for the scripts' static token) and only touches what that actor may see or manage.
  *
- * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version }
+ * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }
  */
-export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version }) {
+export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }) {
   const ownerName = (id) => db.user(id)?.name ?? "—";
   const publicUser = (u) => ({
     id: u.id,
@@ -57,13 +61,36 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
     mine: m.ownerId === actor.id,
     canManage: canManage(actor, m),
   });
+  const streamBrief = (id) => {
+    const s = db.streams.find((x) => x.id === id);
+    return s ? { id: s.id, name: s.name, protocol: streamProtocol(s.url), via: viaOf(s) } : null;
+  };
+  const usedInStream = (streamId) => db.carousels.filter((c) => c.items.some((i) => i.streamId === streamId)).length;
+  const streamView = (actor, s) => ({
+    id: s.id,
+    name: s.name,
+    // Whoever may use a stream but not manage it never sees the source's credentials.
+    url: canManage(actor, s) ? s.url : maskUrl(s.url),
+    mode: s.mode,
+    transcode: s.transcode,
+    protocol: streamProtocol(s.url),
+    via: viaOf(s),
+    ownerId: s.ownerId,
+    ownerName: ownerName(s.ownerId),
+    groupIds: s.groupIds,
+    createdAt: s.createdAt,
+    usedIn: usedInStream(s.id),
+    mine: s.ownerId === actor.id,
+    canManage: canManage(actor, s),
+    live: live.status(s.id),
+  });
   const carouselView = (actor, c) => ({
     ...c,
     ownerName: ownerName(c.ownerId),
     mine: c.ownerId === actor.id,
     canManage: canManage(actor, c),
-    // Item thumbnails and names need the media's details even when the file itself is not in the actor's library.
-    items: c.items.map((i) => ({ ...i, media: mediaBrief(i.mediaId) })),
+    // Item thumbnails and names need the details even when the file or stream is not in the actor's own library.
+    items: c.items.map((i) => (i.streamId !== undefined ? { ...i, media: null, stream: streamBrief(i.streamId) } : { ...i, media: mediaBrief(i.mediaId), stream: null })),
   });
   const tokenView = (t) => ({ ...t, ownerName: ownerName(t.ownerId) });
   const groupView = (g) => ({
@@ -153,8 +180,36 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
   /** Re-checks a carousel body: playlists may only use media the editor can see (or that were already in it). */
   function carouselFields(actor, body, existing) {
     const usable = new Set(db.media.filter((m) => canSee(actor, m)).map((m) => m.id));
-    for (const item of existing?.items ?? []) usable.add(item.mediaId);
-    return parseCarousel(body, usable);
+    const usableStreams = new Set(db.streams.filter((s) => canSee(actor, s)).map((s) => s.id));
+    for (const item of existing?.items ?? []) {
+      if (item.streamId !== undefined) usableStreams.add(item.streamId);
+      else usable.add(item.mediaId);
+    }
+    return parseCarousel(body, usable, usableStreams);
+  }
+
+  /** A stream delivered through the server needs ffmpeg (and SRT support for srt:// addresses). */
+  async function requireConvertible(parsed) {
+    if (viaOf(parsed) !== "server") return;
+    const info = await live.available();
+    if (!info.available) {
+      throw new HttpError(400, "ffmpeg is not installed on this server: RTMP, SRT, RTSP, UDP and streams delivered through the server need it");
+    }
+    if (streamProtocol(parsed.url) === "srt" && !info.protocols.includes("srt")) throw new HttpError(400, "this ffmpeg was built without SRT support");
+  }
+
+  /** First bytes of a URL, to test a source that screens open directly. */
+  async function peek(url) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "follow" });
+    if (!response.ok) return { ok: false, error: `the source answered ${response.status}` };
+    const reader = response.body?.getReader();
+    let text = "";
+    if (reader) {
+      const { value } = await reader.read();
+      text = value ? new TextDecoder().decode(value.slice(0, 2048)) : "";
+      await reader.cancel().catch(() => {});
+    }
+    return { ok: true, contentType: response.headers.get("content-type") ?? "", text };
   }
 
   /** New `groupIds` for a resource: the actor's choice, plus groups it has no say over (kept as they were). */
@@ -353,6 +408,71 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
       }
     }
 
+    // ---- live streams: administrators add the sources, whoever a stream is shared with can put it in a playlist
+    if (collection === "streams") {
+      if (!id && method === "GET") return sendJson(res, 200, db.streams.filter((s) => canSee(actor, s)).map((s) => streamView(actor, s)));
+      if (id === "capabilities" && method === "GET") {
+        const info = await live.available();
+        return sendJson(res, 200, {
+          ffmpeg: info.available,
+          version: info.version,
+          protocols: { rtmp: info.protocols.includes("rtmp"), srt: info.protocols.includes("srt"), rtsp: info.protocols.includes("rtsp") },
+          maxStreams: live.maxStreams,
+        });
+      }
+      if (id === "test" && method === "POST") {
+        requireAdmin(actor);
+        const parsed = parseStream({ name: "test", ...(await readJson(req)) });
+        if (viaOf(parsed) === "server") return sendJson(res, 200, await live.probe(parsed));
+        try {
+          const seen = await peek(parsed.url);
+          if (!seen.ok) return sendJson(res, 200, seen);
+          if (streamProtocol(parsed.url) === "hls" && !seen.text.trimStart().startsWith("#EXTM3U")) {
+            return sendJson(res, 200, { ok: false, error: "the address answered, but it is not an HLS playlist" });
+          }
+          return sendJson(res, 200, { ok: true });
+        } catch (e) {
+          return sendJson(res, 200, { ok: false, error: e?.name === "TimeoutError" ? "the source did not answer in 8 s" : String(e?.cause?.code ?? e?.message ?? e) });
+        }
+      }
+      if (!id && method === "POST") {
+        requireAdmin(actor);
+        const body = await readJson(req);
+        const parsed = parseStream(body);
+        await requireConvertible(parsed);
+        const stream = {
+          id: Db.newId(),
+          ...parsed,
+          ownerId: actor.id,
+          groupIds: parseShare(body?.groupIds, shareableGroupIds(db, actor)) ?? [],
+          createdAt: new Date().toISOString(),
+        };
+        db.streams.push(stream);
+        await commit();
+        return sendJson(res, 201, streamView(actor, stream));
+      }
+      const stream = id ? db.streams.find((s) => s.id === id) : undefined;
+      if (id && (!stream || !canSee(actor, stream))) throw new HttpError(404, "stream not found");
+      if (id && method === "PUT") {
+        if (!canManage(actor, stream)) throw new HttpError(403, "only the owner can change this stream");
+        const body = await readJson(req);
+        const parsed = parseStream(body);
+        await requireConvertible(parsed);
+        const groupIds = body?.groupIds === undefined ? stream.groupIds : mergeShare(actor, stream.groupIds, parseShare(body.groupIds, shareableGroupIds(db, actor)));
+        Object.assign(stream, parsed, { groupIds });
+        pruneTokens();
+        await commit(); // a running conversion notices the new address on its next playlist request
+        return sendJson(res, 200, streamView(actor, stream));
+      }
+      if (id && method === "DELETE") {
+        if (!canManage(actor, stream)) throw new HttpError(403, "only the owner can delete this stream");
+        await live.stop(id);
+        db.removeStream(id);
+        await commit();
+        return noContent();
+      }
+    }
+
     // ---- playlists (carousels)
     if (collection === "carousels") {
       if (!id && method === "GET") return sendJson(res, 200, db.carousels.filter((c) => canSee(actor, c)).map((c) => carouselView(actor, c)));
@@ -406,8 +526,8 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
           groupIds: [],
           // Only media the copier can see: a copy must not keep a window onto files that were never theirs.
           items: carousel.items.filter((i) => {
-            const m = db.media.find((x) => x.id === i.mediaId);
-            return m && canSee(actor, m);
+            const r = i.streamId !== undefined ? db.streams.find((x) => x.id === i.streamId) : db.media.find((x) => x.id === i.mediaId);
+            return r && canSee(actor, r);
           }),
         };
         db.carousels.push(copy);

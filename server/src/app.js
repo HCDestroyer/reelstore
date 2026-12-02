@@ -6,13 +6,14 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { WebSocketServer } from "ws";
-import { canViewMedia, makeActor } from "./access.js";
+import { canViewMedia, canViewStream, makeActor } from "./access.js";
 import { createAdmin } from "./admin.js";
 import { createAuth, LoginError, sameSecret } from "./auth.js";
 import { Db } from "./db.js";
 import { HttpError, sendJson } from "./http.js";
+import { createLive, LiveError } from "./live.js";
 import { buildManifest, visibleCarousels } from "./manifest.js";
-import { classify, extensionOf, ORIENTATIONS, ValidationError } from "./model.js";
+import { classify, extensionOf, ORIENTATIONS, ValidationError, viaOf } from "./model.js";
 import { hashPassword } from "./passwords.js";
 
 const HEARTBEAT_MS = 30_000;
@@ -50,6 +51,9 @@ const STATIC_TYPES = {
  * @param {string} [options.adminPassword]  its password (generated when missing, see `app.adminPassword`); once users
  *                                          exist the password lives in the database and this is ignored
  * @param {boolean} [options.trustProxy]    behind ONE reverse proxy (Nginx, NPM): take the client address from X-Forwarded-For
+ * @param {string} [options.ffmpegPath]    ffmpeg binary used to convert RTMP/SRT/RTSP/UDP sources to HLS (default: "ffmpeg")
+ * @param {number} [options.liveMaxStreams] how many sources may be converted at once (default 4)
+ * @param {number} [options.liveIdleSeconds] a converted source stops after this long without viewers (default 30)
  * @param {string} [options.publicDir]      folder with the built admin panel (served at /admin/)
  * @param {number} [options.maxUploadBytes] upload limit, 2 GiB by default
  */
@@ -62,6 +66,10 @@ export async function createApp({
   trustProxy = false,
   publicDir = PUBLIC_DIR,
   maxUploadBytes = 2 * 1024 ** 3,
+  ffmpegPath = "ffmpeg",
+  liveMaxStreams = 4,
+  liveIdleSeconds = 30,
+  liveSpawn,
 }) {
   const db = await new Db(dataDir).load();
   const admin = adminToken || randomBytes(18).toString("base64url");
@@ -87,6 +95,9 @@ export async function createApp({
   db.migrate((db.users.find((u) => u.role === "admin") ?? db.users[0]).id);
   await db.save();
   const auth = await createAuth({ dataDir, getUser: (id) => db.user(id) });
+  // Converted live streams live in a work folder that is emptied at every start.
+  const live = createLive({ dir: join(dataDir, "live"), ffmpegPath, maxStreams: liveMaxStreams, idleMs: liveIdleSeconds * 1000, ...(liveSpawn ? { spawn: liveSpawn } : {}) });
+  await live.reset();
 
   /** Players connected through WebSocket: socket -> { orientation, version }. */
   const sockets = new Map();
@@ -142,6 +153,9 @@ export async function createApp({
     return given && sameSecret(given, playerToken) ? { allowed: null } : null;
   };
 
+  /** What the screen says it can show beyond files (`?caps=stream`); older apps send nothing and get files only. */
+  const capsOf = (url) => new Set((url.searchParams.get("caps") ?? "").split(",").map((c) => c.trim()).filter(Boolean));
+
   /** The carousels a screen asked for (`?carousels=a,b`); null = no preference. Never widens what its token allows. */
   const selectionOf = (url) => {
     const raw = url.searchParams.get("carousels");
@@ -157,9 +171,9 @@ export async function createApp({
 
   /** What a connected screen is entitled to now; null when its token was deleted meanwhile. */
   const filterFor = (state) => {
-    if (!state.tokenId) return { allowed: null, selected: state.selected };
+    if (!state.tokenId) return { allowed: null, selected: state.selected, caps: state.caps };
     const token = db.tokens.find((t) => t.id === state.tokenId);
-    return token ? { allowed: allowedOf(token), selected: state.selected } : null;
+    return token ? { allowed: allowedOf(token), selected: state.selected, caps: state.caps } : null;
   };
 
   /** Tells every connected player whose manifest changed. Called after each mutation. */
@@ -186,7 +200,7 @@ export async function createApp({
   }
 
   const version = await readVersion();
-  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version });
+  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live });
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -215,11 +229,13 @@ export async function createApp({
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const selected = selectionOf(url);
+      const caps = capsOf(url);
       const state = {
         orientation,
         selected,
+        caps,
         tokenId: access.token?.id ?? null,
-        version: buildManifest(db, orientation, { allowed: access.allowed, selected }).version,
+        version: buildManifest(db, orientation, { allowed: access.allowed, selected, caps }).version,
         alive: true,
         address: clientAddress(req),
         since: Date.now(),
@@ -269,7 +285,7 @@ export async function createApp({
     if (path === "/api/v1/manifest" && req.method === "GET") {
       const access = playerAccess(req, url);
       if (!access) throw new HttpError(401, "invalid token");
-      return sendJson(res, 200, buildManifest(db, orientationOf(url), { allowed: access.allowed, selected: selectionOf(url) }));
+      return sendJson(res, 200, buildManifest(db, orientationOf(url), { allowed: access.allowed, selected: selectionOf(url), caps: capsOf(url) }));
     }
     // The playlists this screen could choose from (its own token's, or all for a shared token), for the app's settings.
     if (path === "/api/v1/carousels" && req.method === "GET") {
@@ -287,6 +303,13 @@ export async function createApp({
       const access = playerAccess(req, url);
       if (!access) throw new HttpError(401, "invalid token");
       return serveMedia(req, res, path.slice("/media/".length), access.actor);
+    }
+
+    // Live streams converted to HLS by the server (RTMP, SRT, RTSP, UDP...).
+    if (path.startsWith("/live/") && (req.method === "GET" || req.method === "HEAD")) {
+      const access = playerAccess(req, url);
+      if (!access) throw new HttpError(401, "invalid token");
+      return serveLive(req, res, url, path, access);
     }
 
     // ---- admin API
@@ -319,6 +342,50 @@ export async function createApp({
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
     });
+    res.end(req.method === "HEAD" ? undefined : data);
+  }
+
+  /** Whether this screen/person may watch the stream: through a playlist its token allows, or one the person can see. */
+  function streamAllowed(access, stream) {
+    if (access.actor) return canViewStream(db, access.actor, stream);
+    if (access.allowed === null) return true;
+    return db.carousels.some((c) => access.allowed.has(c.id) && c.items.some((i) => i.streamId === stream.id));
+  }
+
+  async function serveLive(req, res, url, path, access) {
+    const match = /^\/live\/([A-Za-z0-9]+)\/([^/]+)$/.exec(path);
+    const stream = match ? db.streams.find((s) => s.id === match[1]) : undefined;
+    // Only streams delivered through the server exist here; the rest are opened by the screen itself.
+    if (!stream || viaOf(stream) !== "server" || !streamAllowed(access, stream)) throw new HttpError(404, "not found");
+    const name = match[2];
+    live.touch(stream.id);
+    try {
+      if (name === "index.m3u8") await live.ensure(stream);
+    } catch (error) {
+      if (!(error instanceof LiveError)) throw error;
+      // The player's own retry reconnects; tell it when to try again.
+      if (error.status === 502 || error.status === 503) res.setHeader("Retry-After", "3");
+      throw new HttpError(error.status, error.message);
+    }
+    const file = live.file(stream.id, name);
+    if (!file) throw new HttpError(404, "not found");
+    let data;
+    try {
+      data = await readFile(file);
+    } catch {
+      throw new HttpError(404, "not found");
+    }
+    if (name === "index.m3u8") {
+      // Segment addresses are relative, and a <video> or the HLS library cannot add a header to them: when the screen
+      // authenticated with ?token=, the same token is appended to every segment address.
+      const token = url.searchParams.get("token");
+      const text = token
+        ? data.toString("utf8").split("\n").map((line) => (line && !line.startsWith("#") ? `${line}?token=${encodeURIComponent(token)}` : line)).join("\n")
+        : data.toString("utf8");
+      res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store", "Content-Length": Buffer.byteLength(text) });
+      return void res.end(req.method === "HEAD" ? undefined : text);
+    }
+    res.writeHead(200, { "Content-Type": "video/mp2t", "Cache-Control": "public, max-age=30", "Content-Length": data.length });
     res.end(req.method === "HEAD" ? undefined : data);
   }
 
@@ -369,6 +436,7 @@ export async function createApp({
   return {
     server,
     db,
+    live,
     adminToken: admin,
     adminUser,
     /** The initial password, only when this start created the first administrator; otherwise "". */
@@ -377,6 +445,7 @@ export async function createApp({
     listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
     close: async () => {
       clearInterval(heartbeat);
+      await live.close();
       for (const socket of sockets.keys()) socket.terminate();
       wss.close();
       await new Promise((resolve) => {

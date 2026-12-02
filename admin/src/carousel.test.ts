@@ -51,7 +51,7 @@ describe("carousel form", () => {
       ownerName: "Ana",
       mine: true,
       canManage: true,
-      items: [{ mediaId: "a", durationMs: 8000, transition: { type: "fade" as const, durationMs: 200 }, media: brief }, { mediaId: "a", media: brief }],
+      items: [{ mediaId: "a", durationMs: 8000, transition: { type: "fade" as const, durationMs: 200 }, media: brief, stream: null }, { mediaId: "a", media: brief, stream: null }],
     };
     expect(toDraft(formFrom(carousel))).toEqual({
       name: "Shop",
@@ -63,6 +63,36 @@ describe("carousel form", () => {
     });
     const keys = formFrom(carousel).items.map((i) => i.key);
     expect(new Set(keys).size).toBe(2); // the same media twice gets two keys
+  });
+
+  it("a playlist can hold live streams next to files, and each keeps what it is", () => {
+    const live = { id: "s1", name: "Entrada", protocol: "rtmp" as const, via: "server" as const };
+    const carousel = {
+      id: "x",
+      name: "Mixta",
+      active: true,
+      orientation: "landscape" as const,
+      transition: { type: "fade" as const, durationMs: 600 },
+      groupIds: [],
+      ownerId: "u1",
+      ownerName: "Ana",
+      mine: true,
+      canManage: true,
+      items: [
+        { mediaId: "a", media: { id: "a", name: "a", filename: "a.png", type: "image" as const, size: 1 }, stream: null },
+        { streamId: "s1", durationMs: 30000, media: null, stream: live },
+      ],
+    };
+    const form = formFrom(carousel);
+    expect(form.items.map((i) => [i.mediaId, i.streamId])).toEqual([["a", undefined], [undefined, "s1"]]);
+    expect(toDraft(form).items).toEqual([{ mediaId: "a" }, { streamId: "s1", durationMs: 30000 }]);
+    // An item is one thing or the other: a stream item never carries a mediaId.
+    expect(Object.keys(toDraft(form).items[1]!)).not.toContain("mediaId");
+  });
+
+  it("validates the seconds of streams like those of images", () => {
+    const form: CarouselForm = { ...emptyForm(), name: "x", items: [{ key: 1, streamId: "s", seconds: "0", transition: null }, { key: 2, streamId: "s", seconds: "30", transition: null }] };
+    expect(validateForm(form)).toEqual([{ item: 0 }]);
   });
 
   it("moves items without leaving the list", () => {

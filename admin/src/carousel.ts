@@ -4,7 +4,10 @@ import type { Carousel, CarouselDraft, CarouselOrientation, Transition } from ".
 export interface ItemForm {
   /** Stable React key; the same media may appear more than once in a carousel. */
   key: number;
-  mediaId: string;
+  /** A file... */
+  mediaId?: string;
+  /** ...or a live stream. */
+  streamId?: string;
   seconds: string;
   /** null: use the carousel's transition. */
   transition: Transition | null;
@@ -39,7 +42,7 @@ export function formFrom(carousel: Carousel): CarouselForm {
     groupIds: [...carousel.groupIds],
     items: carousel.items.map((item) => ({
       key: newKey(),
-      mediaId: item.mediaId,
+      ...(item.streamId !== undefined ? { streamId: item.streamId } : { mediaId: item.mediaId }),
       seconds: item.durationMs !== undefined ? String(item.durationMs / 1000) : "",
       transition: item.transition ? { ...item.transition } : null,
     })),
@@ -71,7 +74,7 @@ export function toDraft(form: CarouselForm): CarouselDraft {
     transition: clean(form.transition),
     groupIds: form.groupIds,
     items: form.items.map((item) => ({
-      mediaId: item.mediaId,
+      ...(item.streamId !== undefined ? { streamId: item.streamId } : { mediaId: item.mediaId }),
       ...(item.seconds.trim() !== "" ? { durationMs: Math.round(Number(item.seconds) * 1000) } : {}),
       ...(item.transition ? { transition: clean(item.transition) } : {}),
     })),

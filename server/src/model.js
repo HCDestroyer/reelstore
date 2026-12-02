@@ -48,6 +48,77 @@ export function parseTransition(value, label = "transition") {
 export class ValidationError extends Error {}
 
 /**
+ * Where a live source can come from. Only these schemes are ever handed to ffmpeg: `file:`, `concat:`, `pipe:`, `subfile:`,
+ * `data:`... would let a stream address read files of the server.
+ */
+export const STREAM_SCHEMES = {
+  "http:": "http",
+  "https:": "http",
+  "rtmp:": "rtmp",
+  "rtmps:": "rtmp",
+  "rtsp:": "rtsp",
+  "rtsps:": "rtsp",
+  "srt:": "srt",
+  "udp:": "udp",
+};
+export const STREAM_MODES = ["auto", "direct", "server"];
+
+/** hls | http | rtmp | rtsp | srt | udp, from the URL; null when it is not a usable stream address. */
+export function streamProtocol(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const kind = STREAM_SCHEMES[parsed.protocol];
+  if (!kind) return null;
+  return kind === "http" && /\.m3u8$/i.test(parsed.pathname) ? "hls" : kind;
+}
+
+/**
+ * How a screen gets the stream: `direct` (the screen opens the source itself: HLS or a plain video URL) or `server`
+ * (this server converts it to HLS with ffmpeg). RTMP, SRT, RTSP and UDP cannot be played by a screen, so they are always `server`.
+ */
+export function viaOf(stream) {
+  const protocol = streamProtocol(stream.url);
+  if (stream.mode === "server") return "server";
+  if (stream.mode === "direct") return "direct";
+  return protocol === "hls" || protocol === "http" ? "direct" : "server";
+}
+
+/** The address with any password hidden, for people who may use a stream but not manage it. */
+export function maskUrl(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.password) parsed.password = "••••";
+    if (parsed.username) parsed.username = "••••";
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/** Body of "create/edit stream": name, address, how it is delivered, and whether to re-encode it. */
+export function parseStream(body) {
+  if (typeof body !== "object" || body === null) throw new ValidationError("body must be an object");
+  const name = text(body.name, "name", { max: 80 });
+  const url = typeof body.url === "string" ? body.url.trim() : "";
+  if (!url) throw new ValidationError("url is required");
+  if (url.length > 2000 || /[\s\u0000-\u001f]/.test(url)) throw new ValidationError("url is not valid");
+  const protocol = streamProtocol(url);
+  if (!protocol) throw new ValidationError("url must start with http(s)://, rtmp(s)://, rtsp(s)://, srt:// or udp://");
+  if (!new URL(url).hostname) throw new ValidationError("url needs a host");
+  const mode = body.mode ?? "auto";
+  if (!STREAM_MODES.includes(mode)) throw new ValidationError(`mode must be one of ${STREAM_MODES.join(", ")}`);
+  if (mode === "direct" && protocol !== "hls" && protocol !== "http") {
+    throw new ValidationError("a screen can only open HLS or http(s) addresses directly; RTMP, SRT, RTSP and UDP go through the server");
+  }
+  if (body.transcode !== undefined && typeof body.transcode !== "boolean") throw new ValidationError("transcode must be true or false");
+  return { name, url, mode, transcode: body.transcode === true };
+}
+
+/**
  * Validates a device-token body: a name and which carousels the token may play.
  * `carouselIds: null` means every carousel; an array means exactly those (an empty array plays nothing).
  * `existing` is the set of carousel ids that exist.
@@ -146,9 +217,10 @@ export function parseShare(value, groupIds) {
 
 /**
  * Validates and normalises a carousel body.
- * `mediaIds` is the set of media that exist, so that an item cannot point at nothing.
+ * `mediaIds` / `streamIds` are the media and live streams the editor may use, so that an item cannot point at nothing.
+ * An item is a file (`mediaId`) or a live stream (`streamId`), never both.
  */
-export function parseCarousel(body, mediaIds) {
+export function parseCarousel(body, mediaIds, streamIds = new Set()) {
   if (typeof body !== "object" || body === null) throw new ValidationError("body must be an object");
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) throw new ValidationError("name is required");
@@ -161,10 +233,15 @@ export function parseCarousel(body, mediaIds) {
   const items = body.items.map((raw, i) => {
     const label = `items[${i}]`;
     if (typeof raw !== "object" || raw === null) throw new ValidationError(`${label} must be an object`);
-    if (typeof raw.mediaId !== "string" || !mediaIds.has(raw.mediaId)) {
-      throw new ValidationError(`${label}.mediaId does not match any media`);
+    if (raw.mediaId !== undefined && raw.streamId !== undefined) throw new ValidationError(`${label} must have mediaId or streamId, not both`);
+    let item;
+    if (raw.streamId !== undefined) {
+      if (typeof raw.streamId !== "string" || !streamIds.has(raw.streamId)) throw new ValidationError(`${label}.streamId does not match any stream you can use`);
+      item = { streamId: raw.streamId };
+    } else {
+      if (typeof raw.mediaId !== "string" || !mediaIds.has(raw.mediaId)) throw new ValidationError(`${label}.mediaId does not match any media`);
+      item = { mediaId: raw.mediaId };
     }
-    const item = { mediaId: raw.mediaId };
     if (raw.durationMs !== undefined) {
       if (!Number.isInteger(raw.durationMs) || raw.durationMs < 1000 || raw.durationMs > MAX_IMAGE_MS) {
         throw new ValidationError(`${label}.durationMs must be an integer between 1000 and ${MAX_IMAGE_MS}`);

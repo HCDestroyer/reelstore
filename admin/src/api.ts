@@ -1,6 +1,6 @@
 // All network access of the panel goes through this module.
 import { useSession } from "./store/session";
-import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, ServerStatus, TokenDraft, User } from "./types";
+import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, ServerStatus, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
 import { fileExtension } from "./format";
 
 export class ApiError extends Error {
@@ -81,6 +81,13 @@ export const api = {
 
   updateMedia: (id: string, patch: { name?: string; categoryId?: string | null; groupIds?: string[] }) =>
     call<Media>(`media/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
+  listStreams: () => call<Stream[]>("streams"),
+  streamCapabilities: () => call<StreamCapabilities>("streams/capabilities"),
+  createStream: (draft: StreamDraft) => call<Stream>("streams", { method: "POST", body: JSON.stringify(draft) }),
+  updateStream: (id: string, draft: StreamDraft) => call<Stream>(`streams/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
+  deleteStream: (id: string) => call<void>(`streams/${id}`, { method: "DELETE" }),
+  /** Reads the source once, from the server, and says whether it works. */
+  testStream: (draft: Pick<StreamDraft, "url" | "mode" | "transcode">) => call<StreamTestResult>("streams/test", { method: "POST", body: JSON.stringify(draft) }),
   duplicateCarousel: (id: string, name?: string) =>
     call<Carousel>(`carousels/${id}/duplicate`, { method: "POST", body: JSON.stringify(name ? { name } : {}) }),
 };

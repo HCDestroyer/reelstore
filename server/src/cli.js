@@ -45,6 +45,10 @@ if (command === "status") {
   console.log(`usuarios: ${s.users ?? "-"}  ·  tokens de pantalla: ${s.tokens}`);
   const live = s.players;
   console.log(`pantallas conectadas ahora: ${live.length}${live.length ? ` (${live.map((p) => `${p.tokenName ?? "token compartido"} ${p.orientation}`).join(", ")})` : ""}`);
+  const streams = await call("streams");
+  const caps = await call("streams/capabilities");
+  const converting = streams.filter((x) => x.live?.running).length;
+  console.log(`transmisiones: ${streams.length}${streams.length ? ` (${converting} convirtiéndose ahora)` : ""}  ·  ffmpeg: ${caps.ffmpeg ? caps.version || "sí" : "no instalado"}`);
 } else if (command === "users") {
   for (const u of await call("users")) {
     console.log(`${u.username.padEnd(20)} ${u.role.padEnd(6)} ${u.disabled ? "disabled" : "active  "}  ${u.name}`);

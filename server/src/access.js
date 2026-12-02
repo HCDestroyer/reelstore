@@ -24,5 +24,9 @@ export const canManage = (actor, resource) => actor.isAdmin || resource.ownerId 
 export const canViewMedia = (db, actor, media) =>
   canSee(actor, media) || db.carousels.some((c) => canSee(actor, c) && c.items.some((i) => i.mediaId === media.id));
 
+/** Same as media: whoever sees the stream, or a playlist that contains it. */
+export const canViewStream = (db, actor, stream) =>
+  canSee(actor, stream) || db.carousels.some((c) => canSee(actor, c) && c.items.some((i) => i.streamId === stream.id));
+
 /** Groups the actor may share with: the ones it belongs to (all of them for an administrator). */
 export const shareableGroupIds = (db, actor) => new Set(actor.isAdmin ? db.groups.map((g) => g.id) : [...actor.groupIds]);

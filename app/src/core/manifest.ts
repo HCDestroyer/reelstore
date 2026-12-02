@@ -1,4 +1,4 @@
-import { ORIENTATIONS, TRANSITION_TYPES, type Manifest, type ManifestItem, type Transition } from "./types";
+import { ORIENTATIONS, TRANSITION_TYPES, type FileItem, type Manifest, type ManifestItem, type StreamProtocol, type Transition } from "./types";
 
 export class ManifestError extends Error {}
 
@@ -11,15 +11,40 @@ function transition(raw: unknown, where: string): Transition {
   return { type: raw.type as Transition["type"], durationMs: raw.durationMs };
 }
 
+const PROTOCOLS: readonly string[] = ["hls", "http", "rtmp", "rtsp", "srt", "udp"];
+
+function common(raw: Record<string, unknown>, where: string): { durationMs?: number; transition?: Transition } {
+  const out: { durationMs?: number; transition?: Transition } = {};
+  if (raw.durationMs !== undefined) {
+    if (typeof raw.durationMs !== "number" || raw.durationMs < 1) throw new ManifestError(`${where}: invalid durationMs`);
+    out.durationMs = raw.durationMs;
+  }
+  if (raw.transition !== undefined) out.transition = transition(raw.transition, `${where}.transition`);
+  return out;
+}
+
+function stream(raw: Record<string, unknown>, where: string): ManifestItem {
+  const { id, name, protocol, via, url } = raw;
+  if (typeof id !== "string" || !id) throw new ManifestError(`${where}: missing id`);
+  if (typeof name !== "string") throw new ManifestError(`${where}: missing name`);
+  if (typeof protocol !== "string" || !PROTOCOLS.includes(protocol)) throw new ManifestError(`${where}: unknown protocol`);
+  if (via !== "direct" && via !== "server") throw new ManifestError(`${where}: invalid via`);
+  // Through the server the address is one of ours (a path); direct streams are opened at an http(s) address.
+  if (typeof url !== "string") throw new ManifestError(`${where}: missing url`);
+  if (via === "server" ? !url.startsWith("/") : !/^https?:\/\//i.test(url)) throw new ManifestError(`${where}: url does not fit how it is delivered`);
+  return { id, type: "stream", name, protocol: protocol as StreamProtocol, via, url, ...common(raw, where) };
+}
+
 function item(raw: unknown, where: string): ManifestItem {
   if (!isRecord(raw)) throw new ManifestError(`${where}: not an object`);
+  if (raw.type === "stream") return stream(raw, where);
   const { id, type, url, sha256, size, durationMs } = raw;
   if (typeof id !== "string" || !id) throw new ManifestError(`${where}: missing id`);
   if (type !== "video" && type !== "image") throw new ManifestError(`${where}: unknown type`);
   if (typeof url !== "string" || !url.startsWith("/")) throw new ManifestError(`${where}: url must be a server path`);
   if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) throw new ManifestError(`${where}: invalid sha256`);
   if (typeof size !== "number" || !Number.isFinite(size) || size < 1) throw new ManifestError(`${where}: invalid size`);
-  const out: ManifestItem = { id, type, url, sha256, size };
+  const out: FileItem = { id, type, url, sha256, size };
   if (durationMs !== undefined) {
     if (typeof durationMs !== "number" || durationMs < 1) throw new ManifestError(`${where}: invalid durationMs`);
     out.durationMs = durationMs;
