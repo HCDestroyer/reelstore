@@ -223,6 +223,18 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - Deleting a token closes its WebSockets (code 1008) and its requests get 401; the app keeps playing what it has stored.
 - Changing a token's playlists is pushed to that screen only (the version hash is computed per screen's filter).
 
+## Old WebViews (Android 7 = Chrome 74)
+
+- The app must start on Chrome 74 (Android 7 WebViews are often never updated). `vite.config.ts` builds JS with `target: ["chrome74"]`
+  (no `?.`/`??` left); `postcss.config.js` runs `postcss-preset-env` (flattens `@layer`, lowers oklch) plus a small plugin that
+  adds `vh` before `dvh`. `core/polyfills.ts` (imported first from `main.tsx`) fills `Object.hasOwn`, `replaceAll`, `at`,
+  `Promise.allSettled` and `AbortSignal.timeout`, which libraries call unguarded; a missing one is a blank white page.
+  `Animation.finished` is not used bare (Player falls back to `onfinish`).
+- Known degradation there, accepted: flex `gap`, `color-mix()` in HeroUI colours and `:is()` rules are ignored, so the **settings
+  page** can look rough; the player itself (black surface, media, screensaver) does not depend on them.
+- Not verified on a real device: checked by inspecting the build (no `@layer`, no `?.`/`??`) and with modern Chromium only.
+  When adding a library or a newer API, check the built JS/CSS again.
+
 ## Player screens that have nothing to show
 
 - Never a black screen. No playable content (empty playlist, nothing downloaded yet, offline first start) shows

@@ -49,7 +49,9 @@ async function runTransition(incoming: HTMLElement | undefined, outgoing: HTMLEl
   const options: KeyframeAnimationOptions = { duration: transition.durationMs, easing: "ease-in-out", fill: "both" };
   const arriving = incoming.animate(frames.in, options);
   const leaving = outgoing.animate(frames.out, options);
-  await Promise.all([arriving.finished, leaving.finished]).catch(() => {});
+  // `Animation.finished` is missing in old WebViews (Chrome < 84): fall back to the finish event.
+  const done = (a: Animation) => a.finished ?? new Promise<unknown>((resolve) => void (a.onfinish = resolve));
+  await Promise.all([done(arriving), done(leaving)]).catch(() => {});
   // The arriving layer returns to its normal state (the same as where the animation ended); the leaving one is removed next.
   arriving.cancel();
 }

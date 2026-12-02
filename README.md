@@ -288,6 +288,13 @@ npm run dev                                  # http://localhost:5173
 npm run build && npm run e2e                 # (en app/ y en admin/) servidor + navegador de verdad (Playwright y ffmpeg)
 ```
 
+### Android antiguo (7)
+
+El APK se instala desde Android 6, pero en Android 7 el WebView suele ser viejo (Chrome 74). Desde la v0.1.2 la app se compila
+para ese caso (JavaScript y CSS compatibles, con las funciones nuevas que faltan reemplazadas). La pantalla de ajustes puede
+verse algo desordenada (separaciones y algunos colores); el reproductor no depende de eso. Si aun así ves la pantalla en blanco,
+actualiza *Android System WebView* desde Play Store o dime la versión.
+
 ## Qué está verificado y qué no
 
 - Verificado: pruebas del servidor (incluido que un usuario no puede ver, abrir ni modificar lo de otro, comprobado también

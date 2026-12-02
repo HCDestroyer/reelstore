@@ -8,7 +8,8 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   build: {
-    target: "es2022",
+    // Android 7 WebViews are Chrome 74: syntax is lowered to what they run (optional chaining, ??, class fields...).
+    target: ["chrome74"],
     sourcemap: false,
     chunkSizeWarningLimit: 400,
   },
