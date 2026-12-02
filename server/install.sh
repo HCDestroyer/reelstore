@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# ReelStore server installer. Run it as root and nothing else is needed:
+#
+#   curl -fsSL https://raw.githubusercontent.com/HCDestroyer/reelstore/main/server/install.sh | sudo bash
+#   sudo bash install.sh [port]            # from a checkout: installs that copy
+#   sudo bash install.sh --uninstall [--purge]
+#
+# It installs Node.js 22 if there is no Node >= 20, puts the server in /opt/reelstore, keeps media and
+# data in /var/lib/reelstore, generates the two tokens on the first run, and starts a systemd service.
+# Running it again upgrades the code and keeps your data and tokens.
+#
+# Environment: REELSTORE_REF (branch or tag to download, default main), REELSTORE_REPO (owner/name),
+#              PORT (default 8080), REELSTORE_NO_SYSTEMD=1 (install only; for containers).
+set -euo pipefail
+
+NAME=reelstore
+REPO="${REELSTORE_REPO:-HCDestroyer/reelstore}"
+REF="${REELSTORE_REF:-main}"
+APP_DIR=/opt/$NAME
+DATA_DIR=/var/lib/$NAME
+ENV_DIR=/etc/$NAME
+ENV_FILE=$ENV_DIR/$NAME.env
+UNIT=/etc/systemd/system/$NAME.service
+PORT="${PORT:-8080}"
+
+say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "run as root (put sudo before bash)"
+
+# ---- arguments
+UNINSTALL=0 PURGE=0
+for arg in "$@"; do
+  case "$arg" in
+    --uninstall) UNINSTALL=1 ;;
+    --purge) PURGE=1 ;;
+    [0-9]*) PORT="$arg" ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) die "unknown argument: $arg" ;;
+  esac
+done
+
+use_systemd() { [ -z "${REELSTORE_NO_SYSTEMD:-}" ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; }
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  if use_systemd; then
+    systemctl disable --now "$NAME" 2>/dev/null || true
+    rm -f "$UNIT"
+    systemctl daemon-reload
+  fi
+  rm -rf "$APP_DIR"
+  if [ "$PURGE" -eq 1 ]; then
+    rm -rf "$DATA_DIR" "$ENV_DIR"
+    id "$NAME" >/dev/null 2>&1 && userdel "$NAME" || true
+    say "Uninstalled; media, data and tokens deleted."
+  else
+    say "Uninstalled. Media, data and tokens were kept in $DATA_DIR and $ENV_DIR (add --purge to delete them)."
+  fi
+  exit 0
+fi
+
+# ---- Node.js >= 20
+node_ok() { command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; }
+
+install_node() {
+  say "Installing Node.js 22 (none >= 20 found)"
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq && apt-get install -y -qq curl ca-certificates gnupg >/dev/null
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+    apt-get install -y -qq nodejs >/dev/null
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q curl ca-certificates >/dev/null
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >/dev/null
+    dnf install -y -q nodejs >/dev/null
+  elif command -v yum >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >/dev/null
+    yum install -y -q nodejs >/dev/null
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache nodejs npm >/dev/null
+  else
+    die "cannot install Node.js on this system; install Node >= 20 and run this again"
+  fi
+  node_ok || die "Node.js >= 20 is still missing after installing it"
+}
+
+node_ok || install_node
+command -v npm >/dev/null 2>&1 || die "npm is missing; install it with your package manager"
+say "Using Node $(node -v)"
+
+# ---- source: the checkout this script sits in, or a download
+WORK=""
+cleanup() { [ -n "$WORK" ] && rm -rf "$WORK"; return 0; }
+trap cleanup EXIT
+
+SRC=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/src/index.js" ]; then
+  SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  say "Installing from $SRC"
+else
+  command -v curl >/dev/null 2>&1 || die "curl is required"
+  WORK="$(mktemp -d)"
+  say "Downloading $REPO@$REF"
+  curl -fsSL "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$WORK" --strip-components=1 \
+    || die "download failed (is $REPO@$REF reachable and public?)"
+  SRC="$WORK/server"
+  [ -f "$SRC/src/index.js" ] || die "the download has no server/ folder"
+fi
+
+# ---- install the code (data and tokens live elsewhere, so upgrades never touch them)
+if ! id "$NAME" >/dev/null 2>&1; then
+  useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$NAME" 2>/dev/null \
+    || adduser -S -h "$DATA_DIR" -s /sbin/nologin "$NAME"
+fi
+mkdir -p "$APP_DIR" "$DATA_DIR" "$ENV_DIR"
+rm -rf "$APP_DIR/src"
+cp -r "$SRC/src" "$SRC/package.json" "$APP_DIR/"
+[ -f "$SRC/package-lock.json" ] && cp "$SRC/package-lock.json" "$APP_DIR/"
+say "Installing dependencies"
+(cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
+chown -R root:root "$APP_DIR"
+chown -R "$NAME":"$NAME" "$DATA_DIR"
+
+# ---- configuration: tokens are made once and kept
+FIRST_RUN=0
+if [ ! -f "$ENV_FILE" ]; then
+  FIRST_RUN=1
+  token() { head -c 24 /dev/urandom | base64 | tr -d '=+/\n' | cut -c1-24; }
+  umask 077
+  cat >"$ENV_FILE" <<EOF
+PORT=$PORT
+DATA_DIR=$DATA_DIR
+REELSTORE_TOKEN=$(token)
+REELSTORE_ADMIN_TOKEN=$(token)
+EOF
+  umask 022
+fi
+chmod 640 "$ENV_FILE"
+chgrp "$NAME" "$ENV_FILE"
+# A port given on a later run (sudo bash install.sh 9000) replaces the saved one.
+if [ "$FIRST_RUN" -eq 0 ] && [ -n "${1:-}" ] && [[ "$1" =~ ^[0-9]+$ ]]; then
+  sed -i "s/^PORT=.*/PORT=$PORT/" "$ENV_FILE"
+fi
+# shellcheck disable=SC1090
+PORT="$(. "$ENV_FILE"; echo "$PORT")"
+
+# ---- service
+if use_systemd; then
+  cat >"$UNIT" <<EOF
+[Unit]
+Description=ReelStore content server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$NAME
+Group=$NAME
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$(command -v node) $APP_DIR/src/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$DATA_DIR
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "$NAME" >/dev/null 2>&1
+  systemctl restart "$NAME"
+  sleep 1
+  systemctl is-active --quiet "$NAME" || { journalctl -u "$NAME" -n 20 --no-pager >&2; die "the service did not start"; }
+  say "Service started (systemctl status $NAME, journalctl -u $NAME -f)"
+else
+  say "No systemd here: the service was not created. Start it with:"
+  echo "  sudo -u $NAME env \$(cat $ENV_FILE | xargs) node $APP_DIR/src/index.js"
+fi
+
+# ---- summary
+ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
+ADDR="${ADDR:-<this-server>}"
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+echo
+echo "  ReelStore server is ready."
+echo "  Address in the player app : http://$ADDR:$PORT"
+echo "  Player token (the app)    : $REELSTORE_TOKEN"
+echo "  Admin token (upload/manage): $REELSTORE_ADMIN_TOKEN"
+echo "  Tokens are kept in $ENV_FILE; run this installer again to upgrade."
+echo
+echo "  Try it:  curl -H 'Authorization: Bearer $REELSTORE_ADMIN_TOKEN' http://127.0.0.1:$PORT/api/admin/media"

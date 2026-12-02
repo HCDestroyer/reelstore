@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ReelStore</string>
+    <string name="title_activity_main">ReelStore</string>
+    <string name="package_name">net.reelstore.player</string>
+    <string name="custom_url_scheme">net.reelstore.player</string>
+</resources>

@@ -1,0 +1,245 @@
+import { useState } from "react";
+import { Alert, Button, Card, Chip, Input, Label, ListBox, Select, Switch, TextField } from "@heroui/react";
+import { ArrowLeft, CheckCircle2, Plug, Save } from "lucide-react";
+import { getJson, HttpError, isValidServerUrl, normalizeServerUrl, resolveUrl } from "../core/http";
+import { parseManifest } from "../core/manifest";
+import { ORIENTATIONS, TRANSITION_TYPES, type Orientation, type TransitionType } from "../core/types";
+import { fmt, t } from "../i18n/es";
+import { usePlayer } from "../store/player";
+import { useSettings, type ThemePref } from "../store/settings";
+
+interface Option<V extends string> {
+  value: V;
+  label: string;
+}
+
+function Choice<V extends string>({ label, help, value, options, onChange }: {
+  label: string;
+  help?: string;
+  value: V;
+  options: readonly Option<V>[];
+  onChange: (value: V) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium">{label}</span>
+      <Select selectedKey={value} onSelectionChange={(key) => onChange(String(key) as V)} aria-label={label} className="w-full">
+        <Select.Trigger>
+          <Select.Value />
+          <Select.Indicator />
+        </Select.Trigger>
+        <Select.Popover>
+          <ListBox>
+            {options.map((o) => (
+              <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
+                {o.label}
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </Select.Popover>
+      </Select>
+      {help ? <p className="text-xs text-[var(--muted)]">{help}</p> : null}
+    </div>
+  );
+}
+
+function Toggle({ label, help, checked, onChange }: { label: string; help?: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <Switch isSelected={checked} onChange={onChange} aria-label={label} className="flex-row items-center gap-3">
+        <Switch.Control>
+          <Switch.Thumb />
+        </Switch.Control>
+        <Switch.Content>
+          <span className="text-sm font-medium">{label}</span>
+        </Switch.Content>
+      </Switch>
+      {help ? <p className="text-xs text-[var(--muted)]">{help}</p> : null}
+    </div>
+  );
+}
+
+function NumberField({ label, help, value, min, max, onChange }: {
+  label: string;
+  help?: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (v: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  return (
+    <TextField
+      value={text}
+      onChange={(v) => {
+        setText(v);
+        const n = Number(v);
+        if (Number.isInteger(n) && n >= min && n <= max) onChange(n);
+      }}
+      isInvalid={!(Number.isInteger(Number(text)) && Number(text) >= min && Number(text) <= max)}
+      inputMode="numeric"
+    >
+      <Label>{label}</Label>
+      <Input />
+      {help ? <p className="text-xs text-[var(--muted)]">{help}</p> : null}
+    </TextField>
+  );
+}
+
+type TestResult = { ok: boolean; text: string } | null;
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <Card>
+      <Card.Content className="flex flex-col gap-4">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {children}
+      </Card.Content>
+    </Card>
+  );
+}
+
+export default function SettingsPage({ onBack }: { onBack: () => void }) {
+  const settings = useSettings();
+  const player = usePlayer();
+
+  const [url, setUrl] = useState(settings.serverUrl);
+  const [token, setToken] = useState(settings.token);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<TestResult>(null);
+  const urlValid = isValidServerUrl(url);
+  const dirty = normalizeServerUrl(url) !== settings.serverUrl || token.trim() !== settings.token;
+
+  const save = () => {
+    if (!urlValid) return;
+    settings.update({ serverUrl: normalizeServerUrl(url), token: token.trim() });
+    setUrl(normalizeServerUrl(url));
+  };
+
+  const test = async () => {
+    if (!urlValid) return;
+    setTesting(true);
+    setResult(null);
+    try {
+      const manifest = parseManifest(
+        await getJson(resolveUrl(normalizeServerUrl(url), `/api/v1/manifest?orientation=${settings.orientation}`), { token: token.trim() }),
+      );
+      const items = manifest.carousels.reduce((n, c) => n + c.items.length, 0);
+      setResult({ ok: true, text: fmt(t.settings.testOk, { carousels: manifest.carousels.length, items }) });
+    } catch (error) {
+      const auth = error instanceof HttpError && error.status === 401;
+      setResult({ ok: false, text: auth ? t.settings.testAuth : fmt(t.settings.testFail, { detail: error instanceof Error ? error.message : String(error) }) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const wanted = new Set(player.manifest?.carousels.flatMap((c) => c.items.map((i) => i.sha256)));
+  const statusLabel = { idle: t.settings.statusIdle, syncing: t.settings.statusSyncing, online: t.settings.statusOnline, offline: t.settings.statusOffline }[player.status];
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-5 pt-safe pb-safe lg:px-6">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-bold tracking-tight">{t.settings.title}</h1>
+          <p className="text-sm text-[var(--muted)]">{t.settings.subtitle}</p>
+        </div>
+        <Button variant="secondary" onPress={onBack} isDisabled={!settings.serverUrl || dirty} aria-label={t.settings.back}>
+          <ArrowLeft size={18} aria-hidden />
+          {t.settings.back}
+        </Button>
+      </div>
+      {!settings.serverUrl ? <Alert status="accent"><Alert.Content><Alert.Description>{t.settings.backNeedsServer}</Alert.Description></Alert.Content></Alert> : null}
+
+      <Section title={t.settings.server}>
+        <TextField value={url} onChange={setUrl} isInvalid={url !== "" && !urlValid} autoComplete="off">
+          <Label>{t.settings.serverUrl}</Label>
+          <Input placeholder={t.settings.serverUrlPlaceholder} inputMode="url" />
+          {url !== "" && !urlValid ? <p className="text-xs text-[var(--danger)]">{t.settings.serverUrlInvalid}</p> : null}
+        </TextField>
+        <TextField value={token} onChange={setToken} autoComplete="off">
+          <Label>{t.settings.token}</Label>
+          <Input type="password" />
+        </TextField>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onPress={save} isDisabled={!urlValid || !dirty}>
+            <Save size={18} aria-hidden />
+            Guardar
+          </Button>
+          <Button variant="secondary" onPress={() => void test()} isDisabled={!urlValid || testing}>
+            <Plug size={18} aria-hidden />
+            {testing ? t.settings.testing : t.settings.test}
+          </Button>
+        </div>
+        {result ? (
+          <Alert status={result.ok ? "success" : "danger"}>
+            <Alert.Content>
+              <Alert.Description>{result.text}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : null}
+        <Choice<Orientation>
+          label={t.settings.orientation}
+          help={t.settings.orientationHelp}
+          value={settings.orientation}
+          options={ORIENTATIONS.map((o) => ({ value: o, label: t.settings[o] }))}
+          onChange={(orientation) => settings.update({ orientation })}
+        />
+      </Section>
+
+      <Section title={t.settings.playback}>
+        <Toggle label={t.settings.showControls} help={t.settings.showControlsHelp} checked={settings.showControls} onChange={(showControls) => settings.update({ showControls })} />
+        <Toggle label={t.settings.muted} checked={settings.muted} onChange={(muted) => settings.update({ muted })} />
+        <Choice<"server" | TransitionType>
+          label={t.settings.transition}
+          help={t.settings.transitionHelp}
+          value={settings.transitionMode}
+          options={[{ value: "server", label: t.settings.transitionServer }, ...TRANSITION_TYPES.map((v) => ({ value: v, label: t.settings.transitions[v] }))]}
+          onChange={(transitionMode) => settings.update({ transitionMode })}
+        />
+        {settings.transitionMode !== "server" && settings.transitionMode !== "none" ? (
+          <NumberField label={t.settings.transitionMs} value={settings.forcedTransitionMs} min={100} max={5000} onChange={(forcedTransitionMs) => settings.update({ forcedTransitionMs })} />
+        ) : null}
+        <NumberField label={t.settings.imageSeconds} help={t.settings.imageSecondsHelp} value={settings.imageSeconds} min={1} max={600} onChange={(imageSeconds) => settings.update({ imageSeconds })} />
+        <NumberField label={t.settings.pollSeconds} help={t.settings.pollHelp} value={settings.pollSeconds} min={10} max={3600} onChange={(pollSeconds) => settings.update({ pollSeconds })} />
+      </Section>
+
+      <Section title={t.settings.security}>
+        <TextField value={settings.pin} onChange={(pin) => settings.update({ pin: pin.replace(/\D/g, "").slice(0, 8) })} autoComplete="off">
+          <Label>{t.settings.pin}</Label>
+          <Input type="password" inputMode="numeric" />
+          <p className="text-xs text-[var(--muted)]">{t.settings.pinHelp}</p>
+        </TextField>
+        <Choice<ThemePref>
+          label={t.settings.theme}
+          value={settings.theme}
+          options={[
+            { value: "system", label: t.settings.themeSystem },
+            { value: "light", label: t.settings.themeLight },
+            { value: "dark", label: t.settings.themeDark },
+          ]}
+          onChange={(theme) => settings.update({ theme })}
+        />
+      </Section>
+
+      <Section title={t.settings.status}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-[var(--muted)]">{t.settings.status}</dt>
+          <dd><Chip size="sm" color={player.status === "online" ? "success" : player.status === "offline" ? "danger" : "default"}>{statusLabel}</Chip></dd>
+          <dt className="text-[var(--muted)]">{t.settings.live}</dt>
+          <dd className="flex items-center gap-1">{player.live ? <CheckCircle2 size={16} aria-hidden /> : null}{player.live ? t.settings.yes : t.settings.no}</dd>
+          <dt className="text-[var(--muted)]">{t.settings.lastSync}</dt>
+          <dd className="tabular">{player.lastSyncAt ? new Date(player.lastSyncAt).toLocaleString() : t.settings.never}</dd>
+          <dt className="text-[var(--muted)]">{t.settings.stored}</dt>
+          <dd className="tabular">{player.ready.size} / {wanted.size}</dd>
+          {player.error ? (
+            <>
+              <dt className="text-[var(--muted)]">{t.settings.lastError}</dt>
+              <dd className="min-w-0 break-words font-mono text-xs">{player.error}</dd>
+            </>
+          ) : null}
+        </dl>
+      </Section>
+    </main>
+  );
+}

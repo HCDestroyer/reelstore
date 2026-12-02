@@ -1,0 +1,21 @@
+import { createApp } from "./app.js";
+
+const port = Number(process.env.PORT ?? 8080);
+const host = process.env.HOST ?? "0.0.0.0";
+
+const app = await createApp({
+  dataDir: process.env.DATA_DIR ?? "./data",
+  playerToken: process.env.REELSTORE_TOKEN ?? "",
+  adminToken: process.env.REELSTORE_ADMIN_TOKEN ?? "",
+  maxUploadBytes: process.env.MAX_UPLOAD_MB ? Number(process.env.MAX_UPLOAD_MB) * 1024 * 1024 : undefined,
+});
+const address = await app.listen(port, host);
+console.log(`ReelStore server listening on ${address.address}:${address.port}`);
+if (!process.env.REELSTORE_ADMIN_TOKEN) {
+  console.log(`REELSTORE_ADMIN_TOKEN not set; this run uses: ${app.adminToken}`);
+}
+if (!process.env.REELSTORE_TOKEN) console.log("REELSTORE_TOKEN not set: players can read content without a token.");
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => app.close().then(() => process.exit(0)));
+}

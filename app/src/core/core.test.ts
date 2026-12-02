@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import { planSync } from "./cache";
+import { isValidServerUrl, normalizeServerUrl, resolveUrl, withToken } from "./http";
+import { ManifestError, parseManifest } from "./manifest";
+import { buildPlaylist, indexAfter, nextIndex, prevIndex, relocate, wantedItems } from "./playlist";
+import { reconnectDelay, socketUrl } from "./socket";
+import { transitionFrames } from "./transitions";
+import { TRANSITION_TYPES, type Manifest } from "./types";
+
+const sha = (c: string) => c.repeat(64);
+const item = (id: string, c: string, extra = {}) => ({ id, type: "video" as const, url: `/media/${id}.mp4`, sha256: sha(c), size: 10, ...extra });
+const fade = { type: "fade" as const, durationMs: 600 };
+
+const manifest: Manifest = {
+  version: "v1",
+  orientation: "landscape",
+  carousels: [
+    { id: "A", name: "A", transition: fade, items: [item("a1", "1"), item("a2", "2", { durationMs: 3000, transition: { type: "zoom", durationMs: 300 } })] },
+    { id: "B", name: "B", transition: { type: "slide-left", durationMs: 400 }, items: [item("b1", "3"), item("a1", "1")] },
+  ],
+};
+const options = { transitionMode: "server" as const, forcedTransitionMs: 700, imageMs: 10_000 };
+
+describe("buildPlaylist", () => {
+  it("plays carousels one after another and gives each slot a unique key", () => {
+    const list = buildPlaylist(manifest, options);
+    expect(list.map((i) => i.id)).toEqual(["a1", "a2", "b1", "a1"]);
+    expect(new Set(list.map((i) => i.key)).size).toBe(4);
+  });
+
+  it("applies server transitions: item overrides carousel", () => {
+    const list = buildPlaylist(manifest, options);
+    expect(list[0]?.transition).toEqual(fade);
+    expect(list[1]?.transition).toEqual({ type: "zoom", durationMs: 300 });
+    expect(list[2]?.transition).toEqual({ type: "slide-left", durationMs: 400 });
+  });
+
+  it("a forced transition overrides all of them; none has no duration", () => {
+    const forced = buildPlaylist(manifest, { ...options, transitionMode: "zoom" });
+    expect(forced.every((i) => i.transition.type === "zoom" && i.transition.durationMs === 700)).toBe(true);
+    const none = buildPlaylist(manifest, { ...options, transitionMode: "none" });
+    expect(none.every((i) => i.transition.durationMs === 0)).toBe(true);
+  });
+
+  it("fills in the image duration default", () => {
+    const list = buildPlaylist(manifest, options);
+    expect(list[0]?.durationMs).toBe(10_000);
+    expect(list[1]?.durationMs).toBe(3000);
+  });
+
+  it("skips media that is not on the device yet", () => {
+    const list = buildPlaylist(manifest, { ...options, ready: new Set([sha("1"), sha("3")]) });
+    expect(list.map((i) => i.id)).toEqual(["a1", "b1", "a1"]);
+  });
+
+  it("is empty without a manifest", () => {
+    expect(buildPlaylist(null, options)).toEqual([]);
+  });
+});
+
+describe("navigation", () => {
+  it("wraps around in both directions", () => {
+    expect(nextIndex(2, 3)).toBe(0);
+    expect(prevIndex(0, 3)).toBe(2);
+    expect(nextIndex(0, 0)).toBe(0);
+  });
+
+  it("relocates by slot, then by media, then by position", () => {
+    const before = buildPlaylist(manifest, options);
+    const current = before[2]; // b1
+    const trimmed = buildPlaylist(manifest, { ...options, ready: new Set([sha("1"), sha("3")]) });
+    expect(relocate(trimmed, current, 2)).toBe(1); // same key still exists at a different position
+    const other = buildPlaylist({ ...manifest, carousels: [{ ...manifest.carousels[0]!, id: "Z" }] }, options);
+    expect(relocate(other, current, 2)).toBe(1); // b1 gone; position kept (clamped to the new length)
+    expect(relocate([], current, 2)).toBe(0);
+  });
+
+  it("continues after the current item, or with whatever replaced it", () => {
+    const list = buildPlaylist(manifest, options);
+    expect(indexAfter(list, list[1]!, 1)).toBe(2);
+    expect(indexAfter(list, list[3]!, 3)).toBe(0);
+    const trimmed = list.slice(0, 2);
+    expect(indexAfter(trimmed, list[3]!, 3)).toBe(1); // removed: clamped to the last position
+    expect(indexAfter([], list[0]!, 0)).toBe(0);
+  });
+
+  it("a media shared by two carousels is wanted once", () => {
+    expect(wantedItems(manifest).map((i) => i.id)).toEqual(["a1", "a2", "b1"]);
+  });
+});
+
+describe("planSync", () => {
+  it("downloads what is missing and removes what nobody uses", () => {
+    const wanted = wantedItems(manifest);
+    const plan = planSync(wanted, new Set([sha("1"), sha("9")]));
+    expect(plan.download.map((i) => i.id)).toEqual(["a2", "b1"]);
+    expect(plan.remove).toEqual([sha("9")]);
+  });
+});
+
+describe("parseManifest", () => {
+  const raw = JSON.parse(JSON.stringify(manifest));
+  it("accepts what the server sends", () => {
+    expect(parseManifest(raw)).toEqual(manifest);
+  });
+  it.each([
+    ["not an object", null],
+    ["bad orientation", { ...raw, orientation: "square" }],
+    ["no version", { ...raw, version: "" }],
+    ["bad sha", { ...raw, carousels: [{ ...raw.carousels[0], items: [{ ...raw.carousels[0].items[0], sha256: "xyz" }] }] }],
+    ["absolute url", { ...raw, carousels: [{ ...raw.carousels[0], items: [{ ...raw.carousels[0].items[0], url: "http://evil/x" }] }] }],
+    ["bad transition", { ...raw, carousels: [{ ...raw.carousels[0], transition: { type: "spin", durationMs: 1 } }] }],
+  ])("rejects %s", (_name, value) => {
+    expect(() => parseManifest(value)).toThrow(ManifestError);
+  });
+});
+
+describe("server address", () => {
+  it("normalises what people type", () => {
+    expect(normalizeServerUrl("192.168.1.10:8080")).toBe("http://192.168.1.10:8080");
+    expect(normalizeServerUrl(" https://ads.example.com/ ")).toBe("https://ads.example.com");
+    expect(normalizeServerUrl("http://host:8080/base//")).toBe("http://host:8080/base");
+  });
+  it("rejects what is not an address", () => {
+    expect(isValidServerUrl("")).toBe(false);
+    expect(isValidServerUrl("ftp://host")).toBe(false);
+    expect(isValidServerUrl("http://")).toBe(false);
+  });
+  it("builds URLs", () => {
+    expect(resolveUrl("http://h:1/", "/media/a.mp4")).toBe("http://h:1/media/a.mp4");
+    expect(withToken("http://h/m.mp4", "a b")).toBe("http://h/m.mp4?token=a%20b");
+    expect(withToken("http://h/m.mp4?x=1", "t")).toBe("http://h/m.mp4?x=1&token=t");
+    expect(withToken("http://h/m.mp4", "")).toBe("http://h/m.mp4");
+  });
+});
+
+describe("socket", () => {
+  it("backs off exponentially up to 30 s, with bounded spread", () => {
+    expect(reconnectDelay(0, 0)).toBe(1000);
+    expect(reconnectDelay(3, 0)).toBe(8000);
+    expect(reconnectDelay(20, 0)).toBe(30_000);
+    expect(reconnectDelay(20, 1)).toBe(37_500);
+  });
+  it("uses ws/wss and passes orientation and token", () => {
+    expect(socketUrl("http://h:8080", "t k", "portrait")).toBe("ws://h:8080/ws?orientation=portrait&token=t+k");
+    expect(socketUrl("https://h", "", "landscape")).toBe("wss://h/ws?orientation=landscape");
+  });
+});
+
+describe("transitions", () => {
+  it("has frames for every type, and none for 'none'", () => {
+    for (const type of TRANSITION_TYPES) {
+      const frames = transitionFrames(type);
+      expect(frames.in.length === 0).toBe(type === "none");
+      expect(frames.out.length === 0).toBe(type === "none");
+    }
+  });
+});

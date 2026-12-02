@@ -1,0 +1,11 @@
+{
+  "appId": "net.reelstore.player",
+  "appName": "ReelStore",
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
