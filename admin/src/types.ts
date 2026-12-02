@@ -37,10 +37,25 @@ export interface Carousel {
 
 export type CarouselDraft = Omit<Carousel, "id">;
 
+/** A screen's credential. `carouselIds: null` means every carousel; an array means exactly those. */
+export interface DeviceToken {
+  id: string;
+  name: string;
+  token: string;
+  carouselIds: string[] | null;
+  createdAt: string;
+}
+
+export interface TokenDraft {
+  name: string;
+  carouselIds: string[] | null;
+}
+
 export interface ServerStatus {
   uptimeSeconds: number;
   media: { count: number; bytes: number };
   carousels: { total: number; active: number };
   playerToken: string;
-  players: { orientation: "portrait" | "landscape"; address: string; since: number }[];
+  tokens: number;
+  players: { orientation: "portrait" | "landscape"; address: string; since: number; tokenId: string | null; tokenName: string | null }[];
 }

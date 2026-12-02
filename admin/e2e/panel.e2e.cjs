@@ -120,6 +120,48 @@ async function waitFor(url) {
   const after = await (await fetch(`${base}/api/admin/carousels`, { headers: { Authorization: "Bearer t" } })).json();
   check(after[0].items.length === 1, "the carousel lost the deleted item");
 
+  // 6b. Screens: a token per screen, with the playlists assigned to it.
+  const adminJson = (body) => ({ headers: { Authorization: "Bearer t", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const names = async (token, orientation = "landscape") =>
+    ((await (await fetch(`${base}/api/v1/manifest?orientation=${orientation}`, { headers: { Authorization: `Bearer ${token}` } })).json()).carousels ?? []).map((c) => c.name);
+  await fetch(`${base}/api/admin/carousels/${saved.id}`, { method: "PUT", ...adminJson({ ...after[0], active: true }) });
+  const other = await (await fetch(`${base}/api/admin/carousels`, { method: "POST", ...adminJson({ name: "Otra", orientation: "landscape", items: [{ mediaId: listed.find((m) => m.type === "video").id }] }) })).json();
+
+  await page.getByRole("link", { name: "Pantallas" }).first().click();
+  await page.getByRole("heading", { name: "Pantallas" }).waitFor();
+  await page.getByRole("button", { name: "Nuevo token" }).click();
+  await page.getByLabel("Nombre").fill("Entrada");
+  await page.locator("[data-slot=switch]", { hasText: "Todas las playlists" }).locator("[data-slot=switch-control]").click(); // the knob itself
+  await page.getByText("Solo estas playlists").waitFor();
+  await page.getByRole("dialog").getByText("Escaparate").click();
+  check(await page.getByRole("checkbox", { name: /Escaparate/ }).isChecked(), "a playlist can be ticked for the token");
+  await page.screenshot({ path: join(work, "token-editor.png") });
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Token guardado").first().waitFor();
+
+  const tokens = await (await fetch(`${base}/api/admin/tokens`, { headers: { Authorization: "Bearer t" } })).json();
+  check(tokens.length === 1 && tokens[0].name === "Entrada" && JSON.stringify(tokens[0].carouselIds) === JSON.stringify([saved.id]), "the token was saved with its playlist");
+  await page.getByText(tokens[0].token).waitFor();
+  check(true, "a new token is shown in clear so it can be copied");
+  check(JSON.stringify(await names(tokens[0].token)) === '["Escaparate"]', "the screen with that token only gets its playlist");
+  check(JSON.stringify(await names("player-e2e")) === '["Escaparate","Otra"]', "the shared token still gets every playlist");
+  await page.screenshot({ path: join(work, "screens.png") });
+
+  // Edit: let it play everything.
+  await page.getByRole("button", { name: "Editar" }).first().click();
+  await page.locator("[data-slot=switch]", { hasText: "Todas las playlists" }).locator("[data-slot=switch-control]").click();
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Todas las playlists").first().waitFor();
+  check(JSON.stringify(await names(tokens[0].token)) === '["Escaparate","Otra"]', "editing the token to 'all' takes effect at once");
+
+  // Delete: the token stops working.
+  await page.getByRole("button", { name: "Eliminar: Entrada" }).click();
+  await page.getByText("dejará de funcionar").waitFor();
+  await page.getByRole("button", { name: "Eliminar", exact: true }).last().click();
+  await page.getByText("Token eliminado").first().waitFor();
+  check((await fetch(`${base}/api/v1/manifest?orientation=landscape`, { headers: { Authorization: `Bearer ${tokens[0].token}` } })).status === 401, "a deleted token is refused");
+  await fetch(`${base}/api/admin/carousels/${other.id}`, { method: "DELETE", headers: { Authorization: "Bearer t" } });
+
   // 7. Mobile layout uses bottom tabs; logout returns to the login and the session is gone.
   await page.setViewportSize({ width: 390, height: 800 });
   await sleep(300);

@@ -94,6 +94,7 @@ export function StatusPage() {
                     <MonitorPlay size={16} aria-hidden className="text-[var(--muted)]" />
                     <code className="min-w-0 flex-1 truncate font-mono text-xs">{p.address.replace(/^::ffff:/, "")}</code>
                     <Chip size="sm">{p.orientation === "landscape" ? t.status.landscape : t.status.portrait}</Chip>
+                    <span className="hidden text-xs text-[var(--muted)] sm:inline">{p.tokenName ? fmt(t.status.viaToken, { name: p.tokenName }) : t.status.sharedToken}</span>
                     <span className="tabular text-xs text-[var(--muted)]">{fmt(t.status.since, { time: formatDuration(Math.round((Date.now() - p.since) / 1000)) })}</span>
                   </li>
                 ))}

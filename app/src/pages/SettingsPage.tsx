@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { Alert, Button, Card, Chip, Input, Label, ListBox, Select, Switch, TextField } from "@heroui/react";
-import { ArrowLeft, CheckCircle2, Plug, Save } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, Button, Card, Checkbox, CheckboxGroup, Chip, Input, Label, ListBox, Select, Switch, TextField } from "@heroui/react";
+import { ArrowLeft, CheckCircle2, Plug, RefreshCw, Save } from "lucide-react";
 import { getJson, HttpError, isValidServerUrl, normalizeServerUrl, resolveUrl } from "../core/http";
 import { parseManifest } from "../core/manifest";
+import { fetchPlaylists, manifestQuery, type PlaylistInfo } from "../core/playlists";
 import { ORIENTATIONS, TRANSITION_TYPES, type Orientation, type TransitionType } from "../core/types";
 import { fmt, t } from "../i18n/es";
 import { usePlayer } from "../store/player";
@@ -123,7 +124,7 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
     setResult(null);
     try {
       const manifest = parseManifest(
-        await getJson(resolveUrl(normalizeServerUrl(url), `/api/v1/manifest?orientation=${settings.orientation}`), { token: token.trim() }),
+        await getJson(resolveUrl(normalizeServerUrl(url), `/api/v1/manifest?${manifestQuery(settings.orientation, settings.carouselIds)}`), { token: token.trim() }),
       );
       const items = manifest.carousels.reduce((n, c) => n + c.items.length, 0);
       setResult({ ok: true, text: fmt(t.settings.testOk, { carousels: manifest.carousels.length, items }) });
@@ -134,6 +135,27 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
       setTesting(false);
     }
   };
+
+  // The playlists this screen may choose from, loaded from the server with the SAVED address/token/format.
+  const [playlists, setPlaylists] = useState<PlaylistInfo[] | null>(null);
+  const [playlistState, setPlaylistState] = useState<"idle" | "loading" | { error: string }>("idle");
+  const loadPlaylists = async (signal?: AbortSignal) => {
+    if (!settings.serverUrl) return;
+    setPlaylistState("loading");
+    try {
+      setPlaylists(await fetchPlaylists(settings.serverUrl, settings.token, settings.orientation, signal));
+      setPlaylistState("idle");
+    } catch (error) {
+      if (signal?.aborted) return;
+      setPlaylistState({ error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadPlaylists(controller.signal);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.serverUrl, settings.token, settings.orientation]);
 
   const wanted = new Set(player.manifest?.carousels.flatMap((c) => c.items.map((i) => i.sha256)));
   const statusLabel = { idle: t.settings.statusIdle, syncing: t.settings.statusSyncing, online: t.settings.statusOnline, offline: t.settings.statusOffline }[player.status];
@@ -186,6 +208,58 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
           options={ORIENTATIONS.map((o) => ({ value: o, label: t.settings[o] }))}
           onChange={(orientation) => settings.update({ orientation })}
         />
+      </Section>
+
+      <Section title={t.settings.playlist}>
+        <p className="text-xs text-[var(--muted)]">{t.settings.playlistHelp}</p>
+        {playlistState !== "idle" && playlistState !== "loading" ? (
+          <Alert status="danger">
+            <Alert.Content>
+              <Alert.Description>{fmt(t.settings.playlistFailed, { detail: playlistState.error })}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : null}
+        {playlists && playlists.length === 0 && playlistState === "idle" ? <p className="text-sm text-[var(--muted)]">{t.settings.playlistNone}</p> : null}
+        {playlists && playlists.length > 0 ? (
+          <CheckboxGroup value={settings.carouselIds} onChange={(carouselIds) => settings.update({ carouselIds })} aria-label={t.settings.playlist}>
+            {[
+              ...playlists,
+              // A saved choice the server no longer offers stays visible so it can be unticked.
+              ...settings.carouselIds.filter((id) => !playlists.some((p) => p.id === id)).map((id): PlaylistInfo => ({ id, name: id, orientation: "any", items: 0 })),
+            ].map((p) => {
+              const missing = !playlists.some((x) => x.id === p.id);
+              return (
+                <Checkbox key={p.id} value={p.id}>
+                  <Checkbox.Content>
+                    <Checkbox.Control>
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium">{p.name}</span>
+                      {missing ? (
+                        <Chip size="sm" color="danger">{t.settings.playlistMissing}</Chip>
+                      ) : (
+                        <>
+                          <Chip size="sm">{p.orientation === "any" ? t.settings.playlistAny : t.settings[p.orientation]}</Chip>
+                          <span className="text-xs text-[var(--muted)]">{fmt(t.settings.playlistItems, { n: p.items })}</span>
+                        </>
+                      )}
+                    </span>
+                  </Checkbox.Content>
+                </Checkbox>
+              );
+            })}
+          </CheckboxGroup>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onPress={() => void loadPlaylists()} isDisabled={!settings.serverUrl || playlistState === "loading"}>
+            <RefreshCw size={18} aria-hidden />
+            {playlistState === "loading" ? t.settings.playlistLoading : t.settings.playlistLoad}
+          </Button>
+          <Button variant="tertiary" onPress={() => settings.update({ carouselIds: [] })} isDisabled={settings.carouselIds.length === 0}>
+            {t.settings.playlistAll}
+          </Button>
+        </div>
       </Section>
 
       <Section title={t.settings.playback}>

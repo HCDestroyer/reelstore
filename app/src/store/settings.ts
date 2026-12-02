@@ -11,6 +11,8 @@ export interface Settings {
   token: string;
   /** Format this screen asks the server for. */
   orientation: Orientation;
+  /** Playlists (carousel ids) this screen plays; empty means every one the server offers it. */
+  carouselIds: string[];
   /** Tap-to-show previous / pause / next buttons. Off by default: a plain, controls-free player. */
   showControls: boolean;
   /** Small dots at the bottom showing the position in the list; independent of the controls. */
@@ -38,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   serverUrl: "",
   token: "",
   orientation: "landscape",
+  carouselIds: [],
   showControls: false,
   muted: true,
   showDots: false,

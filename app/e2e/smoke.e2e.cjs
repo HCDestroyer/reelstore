@@ -173,6 +173,35 @@ async function distinctOver(page, ms) {
   await page.waitForFunction(() => !document.querySelector("[data-testid=screensaver]") && document.querySelector("img[src^='blob:']"), null, { timeout: 25_000 });
   assert(true, "valid content replaces the screensaver again");
 
+  // 3e. Choosing the playlist in the app: tick one, only that one plays; "play all" brings the rest back.
+  const segunda = await admin("carousels", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Segunda", orientation: "landscape", items: [{ mediaId: two.id }] }),
+  });
+  const openSettings = async () => {
+    for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
+    await page.getByRole("heading", { name: "Playlist" }).waitFor();
+  };
+  const backToPlayer = async () => page.getByRole("button", { name: "Volver al reproductor" }).click();
+  await sleep(1500);
+  await openSettings();
+  await page.getByRole("checkbox", { name: /Segunda/ }).waitFor({ state: "attached", timeout: 10_000 });
+  await page.getByRole("checkbox", { name: /Segunda/ }).check({ force: true });
+  assert(JSON.stringify((await page.evaluate(() => JSON.parse(localStorage.getItem("reelstore:settings")).state.carouselIds))) === JSON.stringify([segunda.id]), "ticking a playlist saves the choice");
+  await backToPlayer();
+  await page.waitForFunction(() => document.querySelector("video") !== null, null, { timeout: 20_000 });
+  const only = await distinctOver(page, 6000);
+  assert(only.size > 0 && [...only].every((m) => m.startsWith("video:")), "only the chosen playlist plays (the image playlist is gone)");
+
+  await openSettings();
+  await page.getByRole("button", { name: "Reproducir todas" }).click();
+  await backToPlayer();
+  const everything = await distinctOver(page, 14_000);
+  assert([...everything].some((m) => m.startsWith("video:")) && [...everything].some((m) => m.startsWith("img:")), "'play all' brings every playlist back");
+  await admin(`carousels/${segunda.id}`, { method: "DELETE" });
+  await sleep(6000);
+
   // 4. Rebooting with the server down still plays the stored content.
   children[0].kill();
   await sleep(500);

@@ -1,24 +1,26 @@
 import { useSyncExternalStore, type ComponentType } from "react";
 import { Button } from "@heroui/react";
-import { Film, GalleryHorizontal, LayoutDashboard, LogOut } from "lucide-react";
+import { Film, GalleryHorizontal, LayoutDashboard, LogOut, MonitorPlay } from "lucide-react";
 import { t } from "../i18n/es";
 import { CarouselsPage } from "../pages/CarouselsPage";
 import { MediaPage } from "../pages/MediaPage";
+import { ScreensPage } from "../pages/ScreensPage";
 import { StatusPage } from "../pages/StatusPage";
 import { useSession } from "../store/session";
 import { ThemeToggle } from "./ThemeToggle";
 
-type Route = "status" | "media" | "carousels";
+type Route = "status" | "media" | "carousels" | "screens";
 
 const NAV: { route: Route; hash: string; label: string; icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }> }[] = [
   { route: "status", hash: "#/", label: t.nav.status, icon: LayoutDashboard },
   { route: "media", hash: "#/media", label: t.nav.media, icon: Film },
   { route: "carousels", hash: "#/carousels", label: t.nav.carousels, icon: GalleryHorizontal },
+  { route: "screens", hash: "#/screens", label: t.nav.screens, icon: MonitorPlay },
 ];
 
 function currentRoute(): Route {
   const hash = location.hash;
-  return hash.startsWith("#/media") ? "media" : hash.startsWith("#/carousels") ? "carousels" : "status";
+  return hash.startsWith("#/media") ? "media" : hash.startsWith("#/carousels") ? "carousels" : hash.startsWith("#/screens") ? "screens" : "status";
 }
 
 function useRoute(): Route {
@@ -74,11 +76,11 @@ export function Shell() {
           </Button>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 lg:px-6 lg:pb-10">
-          {route === "status" ? <StatusPage /> : route === "media" ? <MediaPage /> : <CarouselsPage />}
+          {route === "status" ? <StatusPage /> : route === "media" ? <MediaPage /> : route === "carousels" ? <CarouselsPage /> : <ScreensPage />}
         </main>
       </div>
 
-      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-[var(--border)] bg-[var(--surface)] px-1 pt-2 pb-safe lg:hidden">
+      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)] px-1 pt-2 pb-safe lg:hidden">
         {NAV.map((item) => (
           <a
             key={item.route}

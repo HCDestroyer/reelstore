@@ -2,16 +2,26 @@ import { createHash } from "node:crypto";
 import { extensionOf } from "./model.js";
 
 /**
+ * The active carousels that target `orientation` and that the caller may play.
+ * `allowed` is the set of carousel ids a device token is limited to; null means no limit.
+ */
+export function visibleCarousels(db, orientation, allowed = null) {
+  return db.carousels.filter(
+    (c) => c.active && (c.orientation === "any" || c.orientation === orientation) && (allowed === null || allowed.has(c.id)),
+  );
+}
+
+/**
  * The manifest is what one player needs to know: the active carousels that target its orientation,
  * with every item resolved to a downloadable file.
  *
  * `version` is a hash of the content, so it only changes when something the player would notice changes.
  * URLs are relative to the server, the player resolves them against the address it was configured with.
  */
-export function buildManifest(db, orientation) {
+export function buildManifest(db, orientation, { allowed = null, selected = null } = {}) {
   const mediaById = new Map(db.media.map((m) => [m.id, m]));
-  const carousels = db.carousels
-    .filter((c) => c.active && (c.orientation === "any" || c.orientation === orientation))
+  const carousels = visibleCarousels(db, orientation, allowed)
+    .filter((c) => selected === null || selected.has(c.id))
     .map((c) => ({
       id: c.id,
       name: c.name,

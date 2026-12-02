@@ -11,8 +11,8 @@ import { Transform } from "node:stream";
 import { WebSocketServer } from "ws";
 import { createAuth, LoginError, sameSecret } from "./auth.js";
 import { Db } from "./db.js";
-import { buildManifest } from "./manifest.js";
-import { classify, extensionOf, ORIENTATIONS, parseCarousel, ValidationError } from "./model.js";
+import { buildManifest, visibleCarousels } from "./manifest.js";
+import { classify, extensionOf, ORIENTATIONS, parseCarousel, parseToken, ValidationError } from "./model.js";
 
 const MAX_JSON_BYTES = 256 * 1024;
 const HEARTBEAT_MS = 30_000;
@@ -92,12 +92,30 @@ export async function createApp({
     return given !== "" && (sameSecret(given, admin) || auth.verify(given));
   };
 
-  const isPlayer = (req, url) => {
-    if (isAdmin(req)) return true;
-    if (!playerToken) return true;
+  /** Carousel ids a device token may play: null = all of them. */
+  const allowedOf = (token) => (token.carouselIds === null ? null : new Set(token.carouselIds));
+
+  /**
+   * What a screen may do: null when its token is not accepted, otherwise `{ allowed, token }`. A device token (made in the
+   * panel) limits the screen to the carousels assigned to it; the shared player token, the admin token and a panel
+   * session see everything. With no shared token configured the server is open to any screen.
+   */
+  const playerAccess = (req, url) => {
     const given = bearer(req) || (url.searchParams.get("token") ?? "");
+    const device = given ? db.tokens.find((t) => sameSecret(given, t.token)) : undefined;
+    if (device) return { allowed: allowedOf(device), token: device };
+    if (isAdmin(req)) return { allowed: null };
     // The panel previews media with <video src>, which cannot send headers, so it passes its session in the query.
-    return sameSecret(given, playerToken) || auth.verify(url.searchParams.get("token"));
+    if (auth.verify(url.searchParams.get("token"))) return { allowed: null };
+    if (!playerToken) return { allowed: null };
+    return given && sameSecret(given, playerToken) ? { allowed: null } : null;
+  };
+
+  /** The carousels a screen asked for (`?carousels=a,b`); null = no preference. Never widens what its token allows. */
+  const selectionOf = (url) => {
+    const raw = url.searchParams.get("carousels");
+    if (!raw) return null;
+    return new Set(raw.split(",").map((id) => id.trim()).filter(Boolean));
   };
 
   const orientationOf = (url) => {
@@ -106,10 +124,24 @@ export async function createApp({
     return value;
   };
 
+  /** What a connected screen is entitled to now; null when its token was deleted meanwhile. */
+  const filterFor = (state) => {
+    if (!state.tokenId) return { allowed: null, selected: state.selected };
+    const token = db.tokens.find((t) => t.id === state.tokenId);
+    return token ? { allowed: allowedOf(token), selected: state.selected } : null;
+  };
+
   /** Tells every connected player whose manifest changed. Called after each mutation. */
   function broadcast() {
     for (const [socket, state] of sockets) {
-      const { version } = buildManifest(db, state.orientation);
+      const filter = filterFor(state);
+      if (!filter) {
+        // Its token was deleted: it must not keep receiving updates.
+        sockets.delete(socket);
+        socket.close(1008, "token revoked");
+        continue;
+      }
+      const { version } = buildManifest(db, state.orientation, filter);
       if (version !== state.version && socket.readyState === socket.OPEN) {
         state.version = version;
         socket.send(JSON.stringify({ type: "update", version }));
@@ -134,7 +166,8 @@ export async function createApp({
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname !== "/ws" || !isPlayer(req, url)) {
+    const access = url.pathname === "/ws" ? playerAccess(req, url) : null;
+    if (!access) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return socket.destroy();
     }
@@ -146,9 +179,12 @@ export async function createApp({
       return socket.destroy();
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      const selected = selectionOf(url);
       const state = {
         orientation,
-        version: buildManifest(db, orientation).version,
+        selected,
+        tokenId: access.token?.id ?? null,
+        version: buildManifest(db, orientation, { allowed: access.allowed, selected }).version,
         alive: true,
         address: clientAddress(req),
         since: Date.now(),
@@ -196,11 +232,24 @@ export async function createApp({
 
     // ---- player API
     if (path === "/api/v1/manifest" && req.method === "GET") {
-      if (!isPlayer(req, url)) throw new HttpError(401, "invalid token");
-      return sendJson(res, 200, buildManifest(db, orientationOf(url)));
+      const access = playerAccess(req, url);
+      if (!access) throw new HttpError(401, "invalid token");
+      return sendJson(res, 200, buildManifest(db, orientationOf(url), { allowed: access.allowed, selected: selectionOf(url) }));
+    }
+    // The playlists this screen could choose from (its own token's, or all for a shared token), for the app's settings.
+    if (path === "/api/v1/carousels" && req.method === "GET") {
+      const access = playerAccess(req, url);
+      if (!access) throw new HttpError(401, "invalid token");
+      const list = visibleCarousels(db, orientationOf(url), access.allowed).map((c) => ({
+        id: c.id,
+        name: c.name,
+        orientation: c.orientation,
+        items: c.items.length,
+      }));
+      return sendJson(res, 200, list);
     }
     if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) {
-      if (!isPlayer(req, url)) throw new HttpError(401, "invalid token");
+      if (!playerAccess(req, url)) throw new HttpError(401, "invalid token");
       return serveMedia(req, res, path.slice("/media/".length));
     }
 
@@ -300,7 +349,14 @@ export async function createApp({
         carousels: { total: db.carousels.length, active: db.carousels.filter((c) => c.active).length },
         // The admin may need it to set up a screen; the panel shows it behind a reveal button.
         playerToken,
-        players: [...sockets.values()].map((s) => ({ orientation: s.orientation, address: s.address, since: s.since })),
+        tokens: db.tokens.length,
+        players: [...sockets.values()].map((s) => ({
+          orientation: s.orientation,
+          address: s.address,
+          since: s.since,
+          tokenId: s.tokenId,
+          tokenName: s.tokenId ? (db.tokens.find((t) => t.id === s.tokenId)?.name ?? null) : null,
+        })),
       });
     }
 
@@ -336,8 +392,33 @@ export async function createApp({
           return sendJson(res, 200, carousel);
         }
         if (req.method === "DELETE") {
-          db.carousels.splice(index, 1);
+          db.removeCarousel(id);
           await commit();
+          return void res.writeHead(204).end();
+        }
+      }
+    }
+    if (collection === "tokens") {
+      const carouselIds = new Set(db.carousels.map((c) => c.id));
+      if (req.method === "GET" && !id) return sendJson(res, 200, db.tokens);
+      if (req.method === "POST" && !id) {
+        const token = { id: Db.newId(), token: Db.newToken(), createdAt: new Date().toISOString(), ...parseToken(await readJson(req), carouselIds) };
+        db.tokens.push(token);
+        await commit();
+        return sendJson(res, 201, token);
+      }
+      if (id) {
+        const index = db.tokens.findIndex((t) => t.id === id);
+        if (index < 0) throw new HttpError(404, "token not found");
+        if (req.method === "PUT") {
+          // The secret itself never changes here; to replace it, delete the token and make another.
+          db.tokens[index] = { ...db.tokens[index], ...parseToken(await readJson(req), carouselIds) };
+          await commit();
+          return sendJson(res, 200, db.tokens[index]);
+        }
+        if (req.method === "DELETE") {
+          db.tokens.splice(index, 1);
+          await commit(); // also disconnects the screens that were using it
           return void res.writeHead(204).end();
         }
       }

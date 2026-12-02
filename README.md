@@ -71,11 +71,25 @@ Abre `http://IP:8080/admin/` y entra con el usuario y la contraseña que mostró
   (dirección y token, con botón para copiarlos).
 - **Biblioteca**: arrastra videos e imágenes (mp4, webm, mkv, mov, m4v, jpg, png, webp, gif) o elígelos; ves el progreso, una
   vista previa y en cuántos carruseles se usa cada archivo. Al eliminar uno avisa de dónde está en uso.
+- **Pantallas**: crea un **token por pantalla** (o por grupo de pantallas) y asígnale las playlists que debe reproducir: todas,
+  o solo las que marques. Ves qué pantallas están conectadas con cada token, puedes cambiar sus playlists en cualquier momento
+  (la pantalla lo recibe al instante) y eliminar un token para cortarle el acceso (la pantalla sigue mostrando lo que ya tiene
+  guardado, pero deja de recibir cambios). Los tokens se ven y se copian desde ahí.
 - **Carruseles**: crea y edita carruseles con nombre, formato (horizontal, vertical o cualquier pantalla), activo/inactivo,
   transición por defecto, orden del contenido, segundos por imagen y una transición distinta para cada elemento. El interruptor
   de cada tarjeta activa o retira el carrusel al instante.
 
 En cuanto guardas un cambio, las pantallas conectadas lo reciben sin tocar nada.
+
+### Dos formas de decidir qué reproduce cada pantalla
+
+1. **Desde el servidor, con un token por pantalla** (lo más cómodo con muchas pantallas): en *Pantallas* creas el token,
+   marcas sus playlists y lo escribes en los ajustes de esa pantalla. Quien tenga ese token solo puede recibir esas playlists,
+   aunque toque los ajustes de la app.
+2. **Desde la propia pantalla**: en los ajustes de la app, sección *Playlist*, se marcan las que debe reproducir (sin marcar =
+   todas las que el servidor le ofrezca). Si la pantalla usa un token con playlists asignadas, la lista solo muestra esas.
+
+El token compartido (el que muestra *Resumen*) da acceso a todas las playlists; sirve para empezar rápido.
 
 ### Por API (scripts)
 
@@ -91,7 +105,9 @@ curl -X POST -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/jso
 }'
 ```
 
-Otras rutas: `GET /api/admin/status`, `GET|DELETE /api/admin/media[/id]`, `GET|PUT|DELETE /api/admin/carousels/<id>`.
+Otras rutas: `GET /api/admin/status`, `GET|DELETE /api/admin/media[/id]`, `GET|PUT|DELETE /api/admin/carousels/<id>`,
+`GET|POST /api/admin/tokens` y `PUT|DELETE /api/admin/tokens/<id>` (cuerpo: `{ "name": "Entrada", "carouselIds": ["<id>"] }`;
+`carouselIds: null` = todas, `[]` = ninguna).
 Transiciones: `none`, `fade`, `slide-left`, `slide-up`, `zoom`.
 
 ## La app (Android)
@@ -110,8 +126,14 @@ Transiciones: `none`, `fade`, `slide-left`, `slide-up`, `zoom`.
 Para volver a los ajustes: **5 toques seguidos en la esquina superior derecha** (pide el PIN si lo configuraste).
 La pantalla no se apaga y el Android queda en modo inmersivo.
 
-Ajustes disponibles: servidor y token, formato (vertical/horizontal), mostrar controles (anterior/pausa/siguiente al tocar),
-silenciar videos, transición (según el servidor o una fija para todos), segundos por imagen, frecuencia de revisión, PIN y tema.
+Ajustes disponibles: servidor y token, formato (vertical/horizontal), **playlist** a reproducir, mostrar controles
+(anterior/pausa/siguiente al tocar), **sonido en los videos** (apagado por defecto), **puntos de posición** (puntos al pie que
+indican en qué elemento de la lista va), transición (según el servidor o una fija para todos), segundos por imagen,
+frecuencia de revisión, PIN y tema.
+
+Cuando no hay nada que reproducir (sin contenido, sin conexión al arrancar por primera vez, o un archivo que no se puede
+reproducir) la pantalla muestra un **salvapantallas**: el logo se mueve despacio y cambia de color, con el motivo en letra
+pequeña. Así no parece un video dañado y no se marcan las pantallas OLED.
 
 ## Estructura
 

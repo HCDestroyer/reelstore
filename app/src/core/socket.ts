@@ -1,4 +1,5 @@
 import { resolveUrl } from "./http";
+import { manifestQuery } from "./playlists";
 import type { Orientation } from "./types";
 
 /** Reconnect delay: 1 s, 2 s, 4 s ... capped at 30 s, with up to 25 % random spread so players do not reconnect in step. */
@@ -7,9 +8,9 @@ export function reconnectDelay(attempt: number, random: number = Math.random()):
   return Math.round(base * (1 + random * 0.25));
 }
 
-export function socketUrl(serverUrl: string, token: string, orientation: Orientation): string {
+export function socketUrl(serverUrl: string, token: string, orientation: Orientation, carouselIds: readonly string[] = []): string {
   const url = resolveUrl(serverUrl, "/ws").replace(/^http/, "ws");
-  const query = new URLSearchParams({ orientation });
+  const query = manifestQuery(orientation, carouselIds);
   if (token) query.set("token", token);
   return `${url}?${query}`;
 }
@@ -18,6 +19,7 @@ interface UpdatesOptions {
   serverUrl: string;
   token: string;
   orientation: Orientation;
+  carouselIds?: readonly string[];
   /** The server says the content changed (or tells the version right after connecting). */
   onUpdate: (version: string) => void;
   onConnection: (connected: boolean) => void;
@@ -37,7 +39,7 @@ export function connectUpdates(options: UpdatesOptions): () => void {
   const open = () => {
     if (closed) return;
     try {
-      socket = new WebSocket(socketUrl(options.serverUrl, options.token, options.orientation));
+      socket = new WebSocket(socketUrl(options.serverUrl, options.token, options.orientation, options.carouselIds));
     } catch {
       schedule();
       return;

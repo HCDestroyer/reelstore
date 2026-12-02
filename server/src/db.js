@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -13,6 +13,7 @@ export class Db {
     this.mediaDir = join(dir, "media");
     this.media = [];
     this.carousels = [];
+    this.tokens = [];
     this.#queue = Promise.resolve();
   }
   #queue;
@@ -23,6 +24,7 @@ export class Db {
       const data = JSON.parse(await readFile(this.file, "utf8"));
       this.media = Array.isArray(data.media) ? data.media : [];
       this.carousels = Array.isArray(data.carousels) ? data.carousels : [];
+      this.tokens = Array.isArray(data.tokens) ? data.tokens : [];
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -30,7 +32,7 @@ export class Db {
   }
 
   save() {
-    const snapshot = JSON.stringify({ media: this.media, carousels: this.carousels }, null, 2);
+    const snapshot = JSON.stringify({ media: this.media, carousels: this.carousels, tokens: this.tokens }, null, 2);
     this.#queue = this.#queue.then(async () => {
       const tmp = `${this.file}.tmp`;
       await writeFile(tmp, snapshot);
@@ -41,6 +43,20 @@ export class Db {
 
   static newId() {
     return randomUUID().replace(/-/g, "").slice(0, 12);
+  }
+
+  /** A fresh device token: unguessable, recognisable in a config file. */
+  static newToken() {
+    return `rs_${randomBytes(18).toString("base64url")}`;
+  }
+
+  /** Removes a carousel everywhere it is referenced, so a token never points at something that is gone. */
+  removeCarousel(id) {
+    const index = this.carousels.findIndex((c) => c.id === id);
+    if (index < 0) return null;
+    const [removed] = this.carousels.splice(index, 1);
+    for (const token of this.tokens) if (token.carouselIds) token.carouselIds = token.carouselIds.filter((c) => c !== id);
+    return removed;
   }
 
   addMedia(entry) {

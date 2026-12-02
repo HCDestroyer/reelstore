@@ -48,6 +48,26 @@ export function parseTransition(value, label = "transition") {
 export class ValidationError extends Error {}
 
 /**
+ * Validates a device-token body: a name and which carousels the token may play.
+ * `carouselIds: null` means every carousel; an array means exactly those (an empty array plays nothing).
+ * `existing` is the set of carousel ids that exist.
+ */
+export function parseToken(body, existing) {
+  if (typeof body !== "object" || body === null) throw new ValidationError("body must be an object");
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name) throw new ValidationError("name is required");
+  if (name.length > 60) throw new ValidationError("name must be at most 60 characters");
+  const ids = body.carouselIds ?? null;
+  if (ids !== null) {
+    if (!Array.isArray(ids)) throw new ValidationError("carouselIds must be null or an array");
+    ids.forEach((id, i) => {
+      if (typeof id !== "string" || !existing.has(id)) throw new ValidationError(`carouselIds[${i}] does not match any carousel`);
+    });
+  }
+  return { name, carouselIds: ids === null ? null : [...new Set(ids)] };
+}
+
+/**
  * Validates and normalises a carousel body.
  * `mediaIds` is the set of media that exist, so that an item cannot point at nothing.
  */

@@ -3,6 +3,7 @@ import { planSync } from "./cache";
 import { isValidServerUrl, normalizeServerUrl, resolveUrl, withToken } from "./http";
 import { ManifestError, parseManifest } from "./manifest";
 import { buildPlaylist, indexAfter, nextIndex, prevIndex, relocate, wantedItems } from "./playlist";
+import { manifestQuery, parsePlaylists } from "./playlists";
 import { reconnectDelay, socketUrl } from "./socket";
 import { transitionFrames } from "./transitions";
 import { TRANSITION_TYPES, type Manifest } from "./types";
@@ -154,5 +155,32 @@ describe("transitions", () => {
       expect(frames.in.length === 0).toBe(type === "none");
       expect(frames.out.length === 0).toBe(type === "none");
     }
+  });
+});
+
+describe("playlist selection", () => {
+  it("asks for the chosen playlists only when there is a choice", () => {
+    expect(manifestQuery("landscape", []).toString()).toBe("orientation=landscape");
+    expect(manifestQuery("portrait", ["a", "b"]).toString()).toBe("orientation=portrait&carousels=a%2Cb");
+  });
+  it("puts the choice in the WebSocket address too", () => {
+    expect(socketUrl("http://h:1", "t", "landscape", ["a", "b"])).toBe("ws://h:1/ws?orientation=landscape&carousels=a%2Cb&token=t");
+    expect(socketUrl("http://h:1", "", "landscape")).toBe("ws://h:1/ws?orientation=landscape");
+  });
+  it("accepts the server's list and drops malformed entries", () => {
+    expect(
+      parsePlaylists([
+        { id: "a", name: "Tienda", orientation: "landscape", items: 3 },
+        { id: "b", name: "Todas", orientation: "any", items: 1 },
+        { id: 5, name: "bad" },
+        null,
+        { id: "c", name: "Sin formato", orientation: "weird" },
+      ]),
+    ).toEqual([
+      { id: "a", name: "Tienda", orientation: "landscape", items: 3 },
+      { id: "b", name: "Todas", orientation: "any", items: 1 },
+      { id: "c", name: "Sin formato", orientation: "any", items: 0 },
+    ]);
+    expect(() => parsePlaylists({})).toThrow();
   });
 });

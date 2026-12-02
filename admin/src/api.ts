@@ -1,6 +1,6 @@
 // All network access of the panel goes through this module.
 import { useSession } from "./store/session";
-import type { Carousel, CarouselDraft, Media, ServerStatus } from "./types";
+import type { Carousel, CarouselDraft, DeviceToken, Media, ServerStatus, TokenDraft } from "./types";
 import { fileExtension } from "./format";
 
 export class ApiError extends Error {
@@ -51,6 +51,10 @@ export const api = {
   createCarousel: (draft: CarouselDraft) => call<Carousel>("carousels", { method: "POST", body: JSON.stringify(draft) }),
   updateCarousel: (id: string, draft: CarouselDraft) => call<Carousel>(`carousels/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
   deleteCarousel: (id: string) => call<void>(`carousels/${id}`, { method: "DELETE" }),
+  listTokens: () => call<DeviceToken[]>("tokens"),
+  createToken: (draft: TokenDraft) => call<DeviceToken>("tokens", { method: "POST", body: JSON.stringify(draft) }),
+  updateToken: (id: string, draft: TokenDraft) => call<DeviceToken>(`tokens/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
+  deleteToken: (id: string) => call<void>(`tokens/${id}`, { method: "DELETE" }),
 };
 
 /**
