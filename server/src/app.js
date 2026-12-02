@@ -17,6 +17,16 @@ import { hashPassword } from "./passwords.js";
 
 const HEARTBEAT_MS = 30_000;
 
+/** The installer's stamp (`VERSION` next to src/): which ref and commit are installed. Absent when run from a checkout. */
+async function readVersion() {
+    try {
+        const v = JSON.parse(await readFile(fileURLToPath(new URL("../VERSION", import.meta.url)), "utf8"));
+        return { ref: String(v.ref ?? ""), commit: String(v.commit ?? "").slice(0, 7), installedAt: String(v.installedAt ?? ""), app: String(v.app ?? "") };
+    } catch {
+        return { ref: "dev", commit: "", installedAt: "", app: "" };
+    }
+}
+
 const PUBLIC_DIR = fileURLToPath(new URL("../public", import.meta.url));
 const STATIC_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -175,7 +185,8 @@ export async function createApp({
     broadcast();
   }
 
-  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt });
+  const version = await readVersion();
+  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version });
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {

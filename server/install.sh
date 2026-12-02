@@ -11,7 +11,9 @@
 #
 # Environment: REELSTORE_REF (branch or tag to download, default main), REELSTORE_REPO (owner/name),
 #              PORT (default 8080), REELSTORE_TRUST_PROXY=1 (behind one reverse proxy),
-#              REELSTORE_NO_SYSTEMD=1 (install only; for containers).
+#              REELSTORE_NO_SYSTEMD=1 (install only; for containers), REELSTORE_QUIET=1 (no summary).
+#
+# It also installs the `reelstore` command (status, logs, upgrade, rollback, backup, restore, config, doctor...).
 set -euo pipefail
 
 NAME=reelstore
@@ -22,6 +24,18 @@ DATA_DIR=/var/lib/$NAME
 ENV_DIR=/etc/$NAME
 ENV_FILE=$ENV_DIR/$NAME.env
 UNIT=/etc/systemd/system/$NAME.service
+CONF=$ENV_DIR/install.conf
+BACKUP_DIR=/var/backups/$NAME
+QUIET="${REELSTORE_QUIET:-}"
+# An upgrade without an explicit ref keeps following the one this server was installed from.
+if [ -z "${REELSTORE_REF:-}" ] && [ -f "$CONF" ]; then
+  SAVED_REF="$(sed -n 's/^REF=//p' "$CONF" | tail -1)"
+  REF="${SAVED_REF:-$REF}"
+fi
+if [ -z "${REELSTORE_REPO:-}" ] && [ -f "$CONF" ]; then
+  SAVED_REPO="$(sed -n 's/^REPO=//p' "$CONF" | tail -1)"
+  REPO="${SAVED_REPO:-$REPO}"
+fi
 # A port given as PORT=... or as an argument is applied even when upgrading; otherwise the saved one is kept.
 PORT_GIVEN="${PORT:+1}"
 PORT="${PORT:-8080}"
@@ -51,8 +65,8 @@ if [ "$UNINSTALL" -eq 1 ]; then
     rm -f "$UNIT"
     systemctl daemon-reload
   fi
-  rm -rf "$APP_DIR"
-  rm -f /usr/local/bin/reelstore-admin
+  rm -rf "$APP_DIR" "$APP_DIR.prev"
+  rm -f /usr/local/bin/reelstore-admin /usr/local/bin/reelstore
   if [ "$PURGE" -eq 1 ]; then
     rm -rf "$DATA_DIR" "$ENV_DIR"
     id "$NAME" >/dev/null 2>&1 && userdel "$NAME" || true
@@ -93,6 +107,8 @@ command -v npm >/dev/null 2>&1 || die "npm is missing; install it with your pack
 say "Using Node $(node -v)"
 
 # ---- source: the checkout this script sits in, or a download
+COMMIT=""
+REF_LABEL="$REF"
 WORK=""
 cleanup() { [ -n "$WORK" ] && rm -rf "$WORK"; return 0; }
 trap cleanup EXIT
@@ -101,6 +117,8 @@ SRC=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/src/index.js" ]; then
   SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   say "Installing from $SRC"
+  COMMIT="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)"
+  REF_LABEL="local"
 else
   command -v curl >/dev/null 2>&1 || die "curl is required"
   WORK="$(mktemp -d)"
@@ -109,6 +127,9 @@ else
     || die "download failed (is $REPO@$REF reachable and public?)"
   SRC="$WORK/server"
   [ -f "$SRC/src/index.js" ] || die "the download has no server/ folder"
+  # Which commit this is, for `reelstore check-update` (best effort: the tarball itself does not say).
+  COMMIT="$(curl -fsS -m 8 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null || true)"
+  REF_LABEL="$REF"
 fi
 
 # ---- install the code (data and tokens live elsewhere, so upgrades never touch them)
@@ -123,15 +144,35 @@ cp -r "$SRC/src" "$SRC/public" "$SRC/package.json" "$APP_DIR/"
 [ -f "$SRC/package-lock.json" ] && cp "$SRC/package-lock.json" "$APP_DIR/"
 say "Installing dependencies"
 (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
-# `reelstore-admin users|passwd` for when nobody can sign in: it talks to the running server with the admin token.
-cat >/usr/local/bin/reelstore-admin <<WRAPPER
-#!/bin/sh
-set -a
-. $ENV_FILE
-set +a
-exec $(command -v node) $APP_DIR/src/cli.js "\$@"
-WRAPPER
-chmod 755 /usr/local/bin/reelstore-admin
+[ -f "$SRC/bin/reelstore" ] || die "this copy has no bin/reelstore"
+cp "$SRC/install.sh" "$APP_DIR/install.sh"
+rm -rf "$APP_DIR/bin" && mkdir -p "$APP_DIR/bin" && cp "$SRC/bin/reelstore" "$APP_DIR/bin/reelstore"
+# Written to a new file and then moved over the old one: during `reelstore upgrade` the running script is replaced, and
+# overwriting it in place would corrupt the execution.
+install -m 755 "$SRC/bin/reelstore" /usr/local/bin/reelstore.new && mv -f /usr/local/bin/reelstore.new /usr/local/bin/reelstore
+# Kept for older notes and scripts: reelstore-admin users|passwd == reelstore users|passwd.
+printf '#!/bin/sh\nexec /usr/local/bin/reelstore "$@"\n' >/usr/local/bin/reelstore-admin.new
+chmod 755 /usr/local/bin/reelstore-admin.new && mv -f /usr/local/bin/reelstore-admin.new /usr/local/bin/reelstore-admin
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || COMMIT=""
+PKG_VERSION="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$APP_DIR/package.json" | head -1)"
+cat >"$APP_DIR/VERSION" <<VERSION
+{
+  "ref": "$REF_LABEL",
+  "commit": "$COMMIT",
+  "installedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "app": "$PKG_VERSION"
+}
+VERSION
+cat >"$CONF" <<CONFIG
+# Written by install.sh; read by the reelstore command.
+REPO=$REPO
+REF=$REF
+APP_DIR=$APP_DIR
+DATA_DIR=$DATA_DIR
+ENV_FILE=$ENV_FILE
+BACKUP_DIR=$BACKUP_DIR
+NODE_BIN=$(command -v node)
+CONFIG
 chown -R root:root "$APP_DIR"
 chown -R "$NAME":"$NAME" "$DATA_DIR"
 
@@ -151,8 +192,9 @@ REELSTORE_ADMIN_PASSWORD=$(token)
 EOF
   umask 022
 fi
-# An install made before the panel existed has no login yet: add one without touching the rest.
-if ! grep -q '^REELSTORE_ADMIN_PASSWORD=' "$ENV_FILE"; then
+# An install made before the panel existed has no login yet: add one without touching the rest. Once users exist in the
+# database the initial password is not needed (and may have been removed on purpose), so nothing is invented then.
+if ! grep -q '^REELSTORE_ADMIN_PASSWORD=' "$ENV_FILE" && ! grep -q '"passHash"' "$DATA_DIR/db.json" 2>/dev/null; then
   FIRST_RUN=1
   {
     echo "REELSTORE_ADMIN_USER=admin"
@@ -213,6 +255,10 @@ else
 fi
 
 # ---- summary
+if [ -n "$QUIET" ]; then
+  say "Installed ($REF_LABEL)"
+  exit 0
+fi
 ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
 ADDR="${ADDR:-<this-server>}"
 # shellcheck disable=SC1090
@@ -225,7 +271,7 @@ echo "  User         : ${REELSTORE_ADMIN_USER:-admin}"
 if [ "$FIRST_RUN" -eq 1 ]; then
   echo "  Password     : $REELSTORE_ADMIN_PASSWORD   (initial: change it in the panel, \"Mi cuenta\")"
 else
-  echo "  Password     : the one you set in the panel. Forgotten? sudo reelstore-admin passwd ${REELSTORE_ADMIN_USER:-admin}"
+  echo "  Password     : the one you set in the panel. Forgotten? sudo reelstore passwd ${REELSTORE_ADMIN_USER:-admin}"
 fi
 echo
 echo "  For the player app (Settings):"
@@ -234,7 +280,8 @@ echo "  Player token : $REELSTORE_TOKEN"
 echo
 echo "  Scripts can use the admin token instead of the login: $REELSTORE_ADMIN_TOKEN"
 echo "  Tokens and settings are kept in $ENV_FILE; run this installer again to upgrade."
-echo "  Users and passwords live in the panel (and in $DATA_DIR); list or reset them with: sudo reelstore-admin users"
+echo "  Users and passwords live in the panel (and in $DATA_DIR); list or reset them with: sudo reelstore users"
+echo "  Manage the server with the reelstore command: sudo reelstore status | logs | upgrade | backup | doctor"
 # A running service does not mean it is reachable: a host firewall often blocks the new port.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   echo "  Firewall (ufw) is active: open the port with   sudo ufw allow $PORT/tcp"

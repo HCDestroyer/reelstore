@@ -162,6 +162,8 @@ test("each user only sees their own library; administrators see everything", asy
   assert.equal(status.media.count, 1);
   assert.equal(status.playerToken, null, "the shared token is for administrators");
   assert.equal(status.users, null);
+  assert.equal(status.version, null, "the installed version is shown to administrators only");
+  assert.equal((await api(root, "status")).body.version.ref, "dev", "running from a checkout, there is no installer stamp");
   assert.equal((await api(root, "status")).body.media.count, 2);
   assert.equal((await api(root, "status")).body.playerToken, "player");
 });

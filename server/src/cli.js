@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Administration from the server's shell, for when nobody can sign in to the panel.
 //
+//   reelstore-admin status                   counts: files, playlists, screens connected, users
 //   reelstore-admin users                    list the panel users
 //   reelstore-admin passwd <user> [password] set a user's password (a random one is made and shown if none is given)
 //
@@ -36,7 +37,15 @@ async function call(path, method = "GET", body) {
 const [command, ...args] = process.argv.slice(2);
 if (!token) fail("REELSTORE_ADMIN_TOKEN is not set (use the reelstore-admin wrapper installed with the server)");
 
-if (command === "users") {
+if (command === "status") {
+  const s = await call("status");
+  const mb = (s.media.bytes / 1024 / 1024).toFixed(1);
+  console.log(`archivos: ${s.media.count} (${mb} MB)`);
+  console.log(`playlists: ${s.carousels.active} activas de ${s.carousels.total}`);
+  console.log(`usuarios: ${s.users ?? "-"}  ·  tokens de pantalla: ${s.tokens}`);
+  const live = s.players;
+  console.log(`pantallas conectadas ahora: ${live.length}${live.length ? ` (${live.map((p) => `${p.tokenName ?? "token compartido"} ${p.orientation}`).join(", ")})` : ""}`);
+} else if (command === "users") {
   for (const u of await call("users")) {
     console.log(`${u.username.padEnd(20)} ${u.role.padEnd(6)} ${u.disabled ? "disabled" : "active  "}  ${u.name}`);
   }
@@ -50,6 +59,6 @@ if (command === "users") {
   console.log(`Password of "${user.username}" changed; their open sessions were closed.`);
   if (!given) console.log(`New password: ${password}`);
 } else {
-  console.log("usage: reelstore-admin users | reelstore-admin passwd <user> [new password]");
+  console.log("usage: reelstore status | reelstore users | reelstore passwd <user> [new password]");
   process.exit(command ? 1 : 0);
 }

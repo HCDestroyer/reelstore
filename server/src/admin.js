@@ -27,9 +27,9 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
  * The admin API (`/api/admin/*`): everything the panel does. Every handler gets the `actor` (the logged-in user, or the
  * first administrator for the scripts' static token) and only touches what that actor may see or manage.
  *
- * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt }
+ * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version }
  */
-export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt }) {
+export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version }) {
   const ownerName = (id) => db.user(id)?.name ?? "—";
   const publicUser = (u) => ({
     id: u.id,
@@ -200,6 +200,8 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
         playerToken: actor.isAdmin ? playerToken : null,
         tokens: myTokens.length,
         users: actor.isAdmin ? db.users.length : null,
+        // Which version is installed (administrators only; updating is done on the server with `reelstore upgrade`).
+        version: actor.isAdmin ? version : null,
         players: [...sockets.values()]
           .filter((s) => (s.tokenId ? myTokens.some((t) => t.id === s.tokenId) : actor.isAdmin))
           .map((s) => ({

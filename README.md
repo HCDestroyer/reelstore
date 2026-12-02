@@ -27,13 +27,47 @@ generada, además del token que usan las pantallas. Todo queda guardado en `/etc
 | | |
 | --- | --- |
 | Otro puerto | `... \| sudo PORT=9000 bash` (por defecto 8080) |
-| Actualizar | ejecutar el mismo comando otra vez; conserva videos, playlists, usuarios, tokens y contraseñas |
+| Actualizar | `sudo reelstore upgrade` (con respaldo previo y marcha atrás si falla; ver abajo) |
 | Cambiar tu contraseña | en el panel, **Mi cuenta** (cierra tus sesiones en los demás dispositivos) |
-| Olvidé la contraseña | `sudo reelstore-admin passwd admin` (genera una nueva y la muestra; `sudo reelstore-admin users` lista los usuarios) |
+| Olvidé la contraseña | `sudo reelstore passwd admin` (genera una nueva y la muestra; `sudo reelstore users` lista los usuarios) |
+| Ver cómo está | `sudo reelstore status` y, si algo falla, `sudo reelstore doctor` |
 | Estado y registros | `systemctl status reelstore` y `journalctl -u reelstore -f` |
 | Desinstalar | `sudo bash install.sh --uninstall` (añade `--purge` para borrar también los datos) |
 
 Los datos están en `/var/lib/reelstore` (`media/` y `db.json`).
+
+## Administrar el servidor: el comando `reelstore`
+
+El instalador deja un comando `reelstore` para manejar el servidor sin recordar rutas ni opciones de systemd. Casi todo pide
+`sudo`. (`reelstore-admin` sigue funcionando como alias.)
+
+| Comando | Qué hace |
+| --- | --- |
+| `reelstore status` | servicio, versión instalada, dirección del panel, tamaño de los datos y contadores (archivos, playlists, usuarios, pantallas conectadas) |
+| `reelstore start` / `stop` / `restart` | controla el servicio y comprueba que responda |
+| `reelstore logs [-f] [-n 200]` | registros del servicio (`-f` para seguirlos) |
+| `reelstore doctor` | diagnóstico: Node, servicio, puerto, `/health`, panel, base de datos, permisos de la configuración, espacio en disco, firewall, si hay versión nueva, contraseña inicial olvidada en el archivo |
+| `reelstore check-update` | dice si hay una versión nueva de la rama o tag instalados |
+| `reelstore upgrade [--ref RAMA_O_TAG] [--force]` | actualiza: respaldo previo → descarga → instala → comprueba que responda; **si algo falla vuelve solo al código y a los datos anteriores** |
+| `reelstore rollback` | vuelve al código de antes de la última actualización (los datos no se tocan) |
+| `reelstore backup [--media] [--out ARCHIVO]` | respaldo de la base de datos, la clave de sesión y la configuración; con `--media` también los videos e imágenes. Se guarda en `/var/backups/reelstore` |
+| `reelstore restore ARCHIVO [--config]` | restaura un respaldo (antes hace uno de seguridad). Rechaza archivos con rutas raras. Con `--config` restaura también la configuración y los tokens |
+| `reelstore config` | muestra la configuración (los secretos recortados) |
+| `reelstore config set CLAVE VALOR` | cambia `PORT`, `HOST`, `REELSTORE_TRUST_PROXY` o `MAX_UPLOAD_MB`, validándolo, y reinicia |
+| `reelstore config unset CLAVE` | quita `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB` o `REELSTORE_ADMIN_PASSWORD` |
+| `reelstore token rotate player\|admin` | cambia el token compartido de las pantallas o el de administración (scripts) |
+| `reelstore users` / `passwd USUARIO [CLAVE]` | lista usuarios del panel / cambia una contraseña (cierra sus sesiones) |
+| `reelstore version` | versión instalada |
+| `reelstore uninstall [--purge]` | desinstala (con `--purge` borra también datos y configuración) |
+
+Cómo funciona la actualización: `upgrade` sigue la misma rama o tag con la que instalaste (o la que pases con `--ref`; por ejemplo
+`sudo reelstore upgrade --ref v0.2.0`). Antes de tocar nada guarda un respaldo en `/var/backups/reelstore` (se conservan los 10
+últimos) y una copia del código actual en `/opt/reelstore.prev`. Después instala la versión nueva y espera a que el servicio
+responda; si no responde en 30 s, restaura el código y la base de datos de antes y te lo dice. Los videos y la configuración
+no se tocan. El panel muestra la versión instalada a los administradores (*Resumen → Servidor*).
+
+Una vez en marcha, conviene quitar del archivo de configuración la contraseña inicial (solo se usa en el primer arranque):
+`sudo reelstore config unset REELSTORE_ADMIN_PASSWORD`. `reelstore doctor` te lo recuerda.
 
 ## Detrás de Nginx Proxy Manager (o cualquier proxy inverso)
 
@@ -207,7 +241,8 @@ npm run build && npm run e2e                 # (en app/ y en admin/) servidor + 
   gesto de ajustes, elección de playlist, salvapantallas) como del panel (login, cambio de contraseña, usuarios, grupos,
   biblioteca con categorías y selección en lote, playlists con vista previa, compartir, un usuario normal viendo solo lo
   suyo, móvil, sesión caducada). El instalador se probó instalando, entrando al panel instalado, usando
-  `reelstore-admin`, actualizando y desinstalando.
+  `reelstore` (status, config, backup, restore, doctor, token), actualizando con `upgrade` y volviendo con `rollback`, y
+  comprobando que una actualización que falla deja el código y los datos como estaban.
 - **No verificado**: el APK en un dispositivo real, y en particular el **inicio automático y el permiso de superposición**
   (el código Java solo lo compila GitHub Actions; no se probó reiniciando un equipo); y el instalador bajo systemd (se probó en
   un entorno sin systemd, donde se instala pero no crea el servicio).

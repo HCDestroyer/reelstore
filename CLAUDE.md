@@ -100,8 +100,25 @@ The same `app/` build also runs in a desktop browser (useful for development and
   administrator who deletes them. There is always at least one active administrator.
 - `GET /api/admin/status` is filtered per user (counts, connected screens); only administrators get `playerToken`.
 - Categories belong to a person; sharing a file shows its owner's category name only to the owner.
-- Lost passwords: `reelstore-admin passwd <user>` (installed by the installer; `server/src/cli.js`) talks to the running server
+- Lost passwords: `reelstore passwd <user>` (`server/src/cli.js` through the `reelstore` command) talks to the running server
   with the admin token. Never edit `db.json` while the server runs: it holds the state in memory and would overwrite it.
+
+## The `reelstore` command (server management)
+
+- `server/bin/reelstore` is a bash script the installer puts in `/usr/local/bin` (and a thin `reelstore-admin` alias). It does
+  status, start/stop/restart, logs, doctor, check-update, **upgrade/rollback, backup/restore, config, token rotate**, and
+  delegates users/passwd/status counters to `src/cli.js`. User-facing text is Spanish; installer text is English (existing).
+- The installer writes `/opt/reelstore/VERSION` (ref, commit, installedAt, app) and `/etc/reelstore/install.conf` (repo, ref, node,
+  paths). `upgrade` follows the installed ref, so keep these two files' formats in step with the script (`version_field` reads
+  `"field": "value"` one per line). Local checkouts install as ref `local`.
+- **Upgrade must stay safe**: pre-upgrade backup (`/var/backups/reelstore`) → copy the code to `/opt/reelstore.prev` → run the
+  new ref's installer with `REELSTORE_QUIET=1` → wait for `/health` → on any failure `revert_upgrade` restores code and
+  `db.json`. The script file itself is replaced during an upgrade, so the installer moves a new file over it (never overwrites
+  in place) and `main` ends with `exit`. `REELSTORE_INSTALLER_URL` can point at another installer (tests use `file://`).
+- `restore` only accepts archives whose entries are `data/...` and `config/...` without `..`; it makes a safety backup first and
+  keeps the current config unless `--config`. Never use `die` inside a function that is called from `doctor` without a subshell.
+- The panel (Resumen, administrators only) shows the installed version from `GET /api/admin/status` (`version`); updating is only
+  done on the server, never from the panel (the service runs unprivileged and must not be able to replace itself).
 
 ## Admin panel rules
 

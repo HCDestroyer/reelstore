@@ -127,5 +127,7 @@ export interface ServerStatus {
   playerToken: string | null;
   tokens: number;
   users: number | null;
+  /** Installed version (administrators only). */
+  version: { ref: string; commit: string; installedAt: string; app: string } | null;
   players: { orientation: "portrait" | "landscape"; address: string; since: number; tokenId: string | null; tokenName: string | null }[];
 }

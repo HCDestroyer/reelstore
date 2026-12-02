@@ -1,0 +1,459 @@
+#!/usr/bin/env bash
+# reelstore: administra el servidor ReelStore instalado con install.sh.
+#
+#   reelstore status                    estado del servicio, versión, direcciones y contadores
+#   reelstore start|stop|restart        controla el servicio
+#   reelstore logs [-f] [-n N]          registros del servicio
+#   reelstore check-update              ¿hay una versión nueva?
+#   reelstore upgrade [--ref REF] [--force]   actualiza (con respaldo y marcha atrás si falla)
+#   reelstore rollback                  vuelve a la versión anterior del código
+#   reelstore backup [--media] [--out ARCHIVO]  respaldo de datos y configuración
+#   reelstore restore ARCHIVO [--config]        restaura un respaldo
+#   reelstore config [set CLAVE VALOR | unset CLAVE]  ver o cambiar la configuración
+#   reelstore token rotate player|admin cambia un token
+#   reelstore doctor                    diagnóstico de problemas comunes
+#   reelstore users | passwd USUARIO [CLAVE]   usuarios del panel
+#   reelstore version                   versión instalada
+#   reelstore uninstall [--purge]       desinstala
+#
+# Casi todo requiere root: sudo reelstore ...
+set -uo pipefail
+
+NAME=reelstore
+CONF=/etc/reelstore/install.conf
+# Valores por omisión; install.conf (escrito por el instalador) los reemplaza.
+REPO=HCDestroyer/reelstore
+REF=main
+APP_DIR=/opt/reelstore
+DATA_DIR=/var/lib/reelstore
+ENV_FILE=/etc/reelstore/reelstore.env
+BACKUP_DIR=/var/backups/reelstore
+NODE_BIN="$(command -v node || true)"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+
+say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+bad() { printf '  \033[31m✗\033[0m %s\n' "$*"; }
+die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+need_root() { [ "$(id -u)" -eq 0 ] || die "esto necesita root: sudo reelstore $CMD"; }
+has_systemd() { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; }
+
+env_get() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
+env_set() { # clave valor
+  if grep -q "^$1=" "$ENV_FILE"; then
+    # El valor va en un archivo temporal para no depender de caracteres especiales en sed.
+    local tmp
+    tmp="$(mktemp)"
+    awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k {print k "=" v; next} {print}' "$ENV_FILE" >"$tmp"
+    cat "$tmp" >"$ENV_FILE" && rm -f "$tmp"
+  else
+    printf '%s=%s\n' "$1" "$2" >>"$ENV_FILE"
+  fi
+}
+env_unset() { local tmp; tmp="$(mktemp)"; grep -v "^$1=" "$ENV_FILE" >"$tmp"; cat "$tmp" >"$ENV_FILE"; rm -f "$tmp"; }
+
+port() { env_get PORT || true; }
+base_url() { echo "http://127.0.0.1:$(port || echo 8080)"; }
+health() { curl -fsS -m 3 "$(base_url)/health" >/dev/null 2>&1; }
+wait_health() { # segundos
+  local i
+  for ((i = 0; i < $1; i++)); do health && return 0; sleep 1; done
+  return 1
+}
+
+version_field() { # campo del VERSION (json simple de una línea por campo)
+  [ -f "$APP_DIR/VERSION" ] && sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$APP_DIR/VERSION" | head -1
+}
+short() { echo "${1:0:7}"; }
+
+svc_do() { # start|stop|restart
+  has_systemd || die "no hay systemd en este equipo: el servicio no se puede controlar desde aquí"
+  systemctl "$1" "$NAME"
+}
+
+admin_cli() { # delega en el CLI de Node (usuarios, contadores); necesita el servicio en marcha
+  [ -n "$NODE_BIN" ] || die "no encuentro node"
+  ( set -a; . "$ENV_FILE"; set +a; exec "$NODE_BIN" "$APP_DIR/src/cli.js" "$@" )
+}
+
+# ---------------------------------------------------------------------------------------------------- comandos
+
+cmd_version() {
+  local ref commit installed
+  ref="$(version_field ref)"; commit="$(version_field commit)"; installed="$(version_field installedAt)"
+  echo "ReelStore ${ref:-desconocida}${commit:+ ($(short "$commit"))}"
+  [ -n "$installed" ] && echo "instalada: $installed"
+  return 0
+}
+
+cmd_status() {
+  local p; p="$(port || true)"; p="${p:-8080}"
+  if has_systemd; then
+    local state since
+    state="$(systemctl is-active "$NAME" 2>/dev/null || true)"
+    since="$(systemctl show "$NAME" -p ActiveEnterTimestamp --value 2>/dev/null || true)"
+    if [ "$state" = active ]; then ok "servicio activo${since:+ desde $since}"; else bad "servicio: ${state:-desconocido} (sudo reelstore doctor)"; fi
+  elif health; then
+    ok "responde (sin systemd: no se puede consultar el servicio)"
+  else
+    bad "no responde"
+  fi
+  cmd_version | sed 's/^/  /'
+  local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "  panel: http://${ip:-<servidor>}:$p/admin/"
+  [ -d "$DATA_DIR" ] && echo "  datos: $(du -sh "$DATA_DIR" 2>/dev/null | cut -f1) en $DATA_DIR"
+  [ "$(env_get REELSTORE_TRUST_PROXY)" = 1 ] && echo "  proxy inverso: confía en X-Forwarded-For"
+  if health; then admin_cli status 2>/dev/null | sed 's/^/  /'; fi
+  return 0
+}
+
+cmd_logs() {
+  has_systemd || die "sin systemd no hay registros del servicio; ejecútalo a mano para verlos en pantalla"
+  local follow=() n=100
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -f|--follow) follow=(-f) ;;
+      -n) n="${2:-100}"; shift ;;
+      *) die "opción desconocida: $1" ;;
+    esac
+    shift
+  done
+  exec journalctl -u "$NAME" -n "$n" --no-pager ${follow[@]+"${follow[@]}"}
+}
+
+remote_sha() { # ref -> sha completo, o vacío si no se pudo consultar GitHub
+  local sha
+  sha="$(curl -fsS -m 10 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$1" 2>/dev/null || true)"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && echo "$sha"
+  return 0
+}
+
+cmd_check_update() {
+  local ref="${1:-$REF}" mine theirs
+  mine="$(version_field commit)"
+  theirs="$(remote_sha "$ref")"
+  [ -n "$theirs" ] || die "no se pudo consultar GitHub ($REPO@$ref): sin internet, o esa rama/tag no existe"
+  if [ -z "$mine" ]; then
+    warn "no sé qué versión tienes instalada; la última de $ref es $(short "$theirs")"
+    echo "  Para actualizar de todos modos: sudo reelstore upgrade --force"
+    return 2
+  fi
+  if [ "$mine" = "$theirs" ]; then
+    ok "estás al día ($ref, $(short "$mine"))"
+    return 0
+  fi
+  warn "hay una versión nueva en $ref: $(short "$mine") → $(short "$theirs")"
+  echo "  Actualiza con: sudo reelstore upgrade"
+  return 10
+}
+
+# Respaldo: db.json, la clave de sesión y la configuración; con --media también los videos e imágenes.
+make_backup() { # etiqueta [media]  -> imprime la ruta
+  local label="$1" media="${2:-}" out stage
+  mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
+  out="${3:-$BACKUP_DIR/reelstore-$label-$(date +%Y%m%d-%H%M%S).tar.gz}"
+  stage="$(mktemp -d)"
+  mkdir -p "$stage/data" "$stage/config"
+  # db.json se reemplaza de forma atómica al guardar, así que una copia siempre es coherente.
+  cp -a "$DATA_DIR/db.json" "$stage/data/" 2>/dev/null || true
+  cp -a "$DATA_DIR/session.key" "$stage/data/" 2>/dev/null || true
+  cp -a "$ENV_FILE" "$stage/config/" 2>/dev/null || true
+  cp -a "$CONF" "$stage/config/" 2>/dev/null || true
+  [ -n "$media" ] && [ -d "$DATA_DIR/media" ] && ln -s "$DATA_DIR/media" "$stage/data/media"
+  # -h sigue el enlace a media/; el resto son copias.
+  if ! tar -C "$stage" -czhf "$out" data config; then rm -rf "$stage" "$out"; return 1; fi
+  rm -rf "$stage"
+  chmod 600 "$out"
+  # Se conservan los 10 más recientes de los automáticos.
+  ls -1t "$BACKUP_DIR"/reelstore-pre-*.tar.gz 2>/dev/null | tail -n +11 | while read -r old; do rm -f "$old"; done
+  echo "$out"
+}
+
+cmd_backup() {
+  need_root
+  local media="" out=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --media) media=1 ;;
+      --out) out="${2:-}"; shift ;;
+      *) die "opción desconocida: $1" ;;
+    esac
+    shift
+  done
+  local file
+  file="$(make_backup manual "$media" "$out")" || die "no se pudo crear el respaldo"
+  say "Respaldo creado: $file ($(du -h "$file" | cut -f1))"
+  [ -z "$media" ] && echo "  No incluye los videos e imágenes (añade --media si los quieres)."
+  echo "  Contiene contraseñas (hash) y tokens: guárdalo en un sitio seguro."
+}
+
+cmd_restore() {
+  need_root
+  local file="${1:-}" with_config=""
+  [ -n "$file" ] || die "uso: reelstore restore ARCHIVO [--config]"
+  [ "${2:-}" = "--config" ] && with_config=1
+  [ -f "$file" ] || die "no existe: $file"
+  # Solo se aceptan rutas data/... y config/... y nada que salga de ahí.
+  local entries
+  entries="$(tar -tzf "$file" 2>/dev/null)" || die "no es un respaldo válido (no se puede leer)"
+  if printf '%s\n' "$entries" | grep -qvE '^(data|config)(/|$)' || printf '%s\n' "$entries" | grep -qE '(^|/)\.\.(/|$)'; then
+    die "el archivo contiene rutas inesperadas; no se restaura"
+  fi
+  printf '%s\n' "$entries" | grep -q '^data/db.json$' || die "el archivo no trae data/db.json"
+
+  say "Respaldo de seguridad del estado actual antes de restaurar"
+  make_backup pre-restore >/dev/null || die "no se pudo crear el respaldo de seguridad; no se restaura"
+  local stage; stage="$(mktemp -d)"
+  tar -xzf "$file" -C "$stage" --no-same-owner || { rm -rf "$stage"; die "no se pudo extraer"; }
+
+  has_systemd && systemctl stop "$NAME" 2>/dev/null
+  cp -a "$stage/data/db.json" "$DATA_DIR/db.json"
+  [ -f "$stage/data/session.key" ] && cp -a "$stage/data/session.key" "$DATA_DIR/session.key"
+  if [ -d "$stage/data/media" ]; then mkdir -p "$DATA_DIR/media" && cp -a "$stage/data/media/." "$DATA_DIR/media/"; fi
+  if [ -n "$with_config" ] && [ -f "$stage/config/reelstore.env" ]; then
+    cp -a "$stage/config/reelstore.env" "$ENV_FILE"
+    chmod 640 "$ENV_FILE"; chgrp "$NAME" "$ENV_FILE" 2>/dev/null || true
+  fi
+  rm -rf "$stage"
+  chown -R "$NAME":"$NAME" "$DATA_DIR" 2>/dev/null || true
+  if has_systemd; then
+    systemctl start "$NAME"
+    wait_health 20 && ok "restaurado y en marcha" || bad "restaurado, pero el servicio no responde (sudo reelstore logs)"
+  else
+    ok "restaurado (inicia el servidor a mano)"
+  fi
+  [ -z "$with_config" ] && echo "  La configuración y los tokens actuales se conservaron (usa --config para restaurar también los del respaldo)."
+}
+
+# Si una actualización falla se vuelve al código y a los datos anteriores.
+revert_upgrade() { # archivo-de-respaldo
+  warn "la actualización falló: volviendo a la versión anterior"
+  has_systemd && systemctl stop "$NAME" 2>/dev/null
+  if [ -d "$APP_DIR.prev" ]; then rm -rf "$APP_DIR" && mv "$APP_DIR.prev" "$APP_DIR"; fi
+  if [ -f "$1" ]; then
+    local stage; stage="$(mktemp -d)"
+    tar -xzf "$1" -C "$stage" --no-same-owner 2>/dev/null && [ -f "$stage/data/db.json" ] && cp -a "$stage/data/db.json" "$DATA_DIR/db.json"
+    rm -rf "$stage"
+    chown -R "$NAME":"$NAME" "$DATA_DIR" 2>/dev/null || true
+  fi
+  if has_systemd; then
+    systemctl start "$NAME"
+    wait_health 20 && ok "la versión anterior volvió a funcionar" || bad "la versión anterior tampoco responde: sudo reelstore doctor"
+  fi
+  die "no se actualizó. Respaldo previo: $1"
+}
+
+cmd_upgrade() {
+  need_root
+  local ref="$REF" force=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --ref) ref="${2:-}"; shift ;;
+      --force) force=1 ;;
+      -*) die "opción desconocida: $1" ;;
+      *) ref="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$ref" ] || die "falta la versión (rama o tag)"
+  command -v curl >/dev/null 2>&1 || die "hace falta curl"
+
+  local mine theirs
+  mine="$(version_field commit)"; theirs="$(remote_sha "$ref")"
+  if [ "$force" -eq 0 ] && [ -n "$theirs" ] && [ "$ref" = "$(version_field ref)" ] && [ "$mine" = "$theirs" ]; then
+    ok "ya tienes la última versión de $ref ($(short "$mine")). Usa --force para reinstalar."
+    return 0
+  fi
+  [ -n "$theirs" ] || warn "no se pudo consultar GitHub; se intenta descargar de todos modos"
+
+  say "Respaldo previo (datos y configuración)"
+  local backup
+  backup="$(make_backup pre-upgrade)" || die "no se pudo crear el respaldo; no se actualiza"
+  ok "$backup"
+
+  # El código actual se guarda para poder volver (rollback) sin descargar nada.
+  rm -rf "$APP_DIR.prev"; cp -a "$APP_DIR" "$APP_DIR.prev" || die "no se pudo guardar la versión actual"
+
+  say "Descargando el instalador de $REPO@$ref"
+  local installer; installer="$(mktemp)"
+  # REELSTORE_INSTALLER_URL permite usar una réplica propia (o un archivo file://) en lugar de GitHub.
+  if ! curl -fsSL "${REELSTORE_INSTALLER_URL:-https://raw.githubusercontent.com/$REPO/$ref/server/install.sh}" -o "$installer"; then
+    rm -f "$installer"; rm -rf "$APP_DIR.prev"
+    die "no se pudo descargar el instalador de $ref (¿existe esa rama o tag?). No se cambió nada."
+  fi
+  say "Instalando"
+  if ! REELSTORE_REF="$ref" REELSTORE_REPO="$REPO" REELSTORE_QUIET=1 bash "$installer"; then
+    rm -f "$installer"; revert_upgrade "$backup"
+  fi
+  rm -f "$installer"
+  if has_systemd && ! wait_health 30; then revert_upgrade "$backup"; fi
+  ok "actualizado"
+  cmd_version | sed 's/^/  /'
+  echo "  Para volver atrás: sudo reelstore rollback"
+}
+
+cmd_rollback() {
+  need_root
+  [ -d "$APP_DIR.prev" ] || die "no hay una versión anterior guardada (solo se guarda al actualizar con reelstore upgrade)"
+  say "Volviendo a la versión anterior del código (los datos no se tocan)"
+  has_systemd && systemctl stop "$NAME" 2>/dev/null
+  rm -rf "$APP_DIR.rolled" && mv "$APP_DIR" "$APP_DIR.rolled" && mv "$APP_DIR.prev" "$APP_DIR"
+  rm -rf "$APP_DIR.rolled"
+  if has_systemd; then
+    systemctl start "$NAME"
+    wait_health 20 && ok "versión anterior en marcha" || bad "no responde: sudo reelstore doctor"
+  fi
+  cmd_version | sed 's/^/  /'
+}
+
+cmd_config() {
+  local sub="${1:-list}"
+  [ -f "$ENV_FILE" ] || die "no encuentro $ENV_FILE"
+  case "$sub" in
+    list|"")
+      # Los secretos se enseñan recortados.
+      sed -E 's/^((REELSTORE_(TOKEN|ADMIN_TOKEN|ADMIN_PASSWORD))=)(.{4}).*/\1\4…/' "$ENV_FILE"
+      ;;
+    set)
+      need_root
+      local key="${2:-}" value="${3:-}"
+      [ -n "$key" ] && [ -n "$value" ] || die "uso: reelstore config set CLAVE VALOR"
+      case "$key" in
+        PORT) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 1 ] && [ "$value" -le 65535 ] || die "PORT debe estar entre 1 y 65535" ;;
+        HOST) [[ "$value" =~ ^[A-Za-z0-9.:_-]+$ ]] || die "HOST no es válido" ;;
+        REELSTORE_TRUST_PROXY) [[ "$value" =~ ^(0|1|true|false|yes|no)$ ]] || die "REELSTORE_TRUST_PROXY: 0 o 1" ;;
+        MAX_UPLOAD_MB) [[ "$value" =~ ^[0-9]+$ ]] || die "MAX_UPLOAD_MB debe ser un número" ;;
+        *) die "no se puede cambiar $key desde aquí (permitidas: PORT, HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB)" ;;
+      esac
+      env_set "$key" "$value"
+      ok "$key=$value"
+      if has_systemd; then systemctl restart "$NAME" && wait_health 20 && ok "servicio reiniciado" || bad "el servicio no responde: sudo reelstore doctor"; fi
+      ;;
+    unset)
+      need_root
+      local key="${2:-}"
+      case "$key" in HOST|REELSTORE_TRUST_PROXY|MAX_UPLOAD_MB|REELSTORE_ADMIN_PASSWORD) ;; *) die "solo se pueden quitar HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB y REELSTORE_ADMIN_PASSWORD" ;; esac
+      env_unset "$key"; ok "$key quitada"
+      if has_systemd; then systemctl restart "$NAME"; fi
+      ;;
+    *) die "uso: reelstore config [set CLAVE VALOR | unset CLAVE]" ;;
+  esac
+}
+
+cmd_token() {
+  need_root
+  [ "${1:-}" = rotate ] || die "uso: reelstore token rotate player|admin"
+  local key
+  case "${2:-}" in
+    player) key=REELSTORE_TOKEN ;;
+    admin) key=REELSTORE_ADMIN_TOKEN ;;
+    *) die "uso: reelstore token rotate player|admin" ;;
+  esac
+  local value; value="$(head -c 24 /dev/urandom | base64 | tr -d '=+/\n' | cut -c1-24)"
+  env_set "$key" "$value"
+  ok "nuevo token: $value"
+  if [ "$key" = REELSTORE_TOKEN ]; then
+    echo "  Las pantallas que usan el token compartido dejarán de recibir cambios hasta que se lo pongas en sus ajustes."
+    echo "  (Los tokens por pantalla de «Pantallas» no cambian.)"
+  fi
+  if has_systemd; then systemctl restart "$NAME" && wait_health 20 && ok "servicio reiniciado" || bad "el servicio no responde"; fi
+}
+
+cmd_doctor() {
+  local fails=0 p; p="$(port || true)"; p="${p:-8080}"
+  check() { # descripción, comando...
+    local d="$1"; shift
+    if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fails=$((fails + 1)); fi
+  }
+  say "Diagnóstico de ReelStore"
+  [ -n "$NODE_BIN" ] && "$NODE_BIN" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' && ok "Node.js $("$NODE_BIN" -v)" || { bad "Node.js >= 20 no encontrado"; fails=$((fails + 1)); }
+  check "código instalado en $APP_DIR" test -f "$APP_DIR/src/index.js"
+  check "panel incluido (public/admin)" test -f "$APP_DIR/public/admin/index.html"
+  check "configuración en $ENV_FILE" test -f "$ENV_FILE"
+  if [ -f "$ENV_FILE" ]; then
+    local mode; mode="$(stat -c %a "$ENV_FILE" 2>/dev/null)"
+    if [ "$mode" = 640 ] || [ "$mode" = 600 ]; then ok "permisos de la configuración ($mode)"; else bad "la configuración tiene permisos $mode (debería ser 640): contiene tokens"; fails=$((fails + 1)); fi
+    [ -n "$(env_get REELSTORE_TOKEN)" ] && ok "hay token compartido para las pantallas" || warn "no hay REELSTORE_TOKEN: cualquier pantalla puede leer el contenido sin token"
+    # Solo se usa en el primer arranque; después la contraseña vive (con hash) en la base de datos.
+    if [ -n "$(env_get REELSTORE_ADMIN_PASSWORD)" ] && grep -q '"passHash"' "$DATA_DIR/db.json" 2>/dev/null; then
+      warn "la contraseña inicial sigue escrita en $ENV_FILE y ya no se usa: sudo reelstore config unset REELSTORE_ADMIN_PASSWORD"
+    fi
+  fi
+  if has_systemd; then
+    check "servicio activo (systemd)" systemctl is-active --quiet "$NAME"
+    check "arranca con el equipo" systemctl is-enabled --quiet "$NAME"
+  else
+    warn "sin systemd: no se comprueba el servicio"
+  fi
+  if command -v ss >/dev/null 2>&1; then check "algo escucha en el puerto $p" bash -c "ss -ltn | grep -q ':$p '"; fi
+  check "responde en http://127.0.0.1:$p/health" health
+  check "el panel se sirve" curl -fsS -m 3 -o /dev/null "http://127.0.0.1:$p/admin/"
+  check "la base de datos se puede leer" "$NODE_BIN" -e "JSON.parse(require('fs').readFileSync('$DATA_DIR/db.json','utf8'))"
+  local free; free="$(df -Pk "$DATA_DIR" 2>/dev/null | awk 'NR==2{print int($4/1024)}')"
+  if [ -n "$free" ]; then
+    if [ "$free" -ge 1024 ]; then ok "espacio libre: ${free} MB"; else bad "queda poco espacio en disco: ${free} MB (los videos necesitan sitio)"; fails=$((fails + 1)); fi
+  fi
+  if id "$NAME" >/dev/null 2>&1; then
+    local owner; owner="$(stat -c %U "$DATA_DIR" 2>/dev/null)"
+    [ "$owner" = "$NAME" ] && ok "los datos pertenecen al usuario $NAME" || { bad "los datos pertenecen a $owner (deberían ser de $NAME)"; fails=$((fails + 1)); }
+  fi
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw status 2>/dev/null | grep -q "$p" && ok "ufw permite el puerto $p" || warn "ufw está activo y no veo el puerto $p: sudo ufw allow $p/tcp"
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --list-ports 2>/dev/null | grep -q "$p/tcp" && ok "firewalld permite el puerto $p" || warn "firewalld está activo y no veo el puerto $p"
+  fi
+  if curl -fsS -m 6 -o /dev/null https://api.github.com 2>/dev/null; then
+    # En un subproceso: check-update usa die, que cerraría todo el diagnóstico.
+    ( cmd_check_update >/dev/null 2>&1 ); case $? in 0) ok "versión al día" ;; 10) warn "hay una versión nueva: sudo reelstore upgrade" ;; 2) warn "no sé qué versión está instalada: sudo reelstore check-update" ;; esac
+  else
+    warn "sin acceso a GitHub: no se puede comprobar si hay actualizaciones"
+  fi
+  echo
+  if [ "$fails" -eq 0 ]; then ok "todo en orden"; return 0; fi
+  bad "$fails problema(s). Registros: sudo reelstore logs"
+  return 1
+}
+
+cmd_uninstall() {
+  need_root
+  [ -f "$APP_DIR/install.sh" ] || die "no encuentro $APP_DIR/install.sh"
+  exec bash "$APP_DIR/install.sh" --uninstall "$@"
+}
+
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+
+main() {
+  CMD="${1:-help}"
+  [ $# -gt 0 ] && shift
+  # Los datos y la configuración son del servicio: casi todo necesita root.
+  case "$CMD" in help|-h|--help|version|--version|-v) ;; *) need_root ;; esac
+  case "$CMD" in
+    status) cmd_status ;;
+    version|--version|-v) cmd_version ;;
+    start|stop|restart)
+      svc_do "$CMD" || exit 1
+      if [ "$CMD" != stop ]; then wait_health 20 && ok "en marcha" || bad "no responde: sudo reelstore doctor"; fi
+      ;;
+    logs) cmd_logs "$@" ;;
+    check-update) cmd_check_update "$@" ;;
+    upgrade|update) cmd_upgrade "$@" ;;
+    rollback) cmd_rollback ;;
+    backup) cmd_backup "$@" ;;
+    restore) cmd_restore "$@" ;;
+    config) cmd_config "$@" ;;
+    token) cmd_token "$@" ;;
+    doctor) cmd_doctor ;;
+    users|passwd) admin_cli "$CMD" "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    help|-h|--help) usage ;;
+    *) usage >&2; exit 1 ;;
+  esac
+}
+
+# El script se reemplaza durante `upgrade`: bash lee el archivo a medida que ejecuta, así que main termina con exit
+# para no seguir leyendo bytes de una versión nueva.
+main "$@"
+exit $?

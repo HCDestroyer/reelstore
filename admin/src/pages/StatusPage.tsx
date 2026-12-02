@@ -82,6 +82,26 @@ export function StatusPage() {
           </Card.Content>
         </Card>
 
+        {data.version ? (
+          <Card>
+            <Card.Content className="flex flex-col gap-2">
+              <h2 className="text-base font-semibold">{t.status.server}</h2>
+              <p className="text-sm">
+                {t.status.version}:{" "}
+                <span className="font-mono text-xs">
+                  {data.version.ref === "dev" ? t.status.versionDev : `${data.version.ref}${data.version.commit ? ` · ${data.version.commit}` : ""}`}
+                </span>
+              </p>
+              {data.version.installedAt ? (
+                <p className="text-xs text-[var(--muted)]">{fmt(t.status.installedAt, { date: new Date(data.version.installedAt).toLocaleString() })}</p>
+              ) : null}
+              <p className="text-xs text-[var(--muted)]">{t.status.manage}</p>
+              <code className="rounded-lg bg-[var(--surface-secondary)] px-3 py-2 font-mono text-xs">{t.status.commands}</code>
+              <p className="text-xs text-[var(--muted)]">{t.status.upgradeHint}</p>
+            </Card.Content>
+          </Card>
+        ) : null}
+
         <Card>
           <Card.Content className="flex flex-col gap-3">
             <h2 className="text-base font-semibold">{t.status.playersTitle}</h2>
