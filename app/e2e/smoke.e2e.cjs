@@ -142,6 +142,37 @@ async function distinctOver(page, ms) {
   const storedAfter = await page.evaluate(async () => (await (await caches.open("reelstore-media-v1")).keys()).length);
   assert(storedAfter === 1, `unused videos were deleted from the device (left: ${storedAfter})`);
 
+  // 3b. Nothing to play: a moving screensaver, never a frozen black screen that looks like a broken video.
+  const put = (items) =>
+    admin(`carousels/${carousel.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Shop", orientation: "landscape", transition: { type: "fade", durationMs: 300 }, items }),
+    });
+  await put([]);
+  await page.getByTestId("screensaver").waitFor({ timeout: 10_000 });
+  assert((await page.getByTestId("screensaver-message").innerText()).includes("no tiene carruseles activos"), "empty carousel shows the screensaver with the reason");
+  assert((await visibleMedia(page)).length === 0, "no media element is shown behind it");
+  const logo = page.locator(".screensaver-logo");
+  const at = async () => (await logo.boundingBox());
+  const first = await at();
+  await sleep(4000);
+  const second = await at();
+  assert(Math.abs(first.x - second.x) + Math.abs(first.y - second.y) > 2, "the screensaver logo moves (keeps the screen alive)");
+  await page.screenshot({ path: join(work, "screensaver.png") });
+
+  // 3c. A file that is there but cannot be decoded also ends in the screensaver, not a black screen.
+  writeFileSync(join(work, "bad.webm"), Buffer.alloc(4096, 7));
+  const bad = await upload("bad.webm");
+  await put([{ mediaId: bad.id }]);
+  await page.getByTestId("screensaver-message").filter({ hasText: "No se pudo reproducir" }).waitFor({ timeout: 25_000 });
+  assert(true, "an undecodable video shows the screensaver with the reason");
+
+  // 3d. Content comes back: playback resumes by itself and the screensaver goes away.
+  await put([{ mediaId: still.id, durationMs: 1500 }]);
+  await page.waitForFunction(() => !document.querySelector("[data-testid=screensaver]") && document.querySelector("img[src^='blob:']"), null, { timeout: 25_000 });
+  assert(true, "valid content replaces the screensaver again");
+
   // 4. Rebooting with the server down still plays the stored content.
   children[0].kill();
   await sleep(500);
@@ -163,6 +194,17 @@ async function distinctOver(page, ms) {
   for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
   await page.getByRole("heading", { name: "Servidor de contenido" }).waitFor({ timeout: 5000 });
   assert(true, "5 taps in the corner open the settings");
+
+  // 6. The settings can really be changed by tapping the switch itself (the knob), not only its text.
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("reelstore:settings")).state);
+  const knob = (label) => page.locator("[data-slot=switch]", { hasText: label }).locator("[data-slot=switch-control]");
+  const before = await saved();
+  await knob("Mostrar controles").click();
+  assert((await saved()).showControls === !(before.showControls ?? false), "tapping the 'show controls' knob changes the setting");
+  await knob("Sonido en los videos").click();
+  assert((await saved()).muted === !(before.muted ?? true), "tapping the 'sound' knob changes the setting");
+  await knob("Mostrar puntos").click();
+  assert((await saved()).showDots === !(before.showDots ?? false), "tapping the 'dots' knob changes the setting");
 
   assert(errors.length === 0, `no uncaught page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);
   console.log(`screenshot: ${join(work, "player.png")}`);

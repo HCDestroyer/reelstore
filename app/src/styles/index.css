@@ -34,3 +34,59 @@ textarea {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * Screensaver: the logo block (--ss-w x --ss-h) bounces around the screen. X and Y use coprime-ish durations so the
+ * path keeps changing and never repeats exactly; hue-rotate slowly changes the colour.
+ */
+.screensaver-x,
+.screensaver-y {
+  --ss-w: 16rem;
+  --ss-h: 11rem;
+}
+.screensaver-x {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--ss-w);
+  animation: screensaver-x 47s linear infinite alternate;
+}
+.screensaver-y {
+  animation: screensaver-y 31s linear infinite alternate;
+}
+.screensaver-logo {
+  width: var(--ss-w);
+  height: var(--ss-h);
+  justify-content: center;
+  animation: screensaver-hue 60s linear infinite;
+}
+@keyframes screensaver-x {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(100vw - var(--ss-w)));
+  }
+}
+@keyframes screensaver-y {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(100vh - var(--ss-h)));
+  }
+}
+@keyframes screensaver-hue {
+  from {
+    color: hsl(210 90% 70%);
+  }
+  33% {
+    color: hsl(330 85% 72%);
+  }
+  66% {
+    color: hsl(150 70% 65%);
+  }
+  to {
+    color: hsl(210 90% 70%);
+  }
+}

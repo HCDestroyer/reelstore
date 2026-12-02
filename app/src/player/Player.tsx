@@ -6,6 +6,7 @@ import { indexAfter, prevIndex, relocate } from "../core/playlist";
 import { transitionFrames } from "../core/transitions";
 import type { PlayItem, Transition } from "../core/types";
 import { t } from "../i18n/es";
+import { Screensaver } from "./Screensaver";
 import { Slide } from "./Slide";
 
 interface Layer {
@@ -24,11 +25,14 @@ interface PlayerProps {
   token: string;
   muted: boolean;
   showControls: boolean;
+  showDots: boolean;
 }
 
 const READY_TIMEOUT_MS = 5000;
 const RETRY_MS = 2000;
 const CONTROLS_VISIBLE_MS = 4000;
+/** Nothing loaded successfully this long after a failure: show the screensaver instead of a frozen black screen. */
+const BROKEN_AFTER_MS = 4000;
 
 async function runTransition(incoming: HTMLElement | undefined, outgoing: HTMLElement | undefined, transition: Transition) {
   if (!incoming || !outgoing || transition.type === "none" || transition.durationMs <= 0) return;
@@ -41,15 +45,36 @@ async function runTransition(incoming: HTMLElement | undefined, outgoing: HTMLEl
   arriving.cancel();
 }
 
+/** Position indicator: one dot per item (a counter when there are too many to draw). */
+function Dots({ count, active }: { count: number; active: number }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] flex justify-center pb-safe pb-3">
+      {count <= 12 ? (
+        <div className="flex gap-2 rounded-full bg-black/40 px-3 py-1.5">
+          {Array.from({ length: count }, (_, i) => (
+            <span key={i} className={`h-2 rounded-full transition-all ${i === active ? "w-4 bg-white" : "w-2 bg-white/45"}`} />
+          ))}
+        </div>
+      ) : (
+        <span className="tabular rounded-full bg-black/40 px-3 py-1 text-xs text-white">
+          {active + 1} / {count}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
  * Full-screen player with a two-layer buffer: the next item is loaded, decoded and hidden behind the current one,
  * so a change is only the transition. A content update changes what comes *after* the current item and never
  * interrupts it.
  */
-export function Player({ playlist, serverUrl, token, muted, showControls }: PlayerProps) {
+export function Player({ playlist, serverUrl, token, muted, showControls, showDots }: PlayerProps) {
   const [layers, setLayers] = useState<Layer[]>([]);
   const [paused, setPaused] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const brokenTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const layersRef = useRef<Layer[]>([]);
   const playlistRef = useRef(playlist);
@@ -191,6 +216,7 @@ export function Player({ playlist, serverUrl, token, muted, showControls }: Play
   useEffect(
     () => () => {
       clearTimeout(retry.current);
+      clearTimeout(brokenTimer.current);
       retainSources(new Set());
     },
     [],
@@ -206,6 +232,8 @@ export function Player({ playlist, serverUrl, token, muted, showControls }: Play
   };
   useEffect(() => () => clearTimeout(hideTimer.current), []);
 
+  const liveLayer = layers.find((l) => l.active);
+  const position = liveLayer ? relocate(playlist, liveLayer.item, liveLayer.index) : 0;
   const only = playlist.length === 1 ? playlist[0] : undefined;
   const single = playlist.length < 2;
 
@@ -225,7 +253,15 @@ export function Player({ playlist, serverUrl, token, muted, showControls }: Play
           muted={muted}
           single={only?.key === layer.item.key}
           hidden={layer.hidden}
-          onReady={() => {
+          onReady={(ok) => {
+            if (ok) {
+              clearTimeout(brokenTimer.current);
+              brokenTimer.current = undefined;
+              setBroken(false);
+            } else if (!brokenTimer.current) {
+              // One bad file among good ones is skipped quietly: the next one loading clears this timer.
+              brokenTimer.current = setTimeout(() => setBroken(true), BROKEN_AFTER_MS);
+            }
             ready.current.add(layer.id);
             waiters.current.get(layer.id)?.();
             waiters.current.delete(layer.id);
@@ -236,8 +272,11 @@ export function Player({ playlist, serverUrl, token, muted, showControls }: Play
         />
       ))}
 
+      {showDots && playlist.length > 1 ? <Dots count={playlist.length} active={position} /> : null}
+      {broken ? <Screensaver message={t.player.broken} /> : null}
+
       {showControls && controlsVisible ? (
-        <div className="absolute inset-x-0 bottom-0 z-10 flex justify-center gap-3 pb-safe pt-6 pb-6">
+        <div className={`absolute inset-x-0 bottom-0 z-10 flex justify-center gap-3 pb-safe pt-6 ${showDots ? "pb-10" : "pb-6"}`}>
           <Button isIconOnly size="lg" variant="secondary" aria-label={t.player.previous} isDisabled={single} onPress={() => void jump(-1)}>
             <ChevronLeft aria-hidden />
           </Button>

@@ -76,7 +76,7 @@ export default function App() {
   return (
     <>
       {playlist.length > 0 ? (
-        <Player playlist={playlist} serverUrl={settings.serverUrl} token={settings.token} muted={settings.muted} showControls={settings.showControls} />
+        <Player playlist={playlist} serverUrl={settings.serverUrl} token={settings.token} muted={settings.muted} showControls={settings.showControls} showDots={settings.showDots} />
       ) : (
         <IdleScreen />
       )}

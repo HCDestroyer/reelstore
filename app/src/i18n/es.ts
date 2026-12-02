@@ -1,12 +1,14 @@
 // Every user-facing string lives here. The UI is in Spanish; code and comments are in English.
 
 export const t = {
+  brand: "ReelStore",
   player: {
     waiting: "Esperando contenido",
     noServer: "Sin servidor configurado",
     downloading: "Descargando {done} de {total}",
     offline: "Sin conexión con el servidor",
     empty: "El servidor no tiene carruseles activos para esta pantalla",
+    broken: "No se pudo reproducir el contenido",
     previous: "Anterior",
     next: "Siguiente",
     pause: "Pausar",
@@ -43,7 +45,10 @@ export const t = {
     playback: "Reproducción",
     showControls: "Mostrar controles",
     showControlsHelp: "Al tocar la pantalla aparecen anterior, pausa y siguiente. Apagado: pantalla limpia, sin botones.",
-    muted: "Silenciar videos",
+    sound: "Sonido en los videos",
+    soundHelp: "Apagado: los videos se reproducen en silencio. Si no se oye, revisa el volumen del equipo.",
+    showDots: "Mostrar puntos de posición",
+    showDotsHelp: "Puntos al pie de la pantalla que indican en qué elemento de la lista va.",
     transition: "Transición entre elementos",
     transitionHelp: "«Según el servidor» respeta lo configurado en cada carrusel; otra opción la impone a todos.",
     transitionServer: "Según el servidor",

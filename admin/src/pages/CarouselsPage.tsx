@@ -78,10 +78,10 @@ export function CarouselsPage() {
                   </div>
                 </div>
                 <Switch isSelected={c.active} onChange={(v) => void toggle(c, v)} aria-label={`${t.carousels.active}: ${c.name}`}>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                  <Switch.Content>
+                  <Switch.Content className="flex items-center gap-2">
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
                     <span className="text-sm">{t.carousels.active}</span>
                   </Switch.Content>
                 </Switch>

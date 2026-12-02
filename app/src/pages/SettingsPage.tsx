@@ -46,11 +46,12 @@ function Choice<V extends string>({ label, help, value, options, onChange }: {
 function Toggle({ label, help, checked, onChange }: { label: string; help?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="flex flex-col gap-1">
-      <Switch isSelected={checked} onChange={onChange} aria-label={label} className="flex-row items-center gap-3">
-        <Switch.Control>
-          <Switch.Thumb />
-        </Switch.Control>
-        <Switch.Content>
+      {/* The knob must be inside Switch.Content (the <label>): outside it, tapping the knob does nothing. */}
+      <Switch isSelected={checked} onChange={onChange} aria-label={label}>
+        <Switch.Content className="flex items-center gap-3">
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
           <span className="text-sm font-medium">{label}</span>
         </Switch.Content>
       </Switch>
@@ -189,7 +190,8 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
 
       <Section title={t.settings.playback}>
         <Toggle label={t.settings.showControls} help={t.settings.showControlsHelp} checked={settings.showControls} onChange={(showControls) => settings.update({ showControls })} />
-        <Toggle label={t.settings.muted} checked={settings.muted} onChange={(muted) => settings.update({ muted })} />
+        <Toggle label={t.settings.sound} help={t.settings.soundHelp} checked={!settings.muted} onChange={(sound) => settings.update({ muted: !sound })} />
+        <Toggle label={t.settings.showDots} help={t.settings.showDotsHelp} checked={settings.showDots} onChange={(showDots) => settings.update({ showDots })} />
         <Choice<"server" | TransitionType>
           label={t.settings.transition}
           help={t.settings.transitionHelp}

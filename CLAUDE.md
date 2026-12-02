@@ -99,8 +99,10 @@ The same `app/` build also runs in a desktop browser (useful for development and
 
 ## HeroUI v3 pitfalls found by testing (keep these)
 
-- `Switch` only renders its `<input role="switch">` inside `Switch.Content`. A switch with just `Switch.Control` is invisible to
-  keyboards and screen readers. Always include `Switch.Content` (with a visible label).
+- `Switch` only renders its `<input role="switch">` inside `Switch.Content` (the `<label>`). Put the knob **inside** it:
+  `<Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control>Label</Switch.Content>`. With the knob outside, tapping the
+  knob does nothing (only the text toggles) and a switch without `Content` is invisible to keyboards and screen readers.
+  This bit us on the Android settings screen: always test a switch by clicking the knob itself.
 - Do not leave `isInvalid` set on fields of a `<form>`: native validation then silently blocks the next submit. Clear the error
   as soon as the user edits a field.
 - Toasts go at `top end` so they never cover the bottom tabs on a phone.

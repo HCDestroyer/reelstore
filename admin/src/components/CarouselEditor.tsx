@@ -91,11 +91,11 @@ function EditorBody({ state, carousel, media, onSaved }: Props) {
         </div>
 
         <div className="flex flex-col gap-1">
-          <Switch isSelected={form.active} onChange={(v) => set("active", v)} aria-label={t.editor.active} className="flex-row items-center gap-3">
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-            <Switch.Content>
+          <Switch isSelected={form.active} onChange={(v) => set("active", v)} aria-label={t.editor.active}>
+            <Switch.Content className="flex items-center gap-3">
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
               <span className="text-sm font-medium">{t.editor.active}</span>
             </Switch.Content>
           </Switch>

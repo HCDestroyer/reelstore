@@ -12,7 +12,8 @@ interface SlideProps {
   single: boolean;
   /** Initially hidden slides become visible when the transition starts. */
   hidden: boolean;
-  onReady: () => void;
+  /** The media loaded (`true`) or failed to load (`false`); either way the player stops waiting for it. */
+  onReady: (ok: boolean) => void;
   /** The slide finished (video ended, image time elapsed) or failed and should be skipped. */
   onDone: () => void;
 }
@@ -28,6 +29,11 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
   const video = useRef<HTMLVideoElement>(null);
   const done = useRef(onDone);
   done.current = onDone;
+
+  // React only applies `muted` when the element is created; keep it in step when the setting changes.
+  useEffect(() => {
+    if (video.current) video.current.muted = muted;
+  }, [muted]);
 
   // Videos: start/stop with `active`, and watch for a stream that silently froze.
   useEffect(() => {
@@ -65,7 +71,7 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
 
   const fail = () => {
     if (active) setTimeout(() => done.current(), ERROR_SKIP_MS);
-    onReady(); // let the player stop waiting for it; it is skipped as soon as it becomes active
+    onReady(false); // let the player stop waiting for it; it is skipped as soon as it becomes active
   };
 
   return (
@@ -81,12 +87,12 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
           loop={single}
           disablePictureInPicture
           controls={false}
-          onLoadedData={onReady}
+          onLoadedData={() => onReady(true)}
           onEnded={() => !single && done.current()}
           onError={fail}
         />
       ) : (
-        <img src={src} alt="" className="h-full w-full object-contain" draggable={false} onLoad={onReady} onError={fail} />
+        <img src={src} alt="" className="h-full w-full object-contain" draggable={false} onLoad={() => onReady(true)} onError={fail} />
       )}
     </div>
   );

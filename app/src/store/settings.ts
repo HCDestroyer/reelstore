@@ -13,6 +13,8 @@ export interface Settings {
   orientation: Orientation;
   /** Tap-to-show previous / pause / next buttons. Off by default: a plain, controls-free player. */
   showControls: boolean;
+  /** Small dots at the bottom showing the position in the list; independent of the controls. */
+  showDots: boolean;
   /** Videos play without sound (the usual setting for a shop screen, and always allowed to autoplay). */
   muted: boolean;
   /** `server` obeys the carousels' transitions; any other value overrides them all. */
@@ -38,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   orientation: "landscape",
   showControls: false,
   muted: true,
+  showDots: false,
   transitionMode: "server",
   forcedTransitionMs: 600,
   imageSeconds: 10,
