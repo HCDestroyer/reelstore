@@ -18,7 +18,8 @@ function loadPersisted(orientation: Settings["orientation"]): Manifest | null {
     const raw = localStorage.getItem(MANIFEST_KEY);
     if (!raw) return null;
     const manifest = parseManifest(JSON.parse(raw));
-    return manifest.orientation === orientation ? manifest : null;
+    // A takeover is only valid while the server confirms it: a screen that boots offline starts with its normal content.
+    return manifest.orientation === orientation ? { ...manifest, priority: null } : null;
   } catch {
     return null;
   }
@@ -42,7 +43,7 @@ const describe = (error: unknown): string => (error instanceof Error ? error.mes
 function runFor(settings: Settings): () => void {
   const serverUrl = normalizeServerUrl(settings.serverUrl);
   if (!serverUrl) return () => {};
-  const { token, orientation, carouselIds } = settings;
+  const { token, orientation, carouselIds, acceptPriority } = settings;
   const player = usePlayer.getState().set;
 
   let stopped = false;
@@ -89,7 +90,7 @@ function runFor(settings: Settings): () => void {
     const hadContent = usePlayer.getState().manifest !== null;
     player({ status: hadContent ? usePlayer.getState().status : "syncing", error: null });
 
-    const query = manifestQuery(orientation, carouselIds);
+    const query = manifestQuery(orientation, carouselIds, acceptPriority);
     const manifest = parseManifest(
       await getJson(resolveUrl(serverUrl, `/api/v1/manifest?${query}`), { token, signal: abort.signal }),
     );
@@ -146,6 +147,7 @@ function runFor(settings: Settings): () => void {
     token,
     orientation,
     carouselIds,
+    acceptPriority,
     onConnection: (live) => player({ live }),
     onUpdate: (version) => {
       if (version !== usePlayer.getState().manifest?.version) requestSync();
@@ -164,7 +166,7 @@ function runFor(settings: Settings): () => void {
 
 /** Runs the sync for the current settings and restarts it whenever the server, token or orientation change. */
 export function startEngine(): () => void {
-  const key = (s: Settings) => `${s.serverUrl}\n${s.token}\n${s.orientation}\n${s.carouselIds.join(",")}`;
+  const key = (s: Settings) => `${s.serverUrl}\n${s.token}\n${s.orientation}\n${s.carouselIds.join(",")}\n${s.acceptPriority}`;
   let stop = runFor(useSettings.getState());
   const unsubscribe = useSettings.subscribe((state, previous) => {
     if (key(state) === key(previous)) return;

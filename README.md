@@ -53,8 +53,8 @@ El instalador deja un comando `reelstore` para manejar el servidor sin recordar 
 | `reelstore backup [--media] [--out ARCHIVO]` | respaldo de la base de datos, la clave de sesión y la configuración; con `--media` también los videos e imágenes. Se guarda en `/var/backups/reelstore` |
 | `reelstore restore ARCHIVO [--config]` | restaura un respaldo (antes hace uno de seguridad). Rechaza archivos con rutas raras. Con `--config` restaura también la configuración y los tokens |
 | `reelstore config` | muestra la configuración (los secretos recortados) |
-| `reelstore config set CLAVE VALOR` | cambia `PORT`, `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB`, `FFMPEG_PATH`, `LIVE_MAX_STREAMS` o `LIVE_IDLE_SECONDS`, validándolo, y reinicia |
-| `reelstore config unset CLAVE` | quita `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB`, `FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS` o `REELSTORE_ADMIN_PASSWORD` |
+| `reelstore config set CLAVE VALOR` | cambia `PORT`, `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB`, `FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS` o `PRIORITY_CHECK_SECONDS`, validándolo, y reinicia |
+| `reelstore config unset CLAVE` | quita `HOST`, `REELSTORE_TRUST_PROXY`, `MAX_UPLOAD_MB`, `FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS`, `PRIORITY_CHECK_SECONDS` o `REELSTORE_ADMIN_PASSWORD` |
 | `reelstore install-ffmpeg` | instala ffmpeg (apt, dnf, yum o apk): hace falta para transmisiones RTMP, SRT, RTSP y UDP |
 | `reelstore token rotate player\|admin` | cambia el token compartido de las pantallas o el de administración (scripts) |
 | `reelstore users` / `passwd USUARIO [CLAVE]` | lista usuarios del panel / cambia una contraseña (cierra sus sesiones) |
@@ -161,6 +161,26 @@ lista no termina nunca).
   servidor. Las **apps antiguas** (anteriores a las transmisiones) no reciben transmisiones; siguen viendo solo los archivos.
 - Las direcciones **directas** (HLS/http) llegan a las pantallas tal cual, con su contraseña si la tienen; si eso no te sirve,
   usa «Por el servidor».
+
+### Transmisión prioritaria
+
+Cualquier transmisión se puede **designar prioritaria** desde el panel (*Transmisiones → Editar → Prioridad*). Mientras lo sea,
+las pantallas la muestran **por encima de sus playlists** y, cuando termina, **la playlist continúa**. No hace falta ponerla en
+ninguna playlist.
+
+- **Cuándo**: *Solo cuando la fuente esté en vivo* (el servidor comprueba la fuente cada 15 s —`PRIORITY_CHECK_SECONDS`— y las
+  pantallas vuelven a su playlist en cuanto se corta; una falla suelta no cuenta, hacen falta dos seguidas) o *Siempre*.
+- **Cómo entra**: *Inmediatamente* (corta lo que se esté mostrando) o *al terminar el elemento actual*.
+- **Nivel 1 a 9**: si hay varias prioritarias a la vez gana la de nivel más alto (a igualdad, la más antigua).
+- **Pantallas**: todas, o solo las de ciertos tokens (así una cámara de la entrada solo interrumpe esas pantallas).
+- Se empuja por WebSocket: las pantallas cambian en cuanto el servidor lo decide. El servidor solo comprueba fuentes mientras
+  haya pantallas conectadas.
+- **Si no se puede reproducir** (la fuente no arranca en unos segundos o se congela) la pantalla vuelve a su playlist y lo
+  intenta de nuevo al minuto; nunca se queda en negro.
+- En la app, **Ajustes → Aceptar transmisión prioritaria** (activado por omisión) permite que una pantalla concreta la ignore.
+  Las apps anteriores a esta función no la reciben y siguen igual.
+- Al arrancar sin red, la pantalla muestra su contenido guardado, nunca una transmisión prioritaria.
+- Por ahora no hay horarios (p. ej. «de 9 a 11»): se activa y desactiva a mano o por la señal de la fuente.
 
 ### Usuarios, grupos y quién ve qué
 
@@ -279,7 +299,8 @@ npm run build && npm run e2e                 # (en app/ y en admin/) servidor + 
   `reelstore` (status, config, backup, restore, doctor, token), actualizando con `upgrade` y volviendo con `rollback`, y
   comprobando que una actualización que falla deja el código y los datos como estaban. Las transmisiones se probaron con ffmpeg real:
   fuentes RTMP, SRT y HLS convertidas por el servidor (los segmentos resultantes se decodifican), una HLS directa y una RTMP
-  reproducidas en un navegador, una cámara caída saltada sin frenar el bucle, y el salvapantallas cuando es lo único que hay.
+  reproducidas en un navegador, una cámara caída saltada sin frenar el bucle, y el salvapantallas cuando es lo único que hay. La transmisión prioritaria se probó con servidor, ffmpeg y navegador reales: toma
+  la pantalla, la devuelve, «solo en vivo» según la señal de la fuente, caída que vuelve a la playlist, y una pantalla que la rechaza.
 - **No verificado**: las transmisiones en un Android real (en navegador sí; el reproductor del WebView usa hls.js, que necesita
   MSE, presente en el WebView de Chrome) ni con cámaras reales concretas (los códecs de cada marca pueden dar sorpresas, por eso
   existe «Recodificar»); el APK en un dispositivo real, y en particular el **inicio automático y el permiso de superposición**

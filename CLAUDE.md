@@ -187,6 +187,29 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `reelstore install-ffmpeg`, `doctor` and `config` (`FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS`) cover it. Server tests use
   `test/fake-ffmpeg.mjs` for determinism and `live.real.test.js` (skipped without ffmpeg) for real RTMP/SRT/HLS sources.
 
+## Priority stream
+
+- A stream can be a **priority** (`stream.priority`: `enabled`, `mode` live|always, `interrupt` now|after-item, `rank` 1-9, `target`
+  all|tokens, `tokenIds`; `parsePriority` in `server/src/model.js`, rules in `server/src/priority.js`). It is **not** a playlist
+  item: the manifest carries it as `priority` (`null` = none) and the app replaces its playlist by it while it is there
+  (`app/src/core/priority.ts`, `effectivePlaylist`). `parseStream` leaves the priority alone when the body has none.
+- **Compatibility gate**: `priority` is only in the manifest (and only in its version hash) when `caps` has both `stream` and
+  `priority`; the app asks for it only when its setting `acceptPriority` is on. Older apps see exactly the manifest and version
+  they always had. Keep this gate for anything new that changes what a screen shows.
+- `pickPriority`: applies to the token (`target all`, or its id in `tokenIds`; the shared token only for `all`), `always` or
+  currently live, highest `rank`, then oldest. `streamAllowed` lets a screen watch a priority stream that applies to it even when
+  it is in none of its playlists; deleting a token strips it from every `tokenIds` (`Db.removeToken`).
+- **Live detection** (`priority-watch.js`): only streams with `mode: "live"` are probed (`probe.js`: HLS/http fetched, the rest read
+  by ffmpeg), only while screens are connected or asked in the last 90 s, every `PRIORITY_CHECK_SECONDS` (15). One good check =
+  live, `priorityFailuresToDrop` (2) bad in a row = not live, so a hiccup does not flip every screen. A source ffmpeg is already
+  converting is live without a second connection (many sources accept one reader). A flip calls `broadcast()`, so screens are pushed.
+- **Player**: `takeoverChange` decides the immediate change-over (`switchEpoch` in `App.tsx` -> `Player`): `now` and every end are
+  immediate; `after-item` only changes the playlist, so the current item finishes (`indexAfter`). A priority that does not become
+  ready in 8 s or stalls reports `onPriorityFailed` -> blocked for 60 s (`priorityBlockedUntil`), never a frozen screen. The
+  persisted manifest is stored without its priority: an offline boot plays normal content.
+- No schedule windows by design (possible extension). Tests: `server/test/priority.test.js`, `app/src/core/priority.test.ts`,
+  `admin/src/priority.test.ts`, the priority steps of `app/e2e/live.e2e.cjs` and `admin/e2e/panel.e2e.cjs`.
+
 ## Screens, tokens and playlists
 
 - A **device token** (`rs_…`, made in the panel's *Pantallas*, stored in `db.json`) limits a screen to its `carouselIds`:

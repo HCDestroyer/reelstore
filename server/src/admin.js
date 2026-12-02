@@ -9,6 +9,7 @@ import { Db, displayName } from "./db.js";
 import { HttpError, readJson, sendJson } from "./http.js";
 import {
   classify,
+  DEFAULT_PRIORITY,
   extensionOf,
   maskUrl,
   parseCarousel,
@@ -33,7 +34,7 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
  *
  * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }
  */
-export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }) {
+export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
   const ownerName = (id) => db.user(id)?.name ?? "—";
   const publicUser = (u) => ({
     id: u.id,
@@ -83,6 +84,9 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
     mine: s.ownerId === actor.id,
     canManage: canManage(actor, s),
     live: live.status(s.id),
+    priority: s.priority ?? { ...DEFAULT_PRIORITY },
+    // What the server last found out about the source (only for "when live" priorities): is it broadcasting right now.
+    priorityState: watcher.state(s.id),
   });
   const carouselView = (actor, c) => ({
     ...c,
@@ -196,20 +200,6 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
       throw new HttpError(400, "ffmpeg is not installed on this server: RTMP, SRT, RTSP, UDP and streams delivered through the server need it");
     }
     if (streamProtocol(parsed.url) === "srt" && !info.protocols.includes("srt")) throw new HttpError(400, "this ffmpeg was built without SRT support");
-  }
-
-  /** First bytes of a URL, to test a source that screens open directly. */
-  async function peek(url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "follow" });
-    if (!response.ok) return { ok: false, error: `the source answered ${response.status}` };
-    const reader = response.body?.getReader();
-    let text = "";
-    if (reader) {
-      const { value } = await reader.read();
-      text = value ? new TextDecoder().decode(value.slice(0, 2048)) : "";
-      await reader.cancel().catch(() => {});
-    }
-    return { ok: true, contentType: response.headers.get("content-type") ?? "", text };
   }
 
   /** New `groupIds` for a resource: the actor's choice, plus groups it has no say over (kept as they were). */
@@ -423,25 +413,16 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
       if (id === "test" && method === "POST") {
         requireAdmin(actor);
         const parsed = parseStream({ name: "test", ...(await readJson(req)) });
-        if (viaOf(parsed) === "server") return sendJson(res, 200, await live.probe(parsed));
-        try {
-          const seen = await peek(parsed.url);
-          if (!seen.ok) return sendJson(res, 200, seen);
-          if (streamProtocol(parsed.url) === "hls" && !seen.text.trimStart().startsWith("#EXTM3U")) {
-            return sendJson(res, 200, { ok: false, error: "the address answered, but it is not an HLS playlist" });
-          }
-          return sendJson(res, 200, { ok: true });
-        } catch (e) {
-          return sendJson(res, 200, { ok: false, error: e?.name === "TimeoutError" ? "the source did not answer in 8 s" : String(e?.cause?.code ?? e?.message ?? e) });
-        }
+        return sendJson(res, 200, await probe(parsed));
       }
       if (!id && method === "POST") {
         requireAdmin(actor);
         const body = await readJson(req);
-        const parsed = parseStream(body);
+        const parsed = parseStream(body, new Set(db.tokens.map((t) => t.id)));
         await requireConvertible(parsed);
         const stream = {
           id: Db.newId(),
+          priority: { ...DEFAULT_PRIORITY },
           ...parsed,
           ownerId: actor.id,
           groupIds: parseShare(body?.groupIds, shareableGroupIds(db, actor)) ?? [],
@@ -449,6 +430,7 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
         };
         db.streams.push(stream);
         await commit();
+        watcher.kick();
         return sendJson(res, 201, streamView(actor, stream));
       }
       const stream = id ? db.streams.find((s) => s.id === id) : undefined;
@@ -456,17 +438,20 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
       if (id && method === "PUT") {
         if (!canManage(actor, stream)) throw new HttpError(403, "only the owner can change this stream");
         const body = await readJson(req);
-        const parsed = parseStream(body);
+        const parsed = parseStream(body, new Set(db.tokens.map((t) => t.id)));
         await requireConvertible(parsed);
         const groupIds = body?.groupIds === undefined ? stream.groupIds : mergeShare(actor, stream.groupIds, parseShare(body.groupIds, shareableGroupIds(db, actor)));
         Object.assign(stream, parsed, { groupIds });
+        watcher.forget(stream.id); // a new address or setting: what was known about the source no longer holds
         pruneTokens();
         await commit(); // a running conversion notices the new address on its next playlist request
+        watcher.kick();
         return sendJson(res, 200, streamView(actor, stream));
       }
       if (id && method === "DELETE") {
         if (!canManage(actor, stream)) throw new HttpError(403, "only the owner can delete this stream");
         await live.stop(id);
+        watcher.forget(id);
         db.removeStream(id);
         await commit();
         return noContent();
@@ -561,7 +546,7 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
         return sendJson(res, 200, tokenView(token));
       }
       if (id && method === "DELETE") {
-        db.tokens.splice(db.tokens.indexOf(token), 1);
+        db.removeToken(token.id);
         await commit(); // also disconnects the screens that were using it
         return noContent();
       }

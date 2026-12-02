@@ -8,9 +8,9 @@ export function reconnectDelay(attempt: number, random: number = Math.random()):
   return Math.round(base * (1 + random * 0.25));
 }
 
-export function socketUrl(serverUrl: string, token: string, orientation: Orientation, carouselIds: readonly string[] = []): string {
+export function socketUrl(serverUrl: string, token: string, orientation: Orientation, carouselIds: readonly string[] = [], acceptPriority = false): string {
   const url = resolveUrl(serverUrl, "/ws").replace(/^http/, "ws");
-  const query = manifestQuery(orientation, carouselIds);
+  const query = manifestQuery(orientation, carouselIds, acceptPriority);
   if (token) query.set("token", token);
   return `${url}?${query}`;
 }
@@ -20,6 +20,7 @@ interface UpdatesOptions {
   token: string;
   orientation: Orientation;
   carouselIds?: readonly string[];
+  acceptPriority?: boolean;
   /** The server says the content changed (or tells the version right after connecting). */
   onUpdate: (version: string) => void;
   onConnection: (connected: boolean) => void;
@@ -39,7 +40,7 @@ export function connectUpdates(options: UpdatesOptions): () => void {
   const open = () => {
     if (closed) return;
     try {
-      socket = new WebSocket(socketUrl(options.serverUrl, options.token, options.orientation, options.carouselIds));
+      socket = new WebSocket(socketUrl(options.serverUrl, options.token, options.orientation, options.carouselIds, options.acceptPriority));
     } catch {
       schedule();
       return;

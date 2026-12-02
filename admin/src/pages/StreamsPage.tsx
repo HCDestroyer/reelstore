@@ -8,6 +8,7 @@ import { StreamPreview } from "../components/StreamPreview";
 import { useAsync } from "../hooks/useAsync";
 import { fmt, t } from "../i18n/es";
 import { useSession } from "../store/session";
+import { priorityBadge } from "../priority";
 import { maskUrl } from "../streams";
 import type { Stream } from "../types";
 
@@ -89,6 +90,15 @@ export function StreamsPage() {
                         {s.live.running ? t.streams.running : t.streams.idle}
                       </Chip>
                     ) : null}
+                    {(() => {
+                      const badge = priorityBadge(s);
+                      if (badge === "off") return null;
+                      return (
+                        <Chip size="sm" color={badge === "waiting" ? "default" : "success"} title={badge === "waiting" ? t.priority.waitingHelp : badge === "live" ? t.priority.liveHelp : undefined}>
+                          {badge === "always" ? t.priority.chipAlways : badge === "live" ? t.priority.chipLive : t.priority.chipWaiting}
+                        </Chip>
+                      );
+                    })()}
                     {!s.mine ? <Chip size="sm" color="warning">{fmt(t.streams.owner, { owner: s.ownerName })}</Chip> : null}
                     <Chip size="sm" color={s.usedIn > 0 ? "success" : "default"}>{s.usedIn > 0 ? fmt(t.streams.usedIn, { n: s.usedIn }) : t.streams.unused}</Chip>
                   </div>

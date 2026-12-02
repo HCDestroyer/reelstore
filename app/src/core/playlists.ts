@@ -22,9 +22,10 @@ export function parsePlaylists(raw: unknown): PlaylistInfo[] {
 }
 
 /** Query string for the manifest and the WebSocket: the format, what the app understands, and the chosen playlists. */
-export function manifestQuery(orientation: Orientation, carouselIds: readonly string[]): URLSearchParams {
+export function manifestQuery(orientation: Orientation, carouselIds: readonly string[], acceptPriority = false): URLSearchParams {
   // `caps` tells the server what this app can show; without it (older apps) the server sends files only.
-  const query = new URLSearchParams({ orientation, caps: "stream" });
+  // `priority` is only asked for when this screen lets the server take it over.
+  const query = new URLSearchParams({ orientation, caps: acceptPriority ? "stream,priority" : "stream" });
   if (carouselIds.length > 0) query.set("carousels", carouselIds.join(","));
   return query;
 }

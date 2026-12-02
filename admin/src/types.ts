@@ -92,6 +92,24 @@ export interface StreamBrief {
   via: "direct" | "server";
 }
 
+export type PriorityMode = "live" | "always";
+export type PriorityInterrupt = "now" | "after-item";
+export type PriorityTarget = "all" | "tokens";
+
+/** A stream the server makes take over the screens (above their playlists). */
+export interface StreamPriority {
+  enabled: boolean;
+  /** `live`: only while the source is really broadcasting (the server checks); `always`: whenever enabled. */
+  mode: PriorityMode;
+  /** `now` cuts the item on screen; `after-item` waits for it to end. */
+  interrupt: PriorityInterrupt;
+  /** 1 to 9; with several priorities at once the higher one wins. */
+  rank: number;
+  target: PriorityTarget;
+  /** Screen tokens it is aimed at when `target` is `tokens`. */
+  tokenIds: string[];
+}
+
 export interface Stream {
   id: string;
   name: string;
@@ -110,6 +128,9 @@ export interface Stream {
   canManage: boolean;
   /** Only for streams the server converts: is it being converted right now. */
   live: { running: boolean; since: number | null; lastAccess: number | null; error: string | null };
+  priority: StreamPriority;
+  /** What the server last found out about a "when live" source; null when it has not checked (or does not need to). */
+  priorityState: { live: boolean; checkedAt: number; error: string | null } | null;
 }
 
 export interface StreamDraft {
@@ -118,6 +139,7 @@ export interface StreamDraft {
   mode: StreamMode;
   transcode: boolean;
   groupIds?: string[];
+  priority?: StreamPriority;
 }
 
 export interface StreamCapabilities {

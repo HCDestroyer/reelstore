@@ -330,7 +330,8 @@ cmd_config() {
         FFMPEG_PATH) [[ "$value" =~ ^[A-Za-z0-9_./-]+$ ]] || die "FFMPEG_PATH: solo letras, números y . / _ -" ;;
         LIVE_MAX_STREAMS) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 1 ] && [ "$value" -le 50 ] || die "LIVE_MAX_STREAMS debe estar entre 1 y 50" ;;
         LIVE_IDLE_SECONDS) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 5 ] && [ "$value" -le 3600 ] || die "LIVE_IDLE_SECONDS debe estar entre 5 y 3600" ;;
-        *) die "no se puede cambiar $key desde aquí (permitidas: PORT, HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB, FFMPEG_PATH, LIVE_MAX_STREAMS, LIVE_IDLE_SECONDS)" ;;
+        PRIORITY_CHECK_SECONDS) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 2 ] && [ "$value" -le 300 ] || die "PRIORITY_CHECK_SECONDS debe estar entre 2 y 300" ;;
+        *) die "no se puede cambiar $key desde aquí (permitidas: PORT, HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB, FFMPEG_PATH, LIVE_MAX_STREAMS, LIVE_IDLE_SECONDS, PRIORITY_CHECK_SECONDS)" ;;
       esac
       env_set "$key" "$value"
       ok "$key=$value"
@@ -339,7 +340,7 @@ cmd_config() {
     unset)
       need_root
       local key="${2:-}"
-      case "$key" in HOST|REELSTORE_TRUST_PROXY|MAX_UPLOAD_MB|REELSTORE_ADMIN_PASSWORD|FFMPEG_PATH|LIVE_MAX_STREAMS|LIVE_IDLE_SECONDS) ;; *) die "solo se pueden quitar HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB, REELSTORE_ADMIN_PASSWORD, FFMPEG_PATH, LIVE_MAX_STREAMS y LIVE_IDLE_SECONDS" ;; esac
+      case "$key" in HOST|REELSTORE_TRUST_PROXY|MAX_UPLOAD_MB|REELSTORE_ADMIN_PASSWORD|FFMPEG_PATH|LIVE_MAX_STREAMS|LIVE_IDLE_SECONDS|PRIORITY_CHECK_SECONDS) ;; *) die "solo se pueden quitar HOST, REELSTORE_TRUST_PROXY, MAX_UPLOAD_MB, REELSTORE_ADMIN_PASSWORD, FFMPEG_PATH, LIVE_MAX_STREAMS, LIVE_IDLE_SECONDS y PRIORITY_CHECK_SECONDS" ;; esac
       env_unset "$key"; ok "$key quitada"
       if has_systemd; then systemctl restart "$NAME"; fi
       ;;

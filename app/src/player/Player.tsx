@@ -3,6 +3,7 @@ import { Button } from "@heroui/react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { retainSources, sourceFor } from "../core/media";
 import { indexAfter, prevIndex, relocate } from "../core/playlist";
+import { PRIORITY_CAROUSEL } from "../core/priority";
 import { transitionFrames } from "../core/transitions";
 import { contentKey, type PlayItem, type Transition } from "../core/types";
 import { t } from "../i18n/es";
@@ -26,6 +27,10 @@ interface PlayerProps {
   muted: boolean;
   showControls: boolean;
   showDots: boolean;
+  /** Changes when the player must switch to the first item of the (new) playlist now, without waiting for the current one. */
+  switchEpoch?: number;
+  /** The priority stream could not be played: the app leaves it out for a while. */
+  onPriorityFailed?: () => void;
 }
 
 const READY_TIMEOUT_MS = 5000;
@@ -73,7 +78,11 @@ function Dots({ count, active }: { count: number; active: number }) {
  * so a change is only the transition. A content update changes what comes *after* the current item and never
  * interrupts it.
  */
-export function Player({ playlist, serverUrl, token, muted, showControls, showDots }: PlayerProps) {
+export function Player({ playlist, serverUrl, token, muted, showControls, showDots, switchEpoch = 0, onPriorityFailed }: PlayerProps) {
+  const priorityFailed = useRef(onPriorityFailed);
+  priorityFailed.current = onPriorityFailed;
+  /** Set by a takeover change: whether the screen should end up on the priority stream. */
+  const wantPriority = useRef<boolean | null>(null);
   const [layers, setLayers] = useState<Layer[]>([]);
   const [paused, setPaused] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(false);
@@ -184,6 +193,12 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
     // Files that are slow or broken are shown anyway (the slide skips itself); a live stream that is not answering is
     // skipped for this round, so one dead camera does not hold the whole loop.
     let ok = await waitReady(next.id, next.item.type === "stream" ? STREAM_READY_TIMEOUT_MS : READY_TIMEOUT_MS);
+    if (!ok && next.item.carouselId === PRIORITY_CAROUSEL) {
+      // The takeover does not start: the app leaves it out and the playlist goes back to the normal content.
+      busy.current = false;
+      priorityFailed.current?.();
+      return;
+    }
     const list = playlistRef.current;
     for (let tries = 0; !ok && next.item.type === "stream" && tries < list.length; tries++) {
       deadUntil.current.set(contentKey(next.item), Date.now() + DEAD_STREAM_MS);
@@ -205,7 +220,13 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
     await runTransition(incoming, outgoing, next.item.transition);
     commit([{ ...next, active: true, hidden: false }]);
     busy.current = false;
-    void prepareNext();
+    // A takeover change arrived while this was running and it ended up on the wrong side of it: change over again.
+    const wanted = wantPriority.current;
+    if (wanted !== null && (next.item.carouselId === PRIORITY_CAROUSEL) !== wanted) void advance();
+    else {
+      wantPriority.current = null;
+      void prepareNext();
+    }
   }, [commit, prepareNext, waitReady]);
 
   const jump = useCallback(
@@ -245,6 +266,18 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
     }
     if (!busy.current) void prepareNext();
   }, [playlist, commit, makeLayer, prepareNext]);
+
+  // A priority started (saying "now") or ended: move to the first item of the new playlist right away.
+  const firstEpoch = useRef(switchEpoch);
+  useEffect(() => {
+    if (switchEpoch === firstEpoch.current) return;
+    firstEpoch.current = switchEpoch;
+    wantPriority.current = playlistRef.current[0]?.carouselId === PRIORITY_CAROUSEL;
+    // Whatever was being prepared is for the old playlist.
+    prepGen.current++;
+    if (layersRef.current.length > 1 && !busy.current) commit([layersRef.current[0] as Layer]);
+    void advance();
+  }, [switchEpoch, advance, commit]);
 
   useEffect(
     () => () => {
@@ -300,6 +333,7 @@ export function Player({ playlist, serverUrl, token, muted, showControls, showDo
               if (ok) deadUntil.current.delete(contentKey(layer.item));
               else deadUntil.current.set(contentKey(layer.item), Date.now() + DEAD_STREAM_MS);
             }
+            if (!ok && layer.item.carouselId === PRIORITY_CAROUSEL) priorityFailed.current?.();
             waiters.current.get(layer.id)?.(ok);
             waiters.current.delete(layer.id);
           }}

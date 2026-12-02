@@ -1,4 +1,4 @@
-import { ORIENTATIONS, TRANSITION_TYPES, type FileItem, type Manifest, type ManifestItem, type StreamProtocol, type Transition } from "./types";
+import { ORIENTATIONS, TRANSITION_TYPES, type FileItem, type Manifest, type ManifestItem, type PriorityStream, type StreamItem, type StreamProtocol, type Transition } from "./types";
 
 export class ManifestError extends Error {}
 
@@ -23,7 +23,7 @@ function common(raw: Record<string, unknown>, where: string): { durationMs?: num
   return out;
 }
 
-function stream(raw: Record<string, unknown>, where: string): ManifestItem {
+function stream(raw: Record<string, unknown>, where: string): StreamItem {
   const { id, name, protocol, via, url } = raw;
   if (typeof id !== "string" || !id) throw new ManifestError(`${where}: missing id`);
   if (typeof name !== "string") throw new ManifestError(`${where}: missing name`);
@@ -33,6 +33,15 @@ function stream(raw: Record<string, unknown>, where: string): ManifestItem {
   if (typeof url !== "string") throw new ManifestError(`${where}: missing url`);
   if (via === "server" ? !url.startsWith("/") : !/^https?:\/\//i.test(url)) throw new ManifestError(`${where}: url does not fit how it is delivered`);
   return { id, type: "stream", name, protocol: protocol as StreamProtocol, via, url, ...common(raw, where) };
+}
+
+function priority(raw: unknown): PriorityStream | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isRecord(raw)) throw new ManifestError("priority: not an object");
+  const base = stream(raw, "priority");
+  if (raw.interrupt !== "now" && raw.interrupt !== "after-item") throw new ManifestError("priority: invalid interrupt");
+  if (typeof raw.rank !== "number" || !Number.isInteger(raw.rank)) throw new ManifestError("priority: invalid rank");
+  return { ...base, interrupt: raw.interrupt, rank: raw.rank };
 }
 
 function item(raw: unknown, where: string): ManifestItem {
@@ -59,9 +68,11 @@ export function parseManifest(raw: unknown): Manifest {
   if (typeof raw.version !== "string" || !raw.version) throw new ManifestError("missing version");
   if (!ORIENTATIONS.includes(raw.orientation as never)) throw new ManifestError("invalid orientation");
   if (!Array.isArray(raw.carousels)) throw new ManifestError("carousels must be an array");
+  const prio = priority(raw.priority);
   return {
     version: raw.version,
     orientation: raw.orientation as Manifest["orientation"],
+    ...(raw.priority !== undefined ? { priority: prio } : {}),
     carousels: raw.carousels.map((c, i) => {
       if (!isRecord(c) || typeof c.id !== "string" || typeof c.name !== "string" || !Array.isArray(c.items)) {
         throw new ManifestError(`carousels[${i}]: invalid`);

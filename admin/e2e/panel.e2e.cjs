@@ -330,6 +330,34 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   check(anaStreams.length === 2 && anaStreams.every((x) => !x.url.includes("secret") && x.canManage === false), "and the API hides it too");
   await anaContext2.close();
 
+  // A stream can be made a priority: it takes the screens above the playlists.
+  await page.getByRole("link", { name: "Transmisiones", exact: true }).first().click();
+  const rtmpCard = page.locator("div.grid > div", { hasText: "Cámara RTMP" });
+  await rtmpCard.getByRole("button", { name: "Editar" }).click();
+  check((await page.getByRole("dialog").getByText("Cuándo", { exact: true }).count()) === 0, "the priority options stay hidden until it is switched on");
+  await page.getByRole("dialog").getByText("Reproducir con prioridad", { exact: true }).click();
+  await page.getByRole("dialog").getByText("Cuándo", { exact: true }).waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: /Cuándo/ }).click();
+  await page.getByRole("option", { name: "Siempre" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Nivel/ }).click();
+  await page.getByRole("option", { name: "8", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Cómo entra/ }).click();
+  await page.getByRole("option", { name: /Al terminar/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Pantallas/ }).click();
+  await page.getByRole("option", { name: /Solo las pantallas/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Elige al menos una pantalla").waitFor();
+  check((await api("streams")).body.find((x) => x.name === "Cámara RTMP").priority.enabled === false, "a priority aimed at no screen is refused and nothing is saved");
+  await page.getByRole("dialog").getByRole("button", { name: /Pantallas/ }).click();
+  await page.getByRole("option", { name: "Todas las pantallas" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.getByText("Transmisión guardada").first().waitFor();
+  const prioritised = (await api("streams")).body.find((x) => x.name === "Cámara RTMP").priority;
+  check(prioritised.enabled && prioritised.mode === "always" && prioritised.rank === 8 && prioritised.interrupt === "after-item" && prioritised.target === "all", "the chosen priority settings are saved");
+  await rtmpCard.getByText("Prioritaria", { exact: true }).waitFor();
+  check(true, "the list marks the stream as a priority");
+  await page.screenshot({ path: join(work, "stream-priority.png") });
+
   // Deleting a stream asks first and takes it out of the playlists.
   await page.getByRole("link", { name: "Transmisiones", exact: true }).first().click();
   await page.getByRole("button", { name: "Eliminar: Cámara HLS" }).click();

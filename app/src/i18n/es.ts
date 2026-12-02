@@ -58,6 +58,8 @@ export const t = {
     sound: "Sonido en los videos",
     soundHelp: "Apagado: los videos se reproducen en silencio. Si no se oye, revisa el volumen del equipo.",
     showDots: "Mostrar puntos de posición",
+    acceptPriority: "Aceptar transmisión prioritaria",
+    acceptPriorityHelp: "Permite que el servidor tome la pantalla con una transmisión (en vivo o un aviso) por encima de la lista. Al terminar, la lista continúa.",
     showDotsHelp: "Puntos al pie de la pantalla que indican en qué elemento de la lista va.",
     transition: "Transición entre elementos",
     transitionHelp: "«Según el servidor» respeta lo configurado en cada carrusel; otra opción la impone a todos.",

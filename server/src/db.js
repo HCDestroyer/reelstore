@@ -114,6 +114,15 @@ export class Db {
     return removed;
   }
 
+  /** Removes a screen token, and the mentions of it in streams' priority targets. */
+  removeToken(id) {
+    const index = this.tokens.findIndex((t) => t.id === id);
+    if (index < 0) return null;
+    const [removed] = this.tokens.splice(index, 1);
+    for (const stream of this.streams) if (stream.priority?.tokenIds) stream.priority.tokenIds = stream.priority.tokenIds.filter((t) => t !== id);
+    return removed;
+  }
+
   /** Removes a stream, and its items from every playlist. */
   removeStream(id) {
     const index = this.streams.findIndex((s) => s.id === id);

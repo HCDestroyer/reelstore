@@ -104,7 +104,7 @@ async function seenOver(page, ms) {
 
   start("node", ["src/index.js"], {
     cwd: resolve(__dirname, "../../server"),
-    env: { ...process.env, PORT: String(SERVER_PORT), DATA_DIR: join(work, "data"), REELSTORE_ADMIN_TOKEN: ADMIN, REELSTORE_TOKEN: PLAYER, REELSTORE_ADMIN_PASSWORD: "live e2e password" },
+    env: { ...process.env, PORT: String(SERVER_PORT), DATA_DIR: join(work, "data"), REELSTORE_ADMIN_TOKEN: ADMIN, REELSTORE_TOKEN: PLAYER, REELSTORE_ADMIN_PASSWORD: "live e2e password", PRIORITY_CHECK_SECONDS: "2" },
   });
   start("npx", ["vite", "preview", "--port", String(APP_PORT), "--strictPort"], { cwd: resolve(__dirname, "..") });
   await waitFor(`${api}/health`);
@@ -173,6 +173,52 @@ async function seenOver(page, ms) {
   await setItems([{ streamId: direct.id }]);
   await until(page, (x) => x.streamPlaying && x.screensaver === null, 40_000, "playback resumes after the camera is replaced");
   assert(true, "playback resumes and the screensaver goes away");
+
+  // 7. Priority stream: the server designates it, the screen obeys, and gives the screen back.
+  // The first RTMP source accepts one connection only (and was used above): a fresh one for the takeover.
+  start("ffmpeg", [...testSource, "-f", "flv", "-listen", "1", `rtmp://127.0.0.1:${RTMP_PORT + 1}/live/test`]);
+  const converted2 = await admin("streams", "POST", { name: "Camara RTMP 2", url: `rtmp://127.0.0.1:${RTMP_PORT + 1}/live/test` });
+  const prio = (stream, priority) => admin(`streams/${stream.id}`, "PUT", { name: stream.name, url: stream.url, priority });
+  await setItems([{ mediaId: upload.id, durationMs: 2000 }, { mediaId: upload.id, durationMs: 2000 }]);
+  await until(page, (x) => x.kinds.includes("image") && !x.streamPlaying, 25_000, "the normal loop of images is on screen");
+  await prio(converted2, { enabled: true, mode: "always", interrupt: "now", rank: 5 });
+  await until(page, (x) => x.streamPlaying && !x.kinds.includes("image"), 40_000, "an 'always' priority (RTMP through the server) takes the screen at once");
+  assert(true, "a priority stream takes over the screen, cutting the current item");
+  const kept = await seenOver(page, 6000);
+  assert(kept.image === 0 && kept.streamPlaying > 10, "and it stays: the loop does not come back while the priority is on");
+  await prio(converted2, { enabled: false });
+  await until(page, (x) => x.kinds.includes("image") && !x.streamPlaying, 25_000, "the loop comes back when the priority is withdrawn");
+  assert(true, "withdrawing the priority gives the screen back to the playlist");
+
+  // 'Only when live': a source that is down never takes over; one that is up does.
+  await prio(dead, { enabled: true, mode: "live", interrupt: "now", rank: 9 });
+  await sleep(1500); // the fade back from the previous takeover has finished
+  const quiet = await seenOver(page, 8000);
+  assert(quiet.stream === 0 && quiet.image > 10, "a 'when live' priority whose source is down leaves the playlist alone");
+  await prio(dead, { enabled: false });
+  await prio(direct, { enabled: true, mode: "live", interrupt: "now", rank: 5 });
+  await until(page, (x) => x.streamPlaying && !x.kinds.includes("image"), 40_000, "a 'when live' priority takes over once its source is broadcasting");
+  assert(true, "a 'when live' priority takes over when the server finds its source live");
+  await prio(direct, { enabled: false });
+  await until(page, (x) => x.kinds.includes("image") && !x.streamPlaying, 25_000, "back to the loop");
+
+  // A priority that cannot be played falls back to the playlist instead of a frozen screen.
+  await prio(dead, { enabled: true, mode: "always", interrupt: "now", rank: 5 });
+  await sleep(2000);
+  await until(page, (x) => x.kinds.includes("image") && x.screensaver === null, 45_000, "an unplayable priority gives the screen back to the playlist");
+  assert(true, "a priority that fails to start falls back to the normal loop");
+  await prio(dead, { enabled: false });
+
+  // A screen that refuses priorities ignores them.
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("reelstore:settings"));
+    raw.state.acceptPriority = false;
+    localStorage.setItem("reelstore:settings", JSON.stringify(raw));
+  });
+  await page.reload();
+  await prio(direct, { enabled: true, mode: "always", interrupt: "now", rank: 5 });
+  const refused = await seenOver(page, 10_000);
+  assert(refused.streamPlaying === 0 && refused.image > 10, "a screen with 'accept priority' off keeps playing its own playlist");
 
   assert(errors.length === 0, `no uncaught page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   console.log(`screenshots in ${work}`);

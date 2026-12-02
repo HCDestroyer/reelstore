@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@heroui/react";
 import { startEngine } from "./core/engine";
 import { keepScreenAwake, lockOrientation, unlockOrientation } from "./core/native";
 import { buildPlaylist } from "./core/playlist";
+import { activePriority, effectivePlaylist, PRIORITY_RETRY_MS, priorityPlayItem, takeoverChange } from "./core/priority";
 import { PinGate } from "./pages/PinGate";
 import { IdleScreen } from "./player/IdleScreen";
 import { Player } from "./player/Player";
@@ -63,6 +64,34 @@ export default function App() {
     [manifest, ready, settings.transitionMode, settings.forcedTransitionMs, settings.imageSeconds],
   );
 
+  // A priority stream replaces the playlist while the server says so (and until it fails to play).
+  const blockedUntil = usePlayer((s) => s.priorityBlockedUntil);
+  const [clock, setClock] = useState(0);
+  const priority = useMemo(
+    () => (settings.acceptPriority ? activePriority(manifest, blockedUntil, Date.now()) : null),
+    // `clock` re-evaluates when a block runs out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [manifest, blockedUntil, settings.acceptPriority, clock],
+  );
+  useEffect(() => {
+    const wait = blockedUntil - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setClock((c) => c + 1), wait + 50);
+    return () => clearTimeout(timer);
+  }, [blockedUntil]);
+  const played = useMemo(
+    () => effectivePlaylist(playlist, priority ? priorityPlayItem(priority, settings.transitionMode, settings.forcedTransitionMs) : null),
+    [playlist, priority, settings.transitionMode, settings.forcedTransitionMs],
+  );
+  // The player changes over at once (instead of after the current item) when a takeover starts with "now" or ends.
+  const lastPriority = useRef(priority);
+  const [switchEpoch, setSwitchEpoch] = useState(0);
+  useEffect(() => {
+    if (takeoverChange(lastPriority.current, priority)) setSwitchEpoch((n) => n + 1);
+    lastPriority.current = priority;
+  }, [priority]);
+  const failPriority = useCallback(() => usePlayer.getState().set({ priorityBlockedUntil: Date.now() + PRIORITY_RETRY_MS }), []);
+
   if (screen === "settings") {
     return (
       <Suspense fallback={<div className="grid min-h-dvh place-items-center"><Spinner /></div>}>
@@ -75,8 +104,8 @@ export default function App() {
 
   return (
     <>
-      {playlist.length > 0 ? (
-        <Player playlist={playlist} serverUrl={settings.serverUrl} token={settings.token} muted={settings.muted} showControls={settings.showControls} showDots={settings.showDots} />
+      {played.length > 0 ? (
+        <Player playlist={played} switchEpoch={switchEpoch} onPriorityFailed={failPriority} serverUrl={settings.serverUrl} token={settings.token} muted={settings.muted} showControls={settings.showControls} showDots={settings.showDots} />
       ) : (
         <IdleScreen />
       )}

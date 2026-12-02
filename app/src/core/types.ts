@@ -46,6 +46,13 @@ export interface StreamItem {
   transition?: Transition;
 }
 
+/** A stream the server designates to take over the screen; it is not part of any carousel. */
+export interface PriorityStream extends StreamItem {
+  /** `now` cuts the item on screen; `after-item` waits for it to end. */
+  interrupt: "now" | "after-item";
+  rank: number;
+}
+
 export type ManifestItem = FileItem | StreamItem;
 
 export const isStream = (item: ManifestItem): item is StreamItem => item.type === "stream";
@@ -66,6 +73,8 @@ export interface Manifest {
   version: string;
   orientation: Orientation;
   carousels: ManifestCarousel[];
+  /** The stream taking over this screen right now; `null` = none. Absent when the server does not know priorities. */
+  priority?: PriorityStream | null;
 }
 
 /** One slot of the flattened playlist, with every default already applied. */

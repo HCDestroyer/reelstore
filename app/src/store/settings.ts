@@ -15,6 +15,8 @@ export interface Settings {
   carouselIds: string[];
   /** Tap-to-show previous / pause / next buttons. Off by default: a plain, controls-free player. */
   showControls: boolean;
+  /** Lets the server take over the screen with a priority stream (live broadcast, announcement). */
+  acceptPriority: boolean;
   /** Small dots at the bottom showing the position in the list; independent of the controls. */
   showDots: boolean;
   /** Videos play without sound (the usual setting for a shop screen, and always allowed to autoplay). */
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showControls: false,
   muted: true,
   showDots: false,
+  acceptPriority: true,
   transitionMode: "server",
   forcedTransitionMs: 600,
   imageSeconds: 10,

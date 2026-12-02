@@ -11,6 +11,7 @@ const app = await createApp({
   adminPassword: process.env.REELSTORE_ADMIN_PASSWORD ?? "",
   trustProxy: ["1", "true", "yes"].includes((process.env.REELSTORE_TRUST_PROXY ?? "").toLowerCase()),
   ffmpegPath: process.env.FFMPEG_PATH || "ffmpeg",
+  priorityCheckSeconds: process.env.PRIORITY_CHECK_SECONDS ? Number(process.env.PRIORITY_CHECK_SECONDS) : undefined,
   liveMaxStreams: process.env.LIVE_MAX_STREAMS ? Number(process.env.LIVE_MAX_STREAMS) : undefined,
   liveIdleSeconds: process.env.LIVE_IDLE_SECONDS ? Number(process.env.LIVE_IDLE_SECONDS) : undefined,
   maxUploadBytes: process.env.MAX_UPLOAD_MB ? Number(process.env.MAX_UPLOAD_MB) * 1024 * 1024 : undefined,

@@ -63,6 +63,32 @@ export const STREAM_SCHEMES = {
 };
 export const STREAM_MODES = ["auto", "direct", "server"];
 
+/**
+ * Priority: a stream the server designates to take over the screen. `mode`: `live` (only while the source is really
+ * broadcasting, checked by the server) or `always`. `interrupt`: `now` (cut the current item) or `after-item` (wait for it
+ * to end). `rank` 1-9 decides between several (higher wins). `target`: every screen, or only the screens of the listed tokens.
+ */
+export const PRIORITY_MODES = ["live", "always"];
+export const PRIORITY_INTERRUPTS = ["now", "after-item"];
+export const PRIORITY_TARGETS = ["all", "tokens"];
+export const DEFAULT_PRIORITY = Object.freeze({ enabled: false, mode: "live", interrupt: "now", rank: 5, target: "all", tokenIds: [] });
+
+/** `tokenIds` is the set of screen tokens that exist. */
+export function parsePriority(raw, tokenIds = new Set()) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ValidationError("priority must be an object");
+  const merged = { ...DEFAULT_PRIORITY, ...raw };
+  if (typeof merged.enabled !== "boolean") throw new ValidationError("priority.enabled must be true or false");
+  if (!PRIORITY_MODES.includes(merged.mode)) throw new ValidationError(`priority.mode must be one of ${PRIORITY_MODES.join(", ")}`);
+  if (!PRIORITY_INTERRUPTS.includes(merged.interrupt)) throw new ValidationError(`priority.interrupt must be one of ${PRIORITY_INTERRUPTS.join(", ")}`);
+  if (!Number.isInteger(merged.rank) || merged.rank < 1 || merged.rank > 9) throw new ValidationError("priority.rank must be a whole number from 1 to 9");
+  if (!PRIORITY_TARGETS.includes(merged.target)) throw new ValidationError(`priority.target must be one of ${PRIORITY_TARGETS.join(", ")}`);
+  if (!Array.isArray(merged.tokenIds)) throw new ValidationError("priority.tokenIds must be an array");
+  merged.tokenIds.forEach((id, i) => {
+    if (typeof id !== "string" || !tokenIds.has(id)) throw new ValidationError(`priority.tokenIds[${i}] does not match any screen token`);
+  });
+  return { enabled: merged.enabled, mode: merged.mode, interrupt: merged.interrupt, rank: merged.rank, target: merged.target, tokenIds: [...new Set(merged.tokenIds)] };
+}
+
 /** hls | http | rtmp | rtsp | srt | udp, from the URL; null when it is not a usable stream address. */
 export function streamProtocol(url) {
   let parsed;
@@ -100,7 +126,7 @@ export function maskUrl(url) {
 }
 
 /** Body of "create/edit stream": name, address, how it is delivered, and whether to re-encode it. */
-export function parseStream(body) {
+export function parseStream(body, tokenIds = new Set()) {
   if (typeof body !== "object" || body === null) throw new ValidationError("body must be an object");
   const name = text(body.name, "name", { max: 80 });
   const url = typeof body.url === "string" ? body.url.trim() : "";
@@ -115,7 +141,8 @@ export function parseStream(body) {
     throw new ValidationError("a screen can only open HLS or http(s) addresses directly; RTMP, SRT, RTSP and UDP go through the server");
   }
   if (body.transcode !== undefined && typeof body.transcode !== "boolean") throw new ValidationError("transcode must be true or false");
-  return { name, url, mode, transcode: body.transcode === true };
+  // Absent = leave the priority as it is (a new stream starts without one).
+  return { name, url, mode, transcode: body.transcode === true, ...(body.priority !== undefined ? { priority: parsePriority(body.priority, tokenIds) } : {}) };
 }
 
 /**

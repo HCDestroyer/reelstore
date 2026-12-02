@@ -12,6 +12,9 @@ import { createAuth, LoginError, sameSecret } from "./auth.js";
 import { Db } from "./db.js";
 import { HttpError, sendJson } from "./http.js";
 import { createLive, LiveError } from "./live.js";
+import { appliesTo } from "./priority.js";
+import { createPriorityWatcher } from "./priority-watch.js";
+import { createProbe } from "./probe.js";
 import { buildManifest, visibleCarousels } from "./manifest.js";
 import { classify, extensionOf, ORIENTATIONS, ValidationError, viaOf } from "./model.js";
 import { hashPassword } from "./passwords.js";
@@ -54,6 +57,8 @@ const STATIC_TYPES = {
  * @param {string} [options.ffmpegPath]    ffmpeg binary used to convert RTMP/SRT/RTSP/UDP sources to HLS (default: "ffmpeg")
  * @param {number} [options.liveMaxStreams] how many sources may be converted at once (default 4)
  * @param {number} [options.liveIdleSeconds] a converted source stops after this long without viewers (default 30)
+ * @param {number} [options.priorityCheckSeconds] how often a priority source is checked for being live (default 15)
+ * @param {number} [options.priorityFailuresToDrop] bad checks in a row before a source stops counting as live (default 2)
  * @param {string} [options.publicDir]      folder with the built admin panel (served at /admin/)
  * @param {number} [options.maxUploadBytes] upload limit, 2 GiB by default
  */
@@ -70,6 +75,8 @@ export async function createApp({
   liveMaxStreams = 4,
   liveIdleSeconds = 30,
   liveSpawn,
+  priorityCheckSeconds = 15,
+  priorityFailuresToDrop = 2,
 }) {
   const db = await new Db(dataDir).load();
   const admin = adminToken || randomBytes(18).toString("base64url");
@@ -98,6 +105,17 @@ export async function createApp({
   // Converted live streams live in a work folder that is emptied at every start.
   const live = createLive({ dir: join(dataDir, "live"), ffmpegPath, maxStreams: liveMaxStreams, idleMs: liveIdleSeconds * 1000, ...(liveSpawn ? { spawn: liveSpawn } : {}) });
   await live.reset();
+  const probe = createProbe({ live });
+  // Which "when live" priority sources are really broadcasting; it only works while screens are connected or asking.
+  const priorityWatcher = createPriorityWatcher({
+    db,
+    live,
+    probe,
+    intervalMs: priorityCheckSeconds * 1000,
+    failuresToDrop: priorityFailuresToDrop,
+    hasDemand: () => sockets.size > 0,
+    onChange: () => broadcast(),
+  });
 
   /** Players connected through WebSocket: socket -> { orientation, version }. */
   const sockets = new Map();
@@ -171,9 +189,10 @@ export async function createApp({
 
   /** What a connected screen is entitled to now; null when its token was deleted meanwhile. */
   const filterFor = (state) => {
-    if (!state.tokenId) return { allowed: null, selected: state.selected, caps: state.caps };
+    const common = { selected: state.selected, caps: state.caps, tokenId: state.tokenId, isLive: priorityWatcher.isLive };
+    if (!state.tokenId) return { allowed: null, ...common };
     const token = db.tokens.find((t) => t.id === state.tokenId);
-    return token ? { allowed: allowedOf(token), selected: state.selected, caps: state.caps } : null;
+    return token ? { allowed: allowedOf(token), ...common } : null;
   };
 
   /** Tells every connected player whose manifest changed. Called after each mutation. */
@@ -200,7 +219,7 @@ export async function createApp({
   }
 
   const version = await readVersion();
-  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live });
+  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -235,12 +254,14 @@ export async function createApp({
         selected,
         caps,
         tokenId: access.token?.id ?? null,
-        version: buildManifest(db, orientation, { allowed: access.allowed, selected, caps }).version,
+        version: buildManifest(db, orientation, { allowed: access.allowed, selected, caps, tokenId: access.token?.id ?? null, isLive: priorityWatcher.isLive }).version,
         alive: true,
         address: clientAddress(req),
         since: Date.now(),
       };
       sockets.set(ws, state);
+      // A screen just arrived: find out now whether a "when live" priority source is live, instead of at the next round.
+      if (caps.has("priority")) priorityWatcher.kick();
       ws.on("pong", () => (state.alive = true));
       ws.on("close", () => sockets.delete(ws));
       ws.on("error", () => sockets.delete(ws));
@@ -285,7 +306,16 @@ export async function createApp({
     if (path === "/api/v1/manifest" && req.method === "GET") {
       const access = playerAccess(req, url);
       if (!access) throw new HttpError(401, "invalid token");
-      return sendJson(res, 200, buildManifest(db, orientationOf(url), { allowed: access.allowed, selected: selectionOf(url), caps: capsOf(url) }));
+      const caps = capsOf(url);
+      if (caps.has("priority") && db.streams.some((s) => s.priority?.enabled)) {
+        priorityWatcher.markDemand();
+        priorityWatcher.kick();
+      }
+      return sendJson(
+        res,
+        200,
+        buildManifest(db, orientationOf(url), { allowed: access.allowed, selected: selectionOf(url), caps, tokenId: access.token?.id ?? null, isLive: priorityWatcher.isLive }),
+      );
     }
     // The playlists this screen could choose from (its own token's, or all for a shared token), for the app's settings.
     if (path === "/api/v1/carousels" && req.method === "GET") {
@@ -347,6 +377,8 @@ export async function createApp({
 
   /** Whether this screen/person may watch the stream: through a playlist its token allows, or one the person can see. */
   function streamAllowed(access, stream) {
+    // A priority stream is watched by the screens it takes over, whether or not it is in their playlists.
+    if (appliesTo(stream, access.token?.id ?? null)) return true;
     if (access.actor) return canViewStream(db, access.actor, stream);
     if (access.allowed === null) return true;
     return db.carousels.some((c) => access.allowed.has(c.id) && c.items.some((i) => i.streamId === stream.id));
@@ -437,6 +469,7 @@ export async function createApp({
     server,
     db,
     live,
+    priorityWatcher,
     adminToken: admin,
     adminUser,
     /** The initial password, only when this start created the first administrator; otherwise "". */
@@ -445,6 +478,7 @@ export async function createApp({
     listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
     close: async () => {
       clearInterval(heartbeat);
+      priorityWatcher.close();
       await live.close();
       for (const socket of sockets.keys()) socket.terminate();
       wss.close();

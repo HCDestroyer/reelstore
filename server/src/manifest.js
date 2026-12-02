@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { extensionOf, streamProtocol, viaOf } from "./model.js";
+import { pickPriority, priorityEntry } from "./priority.js";
 
 /**
  * The active carousels that target `orientation` and that the caller may play.
@@ -18,7 +19,7 @@ export function visibleCarousels(db, orientation, allowed = null) {
  * `version` is a hash of the content, so it only changes when something the player would notice changes.
  * URLs are relative to the server, the player resolves them against the address it was configured with.
  */
-export function buildManifest(db, orientation, { allowed = null, selected = null, caps = new Set() } = {}) {
+export function buildManifest(db, orientation, { allowed = null, selected = null, caps = new Set(), tokenId = null, isLive = () => false } = {}) {
   const mediaById = new Map(db.media.map((m) => [m.id, m]));
   const streamById = new Map(db.streams.map((s) => [s.id, s]));
   const carousels = visibleCarousels(db, orientation, allowed)
@@ -63,6 +64,11 @@ export function buildManifest(db, orientation, { allowed = null, selected = null
       }),
     }))
     .filter((c) => c.items.length > 0);
-  const version = createHash("sha1").update(JSON.stringify(carousels)).digest("hex").slice(0, 16);
-  return { version, orientation, carousels };
+  // Only apps that understand priorities get one (and only when this screen has one right now); the version covers it, so
+  // a screen is told to refresh the moment a priority starts or ends. Apps that do not ask keep the version they always had.
+  const wantsPriority = caps.has("stream") && caps.has("priority");
+  const chosen = wantsPriority ? pickPriority(db.streams, { tokenId, isLive }) : null;
+  const priority = chosen ? priorityEntry(chosen) : null;
+  const version = createHash("sha1").update(JSON.stringify(wantsPriority ? { carousels, priority } : carousels)).digest("hex").slice(0, 16);
+  return { version, orientation, carousels, ...(wantsPriority ? { priority } : {}) };
 }

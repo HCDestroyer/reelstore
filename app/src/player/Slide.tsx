@@ -96,7 +96,8 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
       if (el.ended || el.paused) return;
       if (el.currentTime === last) {
         stalledFor += STALL_CHECK_MS;
-        if (stalledFor >= limit) done.current();
+        // A stream that froze counts as failed (so a priority one is given up); a file is just moved past.
+        if (stalledFor >= limit) isStream ? failRef.current() : done.current();
       } else {
         stalledFor = 0;
       }

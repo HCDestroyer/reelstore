@@ -276,6 +276,7 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
       <Section title={t.settings.playback}>
         <Toggle label={t.settings.showControls} help={t.settings.showControlsHelp} checked={settings.showControls} onChange={(showControls) => settings.update({ showControls })} />
         <Toggle label={t.settings.sound} help={t.settings.soundHelp} checked={!settings.muted} onChange={(sound) => settings.update({ muted: !sound })} />
+        <Toggle label={t.settings.acceptPriority} help={t.settings.acceptPriorityHelp} checked={settings.acceptPriority} onChange={(acceptPriority) => settings.update({ acceptPriority })} />
         <Toggle label={t.settings.showDots} help={t.settings.showDotsHelp} checked={settings.showDots} onChange={(showDots) => settings.update({ showDots })} />
         <Choice<"server" | TransitionType>
           label={t.settings.transition}

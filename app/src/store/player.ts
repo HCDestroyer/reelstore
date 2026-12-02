@@ -12,6 +12,8 @@ interface PlayerState {
   progress: { done: number; total: number } | null;
   lastSyncAt: number | null;
   error: string | null;
+  /** A priority stream that failed to start or stalled is left out until this time (ms since epoch). */
+  priorityBlockedUntil: number;
   set: (patch: Partial<Omit<PlayerState, "set">>) => void;
 }
 
@@ -23,5 +25,6 @@ export const usePlayer = create<PlayerState>()((set) => ({
   progress: null,
   lastSyncAt: null,
   error: null,
+  priorityBlockedUntil: 0,
   set: (patch) => set(patch),
 }));
