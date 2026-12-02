@@ -24,3 +24,10 @@ app/android/capacitor-cordova-android-plugins
 
 # The one debug key shared by every debug APK (not a secret; see app/android/app/build.gradle)
 !app/android/app/reelstore-debug.keystore
+
+# Native player
+native/.gradle
+native/build
+native/app/build
+native/local.properties
+.kotlin
