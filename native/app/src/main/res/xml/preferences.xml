@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="@string/cat_status" app:iconSpaceReserved="false">
+        <Preference app:key="st_sync" app:title="@string/status_sync" app:selectable="false" app:iconSpaceReserved="false" />
+        <Preference app:key="st_live" app:title="@string/status_live" app:selectable="false" app:iconSpaceReserved="false" />
+        <Preference app:key="st_last" app:title="@string/status_last_sync" app:selectable="false" app:iconSpaceReserved="false" />
+        <Preference app:key="st_stored" app:title="@string/status_stored" app:selectable="false" app:iconSpaceReserved="false" />
+        <Preference app:key="st_error" app:title="@string/status_last_error" app:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/cat_connection" app:iconSpaceReserved="false">
+        <EditTextPreference app:key="serverUrl" app:title="@string/server_url" app:dialogMessage="@string/server_url_help" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="token" app:title="@string/token" app:iconSpaceReserved="false" />
+        <Preference app:key="test" app:title="@string/test_connection" app:summary="@string/test_connection_help" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/cat_content" app:iconSpaceReserved="false">
+        <ListPreference app:key="orientation" app:title="@string/orientation" app:defaultValue="landscape"
+            app:entries="@array/orientation_entries" app:entryValues="@array/orientation_values" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <Preference app:key="playlist" app:title="@string/playlist" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="acceptPriority" app:title="@string/accept_priority" app:summary="@string/accept_priority_help" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="pollSeconds" app:title="@string/poll_seconds" app:dialogMessage="@string/poll_help" app:defaultValue="60" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/cat_playback" app:iconSpaceReserved="false">
+        <ListPreference app:key="transitionMode" app:title="@string/transition" app:dialogMessage="@string/transition_help" app:defaultValue="server"
+            app:entries="@array/transition_entries" app:entryValues="@array/transition_values" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="transitionMs" app:title="@string/transition_ms" app:defaultValue="600" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="imageSeconds" app:title="@string/image_seconds" app:dialogMessage="@string/image_seconds_help" app:defaultValue="10" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="sound" app:title="@string/sound" app:summary="@string/sound_help" app:defaultValue="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="showDots" app:title="@string/show_dots" app:summary="@string/show_dots_help" app:defaultValue="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="showControls" app:title="@string/show_controls" app:summary="@string/show_controls_help" app:defaultValue="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/cat_device" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="autostart" app:title="@string/autostart" app:summary="@string/autostart_help" app:defaultValue="false" app:iconSpaceReserved="false" />
+        <Preference app:key="overlay" app:title="@string/overlay" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <!-- Security and the risky actions: always the last block of the screen. -->
+    <PreferenceCategory app:title="@string/cat_security" app:iconSpaceReserved="false">
+        <EditTextPreference app:key="pin" app:title="@string/pin" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="@string/cat_danger" app:iconSpaceReserved="false">
+        <Preference app:key="clearContent" app:title="@string/clear_content" app:summary="@string/clear_content_help" app:iconSpaceReserved="false" />
+        <Preference app:key="reset" app:title="@string/reset_settings" app:summary="@string/reset_settings_help" app:iconSpaceReserved="false" />
+        <Preference app:key="about" app:title="@string/about" app:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

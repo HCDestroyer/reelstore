@@ -1,0 +1,155 @@
+package net.reelstore.player.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.reelstore.player.R
+import net.reelstore.player.core.PlayItem
+
+/**
+ * One of the two layers: the item on screen and the next one, already loaded and hidden underneath. Each slot has its own
+ * ExoPlayer (video and live streams) and an ImageView (images). It reports `ready` when the first frame is available, and
+ * `failed` when it cannot be shown; the controller decides what to do about it.
+ */
+class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScope) {
+    val root: View = LayoutInflater.from(context).inflate(R.layout.slot, parent, false).also { parent.addView(it) }
+    private val image: ImageView = root.findViewById(R.id.image)
+    private val videoView: PlayerView = root.findViewById(R.id.video)
+    private val player: ExoPlayer = ExoPlayer.Builder(context).build()
+    private var loading: Job? = null
+
+    var item: PlayItem? = null
+        private set
+    var ready = false
+        private set
+    var failed = false
+        private set
+    var ended = false
+        private set
+    var bufferingSince = 0L
+        private set
+
+    init {
+        videoView.player = player
+        player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if (item != null) ready = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (item != null) failed = true
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (item == null) return
+                if (state == Player.STATE_ENDED) ended = true
+                bufferingSince = if (state == Player.STATE_BUFFERING && ready) System.currentTimeMillis() else 0
+            }
+        })
+    }
+
+    /** `uri` is a stored file or a stream address. Images are decoded off the main thread, reduced to the screen size. */
+    fun prepare(playItem: PlayItem, uri: Uri, sound: Boolean, maxSide: Int) {
+        clear()
+        item = playItem
+        if (playItem.isImage) {
+            loading = scope.launch {
+                val bitmap = withContext(Dispatchers.IO) { decode(File(requireNotNull(uri.path)), maxSide) }
+                if (item !== playItem) return@launch
+                if (bitmap == null) {
+                    failed = true
+                } else {
+                    image.setImageBitmap(bitmap)
+                    image.visibility = View.VISIBLE
+                    ready = true
+                }
+            }
+        } else {
+            videoView.visibility = View.VISIBLE
+            player.volume = if (sound) 1f else 0f
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.playWhenReady = false
+            player.prepare()
+        }
+    }
+
+    /** The item goes live: video plays from its beginning, a stream jumps to the live edge. */
+    fun start() {
+        if (item?.isImage == true) return
+        if (item?.isStream == true) player.seekToDefaultPosition() else player.seekTo(0)
+        ended = false
+        player.playWhenReady = true
+    }
+
+    fun restart() {
+        ended = false
+        if (item?.isVideo == true) {
+            player.seekTo(0)
+            player.playWhenReady = true
+        }
+    }
+
+    fun setPlaying(playing: Boolean) {
+        if (item?.isImage == false) player.playWhenReady = playing
+    }
+
+    fun setSound(sound: Boolean) {
+        player.volume = if (sound) 1f else 0f
+    }
+
+    fun resetTransform() {
+        root.animate().cancel()
+        root.alpha = 1f
+        root.translationX = 0f
+        root.translationY = 0f
+        root.scaleX = 1f
+        root.scaleY = 1f
+    }
+
+    /** Frees the memory of what was shown (bitmaps and decoders); the slot is then a plain black layer. */
+    fun clear() {
+        loading?.cancel()
+        loading = null
+        item = null
+        ready = false
+        failed = false
+        ended = false
+        bufferingSince = 0
+        player.stop()
+        player.clearMediaItems()
+        image.setImageDrawable(null)
+        image.visibility = View.GONE
+        videoView.visibility = View.GONE
+    }
+
+    fun release() {
+        clear()
+        videoView.player = null
+        player.release()
+    }
+
+    private fun decode(file: File, maxSide: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+}

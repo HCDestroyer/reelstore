@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ReelStore</string>
+    <string name="cancel">Cancelar</string>
+    <string name="accept">Aceptar</string>
+
+    <string name="player_waiting">Esperando contenido</string>
+    <string name="player_no_server">Sin servidor configurado</string>
+    <string name="player_downloading">Descargando %1$d de %2$d</string>
+    <string name="player_offline">Sin conexión con el servidor</string>
+    <string name="player_empty">El servidor no tiene carruseles activos para esta pantalla</string>
+    <string name="player_previous">Anterior</string>
+    <string name="player_next">Siguiente</string>
+    <string name="player_pause">Pausar</string>
+    <string name="player_play">Reanudar</string>
+
+    <string name="pin_title">Ajustes protegidos</string>
+    <string name="pin_help">Introduce el PIN para abrir los ajustes.</string>
+    <string name="pin_label">PIN</string>
+    <string name="pin_wrong">PIN incorrecto</string>
+    <string name="pin_open">Abrir</string>
+
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_back_needs_server">Configura primero el servidor</string>
+
+    <!-- 1. Estado -->
+    <string name="cat_status">Estado</string>
+    <string name="status_sync">Sincronización</string>
+    <string name="status_idle">Sin sincronizar</string>
+    <string name="status_syncing">Sincronizando</string>
+    <string name="status_online">Al día</string>
+    <string name="status_offline">Sin conexión</string>
+    <string name="status_live">Avisos en vivo (WebSocket)</string>
+    <string name="status_connected">Conectado</string>
+    <string name="status_disconnected">Desconectado</string>
+    <string name="status_last_sync">Última sincronización</string>
+    <string name="status_never">Nunca</string>
+    <string name="status_stored">Contenido guardado</string>
+    <string name="status_stored_value">%1$d archivo(s), %2$s</string>
+    <string name="status_last_error">Último error</string>
+    <string name="status_none">Ninguno</string>
+
+    <!-- 2. Conexión -->
+    <string name="cat_connection">Conexión</string>
+    <string name="server_url">Dirección del servidor</string>
+    <string name="server_url_help">Por ejemplo 192.168.1.10:8080</string>
+    <string name="server_url_invalid">Escribe una dirección válida, por ejemplo 192.168.1.10:8080</string>
+    <string name="server_not_set">Sin configurar</string>
+    <string name="token">Token del reproductor</string>
+    <string name="token_set">Configurado (oculto)</string>
+    <string name="token_empty">Sin token</string>
+    <string name="test_connection">Probar conexión</string>
+    <string name="test_connection_help">Comprueba la dirección y el token con lo escrito ahora.</string>
+    <string name="testing">Probando…</string>
+    <string name="test_ok">Conectado: %1$d carruseles, %2$d elementos.</string>
+    <string name="test_auth">El servidor rechazó el token.</string>
+    <string name="test_fail">No se pudo conectar: %1$s</string>
+
+    <!-- 3. Contenido -->
+    <string name="cat_content">Contenido</string>
+    <string name="orientation">Formato de esta pantalla</string>
+    <string name="orientation_help">El servidor envía solo los carruseles pensados para este formato.</string>
+    <string name="landscape">Horizontal</string>
+    <string name="portrait">Vertical</string>
+    <string name="playlist">Playlist</string>
+    <string name="playlist_all">Todas las del servidor para este formato</string>
+    <string name="playlist_help">Elige qué playlists reproduce esta pantalla. Sin selección se reproducen todas las que el servidor tenga para este formato (o las asignadas al token).</string>
+    <string name="playlist_loading">Cargando…</string>
+    <string name="playlist_none">El servidor no tiene playlists activas para este formato.</string>
+    <string name="playlist_failed">No se pudo cargar la lista: %1$s</string>
+    <string name="playlist_items">%1$d elemento(s)</string>
+    <string name="playlist_selected">%1$d seleccionada(s)</string>
+    <string name="accept_priority">Aceptar transmisión prioritaria</string>
+    <string name="accept_priority_help">Permite que el servidor tome la pantalla con una transmisión (en vivo o un aviso) por encima de la lista. Al terminar, la lista continúa.</string>
+    <string name="poll_seconds">Revisar el servidor cada (segundos)</string>
+    <string name="poll_help">Además del aviso inmediato por WebSocket.</string>
+
+    <!-- 4. Reproducción -->
+    <string name="cat_playback">Reproducción</string>
+    <string name="transition">Transición entre elementos</string>
+    <string name="transition_help">«Según el servidor» respeta lo configurado en cada carrusel; otra opción la impone a todos.</string>
+    <string name="transition_ms">Duración de la transición (ms)</string>
+    <string name="image_seconds">Segundos por imagen</string>
+    <string name="image_seconds_help">Se usa si el servidor no indica duración.</string>
+    <string name="sound">Sonido en los videos</string>
+    <string name="sound_help">Apagado: los videos se reproducen en silencio.</string>
+    <string name="show_dots">Mostrar puntos de posición</string>
+    <string name="show_dots_help">Puntos al pie de la pantalla que indican en qué elemento de la lista va.</string>
+    <string name="show_controls">Mostrar controles</string>
+    <string name="show_controls_help">Al tocar la pantalla aparecen anterior, pausa y siguiente. Apagado: pantalla limpia, sin botones.</string>
+
+    <!-- 5. Dispositivo -->
+    <string name="cat_device">Dispositivo</string>
+    <string name="autostart">Iniciar al encender el dispositivo</string>
+    <string name="autostart_help">La app se abre sola cuando el equipo arranca y se muestra sobre la pantalla de bloqueo. Pensado para pantallas dedicadas.</string>
+    <string name="overlay">Mostrar sobre otras apps</string>
+    <string name="overlay_help">Android 10 o superior exige este permiso para que una app pueda abrirse sola al encender. Se concede en una pantalla del sistema.</string>
+    <string name="overlay_granted">Concedido</string>
+    <string name="overlay_missing">No concedido: toca para concederlo</string>
+    <string name="overlay_not_needed">No hace falta en este Android</string>
+    <string name="overlay_warning">El inicio automático está activado pero falta el permiso «Mostrar sobre otras apps»: sin él, Android impedirá que la app se abra al encender.</string>
+
+    <!-- 6. Seguridad (siempre al final) -->
+    <string name="cat_security">Seguridad</string>
+    <string name="pin">PIN para abrir ajustes</string>
+    <string name="pin_summary_set">Protegido con PIN</string>
+    <string name="pin_summary_empty">Sin PIN: cualquiera que toque 5 veces la esquina superior derecha puede abrir los ajustes.</string>
+    <string name="cat_danger">Zona de riesgo</string>
+    <string name="clear_content">Borrar contenido guardado</string>
+    <string name="clear_content_help">Elimina los archivos descargados. La pantalla mostrará el salvapantallas hasta volver a descargarlos.</string>
+    <string name="clear_content_confirm">Se borrarán los archivos guardados en este dispositivo (%1$s). Se volverán a descargar desde el servidor. ¿Continuar?</string>
+    <string name="clear_content_done">Contenido borrado</string>
+    <string name="reset_settings">Restablecer ajustes</string>
+    <string name="reset_settings_help">Vuelve a los valores de fábrica, incluida la dirección del servidor y el PIN. El contenido descargado se conserva.</string>
+    <string name="reset_settings_confirm">Se borrarán la dirección del servidor, el token, el PIN y el resto de ajustes. ¿Continuar?</string>
+    <string name="reset_settings_done">Ajustes restablecidos</string>
+    <string name="about">Acerca de</string>
+    <string name="about_value">ReelStore %1$s (nativo)</string>
+    <string name="back_to_player">Volver al reproductor</string>
+
+    <string-array name="orientation_entries">
+        <item>@string/landscape</item>
+        <item>@string/portrait</item>
+    </string-array>
+    <string-array name="orientation_values">
+        <item>landscape</item>
+        <item>portrait</item>
+    </string-array>
+    <string-array name="transition_entries">
+        <item>Según el servidor</item>
+        <item>Sin transición</item>
+        <item>Desvanecer</item>
+        <item>Deslizar a la izquierda</item>
+        <item>Deslizar hacia arriba</item>
+        <item>Zoom</item>
+    </string-array>
+    <string-array name="transition_values">
+        <item>server</item>
+        <item>none</item>
+        <item>fade</item>
+        <item>slide-left</item>
+        <item>slide-up</item>
+        <item>zoom</item>
+    </string-array>
+</resources>
