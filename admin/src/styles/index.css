@@ -23,3 +23,16 @@ body {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Playlist preview: each item fades in, like the screens' default transition. */
+.preview-fade {
+  animation: preview-fade 0.5s ease-out;
+}
+@keyframes preview-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

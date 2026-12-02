@@ -4,7 +4,8 @@ Publicidad en pantallas: un **servidor de contenido** con **panel web de adminis
 armas carruseles, y una **app Android** que se conecta a él, guarda el contenido en el dispositivo y lo reproduce a
 pantalla completa, en bucle y sin cortes.
 
-- Todo se gestiona desde el panel web (con usuario y contraseña); la app se actualiza sola (aviso en vivo por WebSocket).
+- Todo se gestiona desde el panel web, con **varios usuarios y grupos**: cada persona ve lo suyo y lo que se comparte con sus
+  grupos. La app se actualiza sola (aviso en vivo por WebSocket).
 - El contenido se guarda en el dispositivo: la reproducción no depende de la red y, si la pantalla arranca sin internet,
   reproduce lo último que descargó.
 - Cada pantalla pide su formato, **vertical u horizontal**, y el servidor le manda solo los carruseles de ese formato.
@@ -26,8 +27,9 @@ generada, además del token que usan las pantallas. Todo queda guardado en `/etc
 | | |
 | --- | --- |
 | Otro puerto | `... \| sudo PORT=9000 bash` (por defecto 8080) |
-| Actualizar | ejecutar el mismo comando otra vez; conserva videos, carruseles, tokens y contraseña |
-| Cambiar la contraseña | editar `REELSTORE_ADMIN_PASSWORD` en `/etc/reelstore/reelstore.env` y `sudo systemctl restart reelstore` |
+| Actualizar | ejecutar el mismo comando otra vez; conserva videos, playlists, usuarios, tokens y contraseñas |
+| Cambiar tu contraseña | en el panel, **Mi cuenta** (cierra tus sesiones en los demás dispositivos) |
+| Olvidé la contraseña | `sudo reelstore-admin passwd admin` (genera una nueva y la muestra; `sudo reelstore-admin users` lista los usuarios) |
 | Estado y registros | `systemctl status reelstore` y `journalctl -u reelstore -f` |
 | Desinstalar | `sudo bash install.sh --uninstall` (añade `--purge` para borrar también los datos) |
 
@@ -64,22 +66,48 @@ accesible directamente por los clientes y hay un único proxy delante: el servid
 
 ## El panel de administración
 
-Abre `http://IP:8080/admin/` y entra con el usuario y la contraseña que mostró el instalador (la sesión dura 12 horas; tras
-5 intentos fallidos se bloquea unos segundos).
+Abre `http://IP:8080/admin/` y entra con el usuario `admin` y la contraseña inicial que mostró el instalador (la sesión dura
+12 horas; tras 5 intentos fallidos se bloquea unos segundos). **Cámbiala enseguida en *Mi cuenta*.**
 
-- **Resumen**: archivos, carruseles activos, pantallas conectadas en este momento, y los datos para conectar una pantalla
-  (dirección y token, con botón para copiarlos).
-- **Biblioteca**: arrastra videos e imágenes (mp4, webm, mkv, mov, m4v, jpg, png, webp, gif) o elígelos; ves el progreso, una
-  vista previa y en cuántos carruseles se usa cada archivo. Al eliminar uno avisa de dónde está en uso.
-- **Pantallas**: crea un **token por pantalla** (o por grupo de pantallas) y asígnale las playlists que debe reproducir: todas,
-  o solo las que marques. Ves qué pantallas están conectadas con cada token, puedes cambiar sus playlists en cualquier momento
-  (la pantalla lo recibe al instante) y eliminar un token para cortarle el acceso (la pantalla sigue mostrando lo que ya tiene
-  guardado, pero deja de recibir cambios). Los tokens se ven y se copian desde ahí.
-- **Carruseles**: crea y edita carruseles con nombre, formato (horizontal, vertical o cualquier pantalla), activo/inactivo,
-  transición por defecto, orden del contenido, segundos por imagen y una transición distinta para cada elemento. El interruptor
-  de cada tarjeta activa o retira el carrusel al instante.
+El menú está agrupado: *General* (Resumen), *Contenido* (Biblioteca, Playlists), *Pantallas* y *Equipo* (Grupos, Usuarios).
+Abajo tienes tu cuenta, el tema claro/oscuro y cerrar sesión. En el teléfono quedan cuatro pestañas y **Más** con el resto.
+
+- **Resumen**: archivos, playlists activas, pantallas conectadas en este momento y los datos para conectar una pantalla.
+- **Biblioteca**: arrastra videos e imágenes (mp4, webm, mkv, mov, m4v, jpg, png, webp, gif) o elígelos. Puedes **buscar**,
+  filtrar por tipo, **ordenar** (recientes, nombre, tamaño) y organizarlos en **categorías** propias (botón *Categorías*: crear,
+  renombrar, eliminar; al eliminar una categoría los archivos se conservan sin categoría). Si estás viendo una categoría, lo
+  que subas va dentro de ella. Con **Seleccionar** haces acciones en lote: mover a una categoría, compartir con grupos o
+  eliminar. Al abrir un archivo ves su vista previa y puedes **renombrarlo** (el nombre visible; el archivo no cambia),
+  recategorizarlo, compartirlo con grupos y ver en cuántas playlists se usa.
+- **Playlists**: crear, editar, **duplicar** y eliminar, con **vista previa** que las reproduce en el propio panel (también
+  desde el editor, antes de guardar), en un marco con la forma de la pantalla (horizontal o vertical). Cada playlist tiene
+  nombre, formato, activa/inactiva, transición por defecto, orden del contenido, segundos por imagen y una transición distinta
+  por elemento. Se puede **compartir con grupos**. Busca por nombre y filtra por *Todas / Mías / Compartidas conmigo*.
+- **Pantallas**: crea un **token por pantalla** (o por grupo de pantallas) y asígnale las playlists que debe reproducir: todas
+  las que ves, o solo las que marques. Ves qué pantallas están conectadas con cada token, puedes cambiar sus playlists en
+  cualquier momento (la pantalla lo recibe al instante) y eliminar un token para cortarle el acceso (la pantalla sigue
+  mostrando lo que ya tiene guardado, pero deja de recibir cambios).
+- **Grupos** y **Usuarios**: ver abajo.
+- **Mi cuenta**: tu perfil, tus grupos y el **cambio de contraseña** (mínimo 8 caracteres; al cambiarla se cierran tus sesiones
+  en los demás dispositivos).
 
 En cuanto guardas un cambio, las pantallas conectadas lo reciben sin tocar nada.
+
+### Usuarios, grupos y quién ve qué
+
+- Los **administradores** ven y gestionan todo, y crean usuarios y grupos. Siempre hay al menos uno activo.
+- Los **usuarios** solo ven lo suyo (archivos, categorías, playlists, tokens) y lo que otros comparten con los grupos a los que
+  pertenecen. No ven el token compartido ni los usuarios.
+- Un **grupo** es un conjunto de usuarios, creado por un administrador. Con él se **comparten archivos y playlists**:
+  - Los miembros pueden *usar* un archivo compartido en sus playlists, pero solo su dueño lo renombra, mueve o elimina.
+  - Los miembros pueden *editar el contenido* de una playlist compartida, pero solo su dueño cambia con quién se comparte o
+    la elimina. Quien edita una playlist compartida puede previsualizar también archivos que no están en su biblioteca; y si
+    la duplica, la copia solo incluye los que ya puede ver.
+  - Solo puedes compartir con grupos a los que perteneces. Si dejas de compartir una playlist, desaparece de las pantallas
+    (tokens) de quienes ya no tienen acceso.
+  - Eliminar un grupo deja de compartir lo que se había compartido con él; no borra nada.
+- Al **eliminar un usuario**, sus archivos, playlists, tokens y categorías pasan al administrador que lo elimina, para que las
+  pantallas sigan funcionando. Un usuario **desactivado** no puede entrar pero conserva sus datos.
 
 ### Dos formas de decidir qué reproduce cada pantalla
 
@@ -89,7 +117,8 @@ En cuanto guardas un cambio, las pantallas conectadas lo reciben sin tocar nada.
 2. **Desde la propia pantalla**: en los ajustes de la app, sección *Playlist*, se marcan las que debe reproducir (sin marcar =
    todas las que el servidor le ofrezca). Si la pantalla usa un token con playlists asignadas, la lista solo muestra esas.
 
-El token compartido (el que muestra *Resumen*) da acceso a todas las playlists; sirve para empezar rápido.
+El token compartido (el que muestra *Resumen* a los administradores) da acceso a **todas** las playlists de todos; sirve para
+empezar rápido. Con varios usuarios conviene que cada uno cree sus propios tokens en *Pantallas*.
 
 ### Por API (scripts)
 
@@ -105,7 +134,9 @@ curl -X POST -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/jso
 }'
 ```
 
-Otras rutas: `GET /api/admin/status`, `GET|DELETE /api/admin/media[/id]`, `GET|PUT|DELETE /api/admin/carousels/<id>`,
+Con el token de administrador se actúa como el primer administrador. Otras rutas: `GET /api/admin/status`, `GET /api/admin/me`,
+`POST /api/admin/me/password`, usuarios (`/users`), grupos (`/groups`), categorías (`/categories`), `PUT /api/admin/media/<id>`
+(nombre, categoría, grupos), `POST /api/admin/carousels/<id>/duplicate`, `GET|DELETE /api/admin/media[/id]`, `GET|PUT|DELETE /api/admin/carousels/<id>`,
 `GET|POST /api/admin/tokens` y `PUT|DELETE /api/admin/tokens/<id>` (cuerpo: `{ "name": "Entrada", "carouselIds": ["<id>"] }`;
 `carouselIds: null` = todas, `[]` = ninguna).
 Transiciones: `none`, `fade`, `slide-left`, `slide-up`, `zoom`.
@@ -131,6 +162,15 @@ Ajustes disponibles: servidor y token, formato (vertical/horizontal), **playlist
 indican en qué elemento de la lista va), transición (según el servidor o una fija para todos), segundos por imagen,
 frecuencia de revisión, PIN y tema.
 
+**Dispositivo** (solo dentro de la app de Android):
+- **Iniciar al encender el dispositivo**: la app se abre sola cuando el equipo arranca, y se muestra sobre la pantalla de
+  bloqueo y enciende la pantalla. Pensado para pantallas dedicadas.
+- **Mostrar sobre otras apps** (superposición): Android 10 o superior **exige** este permiso para que una app pueda abrirse
+  sola desde segundo plano. En los Ajustes aparece su estado y un botón *Conceder permiso* que abre la pantalla del sistema; al
+  volver a la app el estado se actualiza. Si el inicio automático está activado pero falta el permiso, la app lo avisa.
+- Algunos fabricantes añaden restricciones propias (ahorro de batería, «inicio automático» por app): si tras reiniciar no se
+  abre, revisa esos ajustes del equipo.
+
 Cuando no hay nada que reproducir (sin contenido, sin conexión al arrancar por primera vez, o un archivo que no se puede
 reproducir) la pantalla muestra un **salvapantallas**: el logo se mueve despacio y cambia de color, con el motivo en letra
 pequeña. Así no parece un video dañado y no se marcan las pantallas OLED.
@@ -151,7 +191,7 @@ CLAUDE.md reglas de producto y de diseño del proyecto
 ## Desarrollo
 
 ```bash
-cd server && npm install && npm test         # pruebas contra un servidor real (subidas, Range, login, WebSocket)
+cd server && npm install && npm test         # pruebas contra un servidor real (subidas, Range, login, usuarios, permisos, WebSocket)
 cd admin && npm install && npm test          # lógica del panel
 cd admin && npm run build                    # compila el panel hacia server/public/admin (hay que versionarlo)
 cd app && npm install && npm test            # pruebas de la lógica
@@ -161,14 +201,17 @@ npm run build && npm run e2e                 # (en app/ y en admin/) servidor + 
 
 ## Qué está verificado y qué no
 
-- Verificado: pruebas del servidor y de la lógica; pruebas de extremo a extremo en un navegador real tanto del reproductor
-  (descarga, reproducción local, actualización en vivo, arranque sin servidor, controles, gesto de ajustes) como del panel
-  (login, subida, editor de carruseles, interruptor de activo, avisos al borrar, móvil, sesión caducada). El instalador se
-  probó instalando, entrando al panel instalado, actualizando desde una versión sin panel y desinstalando.
-- **No verificado**: el APK en un dispositivo real (aquí no hay Android SDK; lo compila GitHub Actions), y el instalador
-  bajo systemd (se probó en un entorno sin systemd, donde se instala pero no crea el servicio).
+- Verificado: pruebas del servidor (incluido que un usuario no puede ver, abrir ni modificar lo de otro, comprobado también
+  rompiendo a propósito los permisos para ver que las pruebas fallan) y de la lógica; pruebas de extremo a extremo en un
+  navegador real tanto del reproductor (descarga, reproducción local, actualización en vivo, arranque sin servidor, controles,
+  gesto de ajustes, elección de playlist, salvapantallas) como del panel (login, cambio de contraseña, usuarios, grupos,
+  biblioteca con categorías y selección en lote, playlists con vista previa, compartir, un usuario normal viendo solo lo
+  suyo, móvil, sesión caducada). El instalador se probó instalando, entrando al panel instalado, usando
+  `reelstore-admin`, actualizando y desinstalando.
+- **No verificado**: el APK en un dispositivo real, y en particular el **inicio automático y el permiso de superposición**
+  (el código Java solo lo compila GitHub Actions; no se probó reiniciando un equipo); y el instalador bajo systemd (se probó en
+  un entorno sin systemd, donde se instala pero no crea el servicio).
 - Limitaciones conocidas: el almacenamiento local usa la Cache API del WebView (suficiente para decenas de videos; para
-  bibliotecas muy grandes convendría pasar a archivos nativos); la app no arranca sola al encender el dispositivo (Android 10+
-  lo restringe; en pantallas dedicadas se resuelve con modo quiosco/MDM); el panel no permite cambiar la contraseña desde la
-  interfaz (se edita en el archivo de configuración) ni tiene varios usuarios; sirve por HTTP simple, así que conviene usarlo
-  dentro de la red local o detrás de un proxy HTTPS.
+  bibliotecas muy grandes convendría pasar a archivos nativos); no hay recuperación de contraseña por correo (se restablece con
+  `reelstore-admin passwd` en el servidor); las categorías son personales (no se comparten); compartir es por grupos, no por
+  usuario suelto; el panel sirve por HTTP simple, así que conviene usarlo dentro de la red local o detrás de un proxy HTTPS.

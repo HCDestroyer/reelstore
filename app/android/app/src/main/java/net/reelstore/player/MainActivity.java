@@ -1,5 +1,6 @@
 package net.reelstore.player;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
@@ -11,14 +12,21 @@ import com.getcapacitor.BridgeActivity;
 
 /**
  * Signage player shell: the screen never sleeps and the system bars stay hidden (immersive),
- * so the content owns the whole display.
+ * so the content owns the whole display. It also shows over the lock screen and wakes the display,
+ * which is what an unattended screen needs after it opens itself at boot.
  */
 public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Local plugins must be registered before the bridge starts.
+        registerPlugin(KioskPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        }
         hideSystemBars();
     }
 

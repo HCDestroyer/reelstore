@@ -7,6 +7,7 @@ import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { formatDuration } from "../format";
 import { useAsync } from "../hooks/useAsync";
 import { fmt, t } from "../i18n/es";
+import { useSession } from "../store/session";
 import { assignment, connectedCount } from "../tokens";
 import type { DeviceToken } from "../types";
 
@@ -36,6 +37,7 @@ function TokenValue({ value, startShown }: { value: string; startShown: boolean 
 }
 
 export function ScreensPage() {
+  const isAdmin = useSession((s) => s.user?.role === "admin");
   const tokens = useAsync(api.listTokens);
   const carousels = useAsync(api.listCarousels);
   // Who is connected right now; refreshed on its own so the "Conectada" chips follow reality.
@@ -83,7 +85,7 @@ export function ScreensPage() {
 
       {tokens.loading && !tokens.data ? <Loading /> : null}
       {tokens.error && !tokens.data ? <LoadError error={tokens.error} onRetry={() => void tokens.reload()} /> : null}
-      {tokens.data && list.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.screens.empty}</p> : null}
+      {tokens.data && list.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{isAdmin ? t.screens.empty : t.screens.emptyUser}</p> : null}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {list.map((token) => {

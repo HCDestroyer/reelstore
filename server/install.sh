@@ -52,6 +52,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     systemctl daemon-reload
   fi
   rm -rf "$APP_DIR"
+  rm -f /usr/local/bin/reelstore-admin
   if [ "$PURGE" -eq 1 ]; then
     rm -rf "$DATA_DIR" "$ENV_DIR"
     id "$NAME" >/dev/null 2>&1 && userdel "$NAME" || true
@@ -122,6 +123,15 @@ cp -r "$SRC/src" "$SRC/public" "$SRC/package.json" "$APP_DIR/"
 [ -f "$SRC/package-lock.json" ] && cp "$SRC/package-lock.json" "$APP_DIR/"
 say "Installing dependencies"
 (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
+# `reelstore-admin users|passwd` for when nobody can sign in: it talks to the running server with the admin token.
+cat >/usr/local/bin/reelstore-admin <<WRAPPER
+#!/bin/sh
+set -a
+. $ENV_FILE
+set +a
+exec $(command -v node) $APP_DIR/src/cli.js "\$@"
+WRAPPER
+chmod 755 /usr/local/bin/reelstore-admin
 chown -R root:root "$APP_DIR"
 chown -R "$NAME":"$NAME" "$DATA_DIR"
 
@@ -212,14 +222,19 @@ echo "  ReelStore server is ready."
 echo
 echo "  Admin panel  : http://$ADDR:$PORT/admin/"
 echo "  User         : ${REELSTORE_ADMIN_USER:-admin}"
-echo "  Password     : $REELSTORE_ADMIN_PASSWORD"
+if [ "$FIRST_RUN" -eq 1 ]; then
+  echo "  Password     : $REELSTORE_ADMIN_PASSWORD   (initial: change it in the panel, \"Mi cuenta\")"
+else
+  echo "  Password     : the one you set in the panel. Forgotten? sudo reelstore-admin passwd ${REELSTORE_ADMIN_USER:-admin}"
+fi
 echo
 echo "  For the player app (Settings):"
 echo "  Server       : http://$ADDR:$PORT"
 echo "  Player token : $REELSTORE_TOKEN"
 echo
 echo "  Scripts can use the admin token instead of the login: $REELSTORE_ADMIN_TOKEN"
-echo "  Everything above is kept in $ENV_FILE; run this installer again to upgrade."
+echo "  Tokens and settings are kept in $ENV_FILE; run this installer again to upgrade."
+echo "  Users and passwords live in the panel (and in $DATA_DIR); list or reset them with: sudo reelstore-admin users"
 # A running service does not mean it is reachable: a host firewall often blocks the new port.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   echo "  Firewall (ufw) is active: open the port with   sudo ufw allow $PORT/tcp"

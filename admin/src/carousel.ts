@@ -15,6 +15,8 @@ export interface CarouselForm {
   active: boolean;
   orientation: CarouselOrientation;
   transition: Transition;
+  /** Groups the playlist is shared with. */
+  groupIds: string[];
   items: ItemForm[];
 }
 
@@ -25,7 +27,7 @@ let keyCounter = 1;
 export const newKey = (): number => keyCounter++;
 
 export function emptyForm(): CarouselForm {
-  return { name: "", active: true, orientation: "landscape", transition: { ...DEFAULT_TRANSITION }, items: [] };
+  return { name: "", active: true, orientation: "landscape", transition: { ...DEFAULT_TRANSITION }, groupIds: [], items: [] };
 }
 
 export function formFrom(carousel: Carousel): CarouselForm {
@@ -34,6 +36,7 @@ export function formFrom(carousel: Carousel): CarouselForm {
     active: carousel.active,
     orientation: carousel.orientation,
     transition: { ...carousel.transition },
+    groupIds: [...carousel.groupIds],
     items: carousel.items.map((item) => ({
       key: newKey(),
       mediaId: item.mediaId,
@@ -66,6 +69,7 @@ export function toDraft(form: CarouselForm): CarouselDraft {
     active: form.active,
     orientation: form.orientation,
     transition: clean(form.transition),
+    groupIds: form.groupIds,
     items: form.items.map((item) => ({
       mediaId: item.mediaId,
       ...(item.seconds.trim() !== "" ? { durationMs: Math.round(Number(item.seconds) * 1000) } : {}),

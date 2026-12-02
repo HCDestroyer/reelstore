@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
+import { hashPassword } from "../src/passwords.js";
 
 let dir, publicDir, app, base;
 
@@ -39,7 +40,9 @@ test("login returns a session that works like the admin token", async () => {
   const res = await login("boss", "s3cret pass");
   assert.equal(res.status, 200);
   const { token, user } = await res.json();
-  assert.equal(user, "boss");
+  assert.equal(user.username, "boss");
+  assert.equal(user.role, "admin");
+  assert.equal(user.passHash, undefined, "the hash never leaves the server");
   assert.equal((await fetch(`${base}/api/admin/media`, { headers: bearer(token) })).status, 200);
   assert.equal((await fetch(`${base}/api/admin/status`, { headers: bearer(token) })).status, 200);
 });
@@ -68,17 +71,27 @@ test("a tampered or malformed session token is rejected", async () => {
   }
 });
 
-test("sessions expire and survive a restart of the auth module", async () => {
+test("sessions expire, survive a restart of the auth module, and end when the password changes or the user goes", async () => {
   let now = 1_000_000;
-  const a = await createAuth({ dataDir: join(dir, "data"), user: "u", password: "p", now: () => now });
-  const { token } = a.login("u", "p", "x");
-  assert.equal(a.verify(token), true);
-  const again = await createAuth({ dataDir: join(dir, "data"), user: "u", password: "p", now: () => now });
-  assert.equal(again.verify(token), true, "same key from disk");
+  const users = [{ id: "u1", username: "u", passHash: await hashPassword("password one"), pwv: 1 }];
+  const make = () => createAuth({ dataDir: join(dir, "data"), getUser: (id) => users.find((u) => u.id === id), now: () => now });
+  const a = await make();
+  const { token } = await a.login("u", "password one", "x", (name) => users.find((u) => u.username === name));
+  assert.equal(a.verify(token)?.id, "u1");
+  assert.equal((await make()).verify(token)?.id, "u1", "same key from disk");
+
+  users[0].pwv++; // password changed
+  assert.equal(a.verify(token), null, "a password change ends the session");
+  users[0].pwv--;
+  users[0].disabled = true;
+  assert.equal(a.verify(token), null, "a disabled user's session ends");
+  users[0].disabled = false;
+  users.length = 0;
+  assert.equal(a.verify(token), null, "a deleted user's session ends");
+  users.push({ id: "u1", username: "u", passHash: "x", pwv: 1 });
+
   now += 13 * 60 * 60 * 1000;
-  assert.equal(a.verify(token), false, "expired after 12 h");
-  const otherUser = await createAuth({ dataDir: join(dir, "data"), user: "v", password: "p", now: () => 1_000_000 });
-  assert.equal(otherUser.verify(token), false, "a token for another user name is not valid");
+  assert.equal(a.verify(token), null, "expired after 12 h");
 });
 
 test("the panel can preview media with the session in the query", async () => {

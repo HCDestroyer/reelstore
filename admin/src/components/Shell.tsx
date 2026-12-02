@@ -1,26 +1,61 @@
-import { useSyncExternalStore, type ComponentType } from "react";
-import { Button } from "@heroui/react";
-import { Film, GalleryHorizontal, LayoutDashboard, LogOut, MonitorPlay } from "lucide-react";
+import { useEffect, useSyncExternalStore, type ComponentType } from "react";
+import { Button, Chip, Drawer, useOverlayState } from "@heroui/react";
+import { Film, GalleryHorizontal, LayoutDashboard, LogOut, MonitorPlay, Menu, UserCog, UserRound, Users } from "lucide-react";
+import { api } from "../api";
 import { t } from "../i18n/es";
+import { AccountPage } from "../pages/AccountPage";
 import { CarouselsPage } from "../pages/CarouselsPage";
+import { GroupsPage } from "../pages/GroupsPage";
 import { MediaPage } from "../pages/MediaPage";
 import { ScreensPage } from "../pages/ScreensPage";
 import { StatusPage } from "../pages/StatusPage";
+import { UsersPage } from "../pages/UsersPage";
 import { useSession } from "../store/session";
 import { ThemeToggle } from "./ThemeToggle";
 
-type Route = "status" | "media" | "carousels" | "screens";
+export type Route = "status" | "media" | "carousels" | "screens" | "groups" | "users" | "account";
 
-const NAV: { route: Route; hash: string; label: string; icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }> }[] = [
-  { route: "status", hash: "#/", label: t.nav.status, icon: LayoutDashboard },
-  { route: "media", hash: "#/media", label: t.nav.media, icon: Film },
-  { route: "carousels", hash: "#/carousels", label: t.nav.carousels, icon: GalleryHorizontal },
-  { route: "screens", hash: "#/screens", label: t.nav.screens, icon: MonitorPlay },
+interface NavItem {
+  route: Route;
+  hash: string;
+  label: string;
+  icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
+  adminOnly?: boolean;
+}
+
+const ITEMS: Record<Route, NavItem> = {
+  status: { route: "status", hash: "#/", label: t.nav.status, icon: LayoutDashboard },
+  media: { route: "media", hash: "#/media", label: t.nav.media, icon: Film },
+  carousels: { route: "carousels", hash: "#/carousels", label: t.nav.carousels, icon: GalleryHorizontal },
+  screens: { route: "screens", hash: "#/screens", label: t.nav.screensPage, icon: MonitorPlay },
+  groups: { route: "groups", hash: "#/groups", label: t.nav.groups, icon: Users },
+  users: { route: "users", hash: "#/users", label: t.nav.users, icon: UserCog, adminOnly: true },
+  account: { route: "account", hash: "#/account", label: t.nav.account, icon: UserRound },
+};
+
+/** The sidebar, grouped by what people are doing: look around, manage content, manage screens, manage the team. */
+const SECTIONS: { title: string; routes: Route[] }[] = [
+  { title: t.nav.overview, routes: ["status"] },
+  { title: t.nav.content, routes: ["media", "carousels"] },
+  { title: t.nav.screens, routes: ["screens"] },
+  { title: "Equipo", routes: ["groups", "users"] },
 ];
 
-function currentRoute(): Route {
-  const hash = location.hash;
-  return hash.startsWith("#/media") ? "media" : hash.startsWith("#/carousels") ? "carousels" : hash.startsWith("#/screens") ? "screens" : "status";
+/** The four most used pages stay one tap away on a phone; the rest live under "Más". */
+const TABS: Route[] = ["status", "media", "carousels", "screens"];
+const MORE: Route[] = ["groups", "users", "account"];
+
+const ROUTE_BY_PREFIX: [string, Route][] = [
+  ["#/media", "media"],
+  ["#/carousels", "carousels"],
+  ["#/screens", "screens"],
+  ["#/groups", "groups"],
+  ["#/users", "users"],
+  ["#/account", "account"],
+];
+
+export function routeFromHash(hash: string): Route {
+  return ROUTE_BY_PREFIX.find(([prefix]) => hash.startsWith(prefix))?.[1] ?? "status";
 }
 
 function useRoute(): Route {
@@ -29,70 +64,173 @@ function useRoute(): Route {
       addEventListener("hashchange", cb);
       return () => removeEventListener("hashchange", cb);
     },
-    currentRoute,
+    () => routeFromHash(location.hash),
   );
 }
 
-/** Sidebar on desktop, bottom tabs on mobile. */
+function Page({ route }: { route: Route }) {
+  switch (route) {
+    case "media":
+      return <MediaPage />;
+    case "carousels":
+      return <CarouselsPage />;
+    case "screens":
+      return <ScreensPage />;
+    case "groups":
+      return <GroupsPage />;
+    case "users":
+      return <UsersPage />;
+    case "account":
+      return <AccountPage />;
+    default:
+      return <StatusPage />;
+  }
+}
+
 export function Shell() {
   const route = useRoute();
   const user = useSession((s) => s.user);
+  const setUser = useSession((s) => s.setUser);
   const signOut = useSession((s) => s.signOut);
+  const more = useOverlayState();
+  const isAdmin = user?.role === "admin";
+
+  // The role may have changed since the last visit; the server is the source of truth.
+  useEffect(() => {
+    api.me().then(setUser).catch(() => {});
+  }, [setUser]);
+
+  const visible = (r: Route) => !ITEMS[r].adminOnly || isAdmin;
+  // A normal user who opens an admin address lands on the overview instead of an error.
+  const current: Route = visible(route) ? route : "status";
+
+  const link = (r: Route, className: string, onClick?: () => void) => {
+    const item = ITEMS[r];
+    return (
+      <a key={r} href={item.hash} aria-current={current === r ? "page" : undefined} onClick={onClick} className={className}>
+        <item.icon size={18} aria-hidden />
+        {item.label}
+      </a>
+    );
+  };
+
+  const roleChip = (
+    <Chip size="sm" color={isAdmin ? "accent" : "default"}>
+      {isAdmin ? t.nav.admin_badge : t.nav.user_badge}
+    </Chip>
+  );
 
   return (
     <div className="flex min-h-dvh bg-[var(--background)]">
-      <aside className="hidden w-60 shrink-0 flex-col gap-5 border-r border-[var(--border)] bg-[var(--surface)] p-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col gap-4 border-r border-[var(--border)] bg-[var(--surface)] p-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] lg:flex">
         <p className="px-2 text-lg font-bold tracking-tight text-[var(--accent)]">{t.brand}</p>
-        <nav aria-label="Principal" className="flex flex-col gap-1">
-          {NAV.map((item) => (
-            <a
-              key={item.route}
-              href={item.hash}
-              aria-current={route === item.route ? "page" : undefined}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${
-                route === item.route ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "text-[var(--muted)] hover:bg-[var(--surface-secondary)]"
-              }`}
-            >
-              <item.icon size={18} aria-hidden />
-              {item.label}
-            </a>
-          ))}
+        <nav aria-label="Principal" className="flex flex-1 flex-col gap-4 overflow-y-auto">
+          {SECTIONS.map((section) => {
+            const routes = section.routes.filter(visible);
+            if (routes.length === 0) return null;
+            return (
+              <div key={section.title} className="flex flex-col gap-1">
+                <p className="px-3 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">{section.title}</p>
+                {routes.map((r) =>
+                  link(
+                    r,
+                    `flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${
+                      current === r ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "text-[var(--muted)] hover:bg-[var(--surface-secondary)]"
+                    }`,
+                  ),
+                )}
+              </div>
+            );
+          })}
         </nav>
-        <div className="mt-auto flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate px-2 text-sm text-[var(--muted)]">{user}</span>
-          <ThemeToggle />
-          <Button isIconOnly variant="ghost" size="sm" aria-label={t.nav.logout} onPress={signOut}>
-            <LogOut size={18} aria-hidden />
-          </Button>
+
+        <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
+          <a
+            href={ITEMS.account.hash}
+            aria-label={t.nav.account}
+            aria-current={current === "account" ? "page" : undefined}
+            className={`flex items-center gap-3 rounded-xl px-3 py-2 ${current === "account" ? "bg-[var(--surface-secondary)]" : "hover:bg-[var(--surface-secondary)]"}`}
+          >
+            <UserRound size={18} aria-hidden className="text-[var(--muted)]" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{user?.name ?? "…"}</span>
+              <span className="block truncate text-xs text-[var(--muted)]">{user?.username}</span>
+            </span>
+            {roleChip}
+          </a>
+          <div className="flex items-center justify-between px-1">
+            <ThemeToggle />
+            <Button size="sm" variant="ghost" onPress={signOut}>
+              <LogOut size={16} aria-hidden />
+              {t.nav.logout}
+            </Button>
+          </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] lg:hidden">
           <p className="flex-1 text-lg font-bold tracking-tight text-[var(--accent)]">{t.brand}</p>
+          <span className="max-w-32 truncate text-sm text-[var(--muted)]">{user?.name}</span>
           <ThemeToggle />
-          <Button isIconOnly variant="ghost" size="sm" aria-label={t.nav.logout} onPress={signOut}>
-            <LogOut size={18} aria-hidden />
-          </Button>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 lg:px-6 lg:pb-10">
-          {route === "status" ? <StatusPage /> : route === "media" ? <MediaPage /> : route === "carousels" ? <CarouselsPage /> : <ScreensPage />}
+          <Page route={current} />
         </main>
       </div>
 
-      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)] px-1 pt-2 pb-safe lg:hidden">
-        {NAV.map((item) => (
-          <a
-            key={item.route}
-            href={item.hash}
-            aria-current={route === item.route ? "page" : undefined}
-            className={`flex flex-col items-center gap-0.5 pb-2 text-[11px] font-medium ${route === item.route ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}
-          >
-            <item.icon size={22} aria-hidden />
-            {item.label}
-          </a>
-        ))}
+      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-[var(--border)] bg-[var(--surface)] px-1 pt-2 pb-safe lg:hidden">
+        {TABS.map((r) =>
+          link(r, `flex flex-col items-center gap-0.5 pb-2 text-[11px] font-medium ${current === r ? "text-[var(--accent)]" : "text-[var(--muted)]"}`),
+        )}
+        <button
+          type="button"
+          onClick={more.open}
+          aria-label={t.nav.more}
+          className={`flex cursor-pointer flex-col items-center gap-0.5 pb-2 text-[11px] font-medium ${MORE.includes(current) ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}
+        >
+          <Menu size={22} aria-hidden />
+          {t.nav.more}
+        </button>
       </nav>
+
+      <Drawer state={more}>
+        <Drawer.Backdrop>
+          <Drawer.Content placement="bottom">
+            <Drawer.Dialog>
+              <Drawer.Handle />
+              <Drawer.Header>
+                <Drawer.Heading>{t.nav.menu}</Drawer.Heading>
+              </Drawer.Header>
+              <Drawer.Body>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2 px-3 pb-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{user?.name}</span>
+                      <span className="block truncate text-xs text-[var(--muted)]">{user?.username}</span>
+                    </span>
+                    {roleChip}
+                  </div>
+                  {MORE.filter(visible).map((r) =>
+                    link(r, "flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium hover:bg-[var(--surface-secondary)]", more.close),
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      more.close();
+                      signOut();
+                    }}
+                    className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-[var(--danger)] hover:bg-[var(--surface-secondary)]"
+                  >
+                    <LogOut size={18} aria-hidden />
+                    {t.nav.logout}
+                  </button>
+                </div>
+              </Drawer.Body>
+            </Drawer.Dialog>
+          </Drawer.Content>
+        </Drawer.Backdrop>
+      </Drawer>
     </div>
   );
 }

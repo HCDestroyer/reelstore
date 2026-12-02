@@ -29,6 +29,7 @@ describe("carousel form", () => {
       active: false,
       orientation: "portrait",
       transition: { type: "fade", durationMs: 600 },
+      groupIds: [],
       items: [
         { mediaId: "a" },
         { mediaId: "b", durationMs: 7500, transition: { type: "slide-left", durationMs: 400 } },
@@ -37,17 +38,29 @@ describe("carousel form", () => {
     });
   });
 
-  it("round-trips a server carousel through the form", () => {
+  it("round-trips a server playlist through the form", () => {
+    const brief = { id: "a", name: "a", filename: "a.png", type: "image" as const, size: 1 };
     const carousel = {
       id: "x",
       name: "Shop",
       active: true,
       orientation: "any" as const,
       transition: { type: "zoom" as const, durationMs: 300 },
-      items: [{ mediaId: "a", durationMs: 8000, transition: { type: "fade" as const, durationMs: 200 } }, { mediaId: "a" }],
+      groupIds: ["g1"],
+      ownerId: "u1",
+      ownerName: "Ana",
+      mine: true,
+      canManage: true,
+      items: [{ mediaId: "a", durationMs: 8000, transition: { type: "fade" as const, durationMs: 200 }, media: brief }, { mediaId: "a", media: brief }],
     };
-    const { id: _id, ...draft } = carousel;
-    expect(toDraft(formFrom(carousel))).toEqual(draft);
+    expect(toDraft(formFrom(carousel))).toEqual({
+      name: "Shop",
+      active: true,
+      orientation: "any",
+      transition: { type: "zoom", durationMs: 300 },
+      groupIds: ["g1"],
+      items: [{ mediaId: "a", durationMs: 8000, transition: { type: "fade", durationMs: 200 } }, { mediaId: "a" }],
+    });
     const keys = formFrom(carousel).items.map((i) => i.key);
     expect(new Set(keys).size).toBe(2); // the same media twice gets two keys
   });

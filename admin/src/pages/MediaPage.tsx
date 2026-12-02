@@ -1,12 +1,19 @@
-import { useCallback, useRef, useState, type DragEvent } from "react";
-import { AlertDialog, Button, Card, Chip, Modal, ProgressBar, toast, useOverlayState } from "@heroui/react";
-import { Play, Trash2, UploadCloud, X } from "lucide-react";
-import { api, ApiError, mediaUrl, uploadMedia } from "../api";
+import { useCallback, useMemo, useRef, useState, type DragEvent } from "react";
+import { AlertDialog, Button, Card, Checkbox, Chip, ProgressBar, SearchField, toast, useOverlayState } from "@heroui/react";
+import { FolderCog, ListChecks, Share2, Trash2, UploadCloud, X } from "lucide-react";
+import { api, ApiError, uploadMedia } from "../api";
+import { CategoryManager } from "../components/CategoryManager";
+import { MediaDetail } from "../components/MediaDetail";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
+import { ResponsiveOverlay } from "../components/ResponsiveOverlay";
+import { SelectField } from "../components/SelectField";
+import { ShareGroups } from "../components/ShareGroups";
 import { Thumb } from "../components/Thumb";
 import { ACCEPTED_EXTENSIONS, formatBytes, isAccepted } from "../format";
 import { useAsync } from "../hooks/useAsync";
+import { countViews, filterMedia, splitManageable, type CategoryView, type MediaSort, type TypeFilter } from "../library";
 import { fmt, t } from "../i18n/es";
+import { useSession } from "../store/session";
 import type { Media } from "../types";
 
 interface UploadJob {
@@ -18,44 +25,66 @@ interface UploadJob {
 }
 
 let nextJob = 1;
+const NONE = "__none__";
+const detail = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
 export function MediaPage() {
   const media = useAsync(api.listMedia);
-  const carousels = useAsync(api.listCarousels);
+  const categories = useAsync(api.listCategories);
+  const groups = useAsync(api.listGroups);
+
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState<TypeFilter>("all");
+  const [sort, setSort] = useState<MediaSort>("new");
+  const [view, setView] = useState<CategoryView>("all");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [jobs, setJobs] = useState<UploadJob[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [toDelete, setToDelete] = useState<Media | null>(null);
-  const [preview, setPreview] = useState<Media | null>(null);
+  const [detailMedia, setDetailMedia] = useState<Media | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Media[]>([]);
+  const [bulkGroups, setBulkGroups] = useState<string[]>([]);
+
+  const detailDialog = useOverlayState();
+  const categoryDialog = useOverlayState();
   const deleteDialog = useOverlayState();
-  const previewDialog = useOverlayState();
+  const shareDialog = useOverlayState();
   const input = useRef<HTMLInputElement>(null);
   const reloadMedia = media.reload;
 
-  const patch = (id: number, change: Partial<UploadJob>) => setJobs((all) => all.map((j) => (j.id === id ? { ...j, ...change } : j)));
+  const all = media.data ?? [];
+  const meId = useSession((s) => s.user?.id);
+  // Categories are per person; an administrator's list also carries other people's, which are not theirs to pick from.
+  const ownCategories = (categories.data ?? []).filter((c) => c.ownerId === meId);
+  const counts = useMemo(() => countViews(all), [all]);
+  const shown = useMemo(() => filterMedia(all, { search, type, view, sort }), [all, search, type, view, sort]);
+  const uploadCategory = typeof view === "object" ? view.category : null;
+  const uploadCategoryName = uploadCategory ? ownCategories.find((c) => c.id === uploadCategory)?.name : undefined;
+
+  const patchJob = (id: number, change: Partial<UploadJob>) => setJobs((list) => list.map((j) => (j.id === id ? { ...j, ...change } : j)));
 
   const upload = useCallback(
     async (files: File[]) => {
       const fresh = files.map((file): UploadJob =>
-        isAccepted(file.name)
-          ? { id: nextJob++, file, progress: 0, done: false }
-          : { id: nextJob++, file, progress: 0, done: false, error: t.media.unsupported },
+        isAccepted(file.name) ? { id: nextJob++, file, progress: 0, done: false } : { id: nextJob++, file, progress: 0, done: false, error: t.media.unsupported },
       );
-      setJobs((all) => [...all, ...fresh]);
+      setJobs((list) => [...list, ...fresh]);
       // One at a time: a big video should not starve the others of bandwidth, and failures stay attributable.
       for (const job of fresh) {
         if (job.error) continue;
         try {
-          await uploadMedia(job.file, (progress) => patch(job.id, { progress }));
-          patch(job.id, { progress: 1, done: true });
-          await reloadMedia();
+          await uploadMedia(job.file, (progress) => patchJob(job.id, { progress }), { categoryId: uploadCategory });
+          patchJob(job.id, { progress: 1, done: true });
+          await Promise.all([reloadMedia(), categories.reload()]);
           // Finished uploads fade out of the queue; failures stay until dismissed.
-          setTimeout(() => setJobs((all) => all.filter((j) => j.id !== job.id)), 2500);
+          setTimeout(() => setJobs((list) => list.filter((j) => j.id !== job.id)), 2500);
         } catch (e) {
-          patch(job.id, { error: fmt(t.media.failed, { detail: e instanceof ApiError ? e.message : String(e) }) });
+          patchJob(job.id, { error: fmt(t.media.failed, { detail: detail(e) }) });
         }
       }
     },
-    [reloadMedia],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reloadMedia, uploadCategory],
   );
 
   const onDrop = (event: DragEvent) => {
@@ -64,24 +93,110 @@ export function MediaPage() {
     void upload([...event.dataTransfer.files]);
   };
 
-  const usage = (id: string) => (carousels.data ?? []).filter((c) => c.items.some((i) => i.mediaId === id));
-
-  const remove = async () => {
-    if (!toDelete) return;
-    try {
-      await api.deleteMedia(toDelete.id);
-      toast.success(t.media.deleted);
-      deleteDialog.close();
-      await Promise.all([media.reload(), carousels.reload()]);
-    } catch (e) {
-      toast.danger(e instanceof Error ? e.message : String(e));
-    }
+  const refresh = () => Promise.all([media.reload(), categories.reload()]);
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
   };
 
-  const list = media.data ?? [];
+  const confirmDelete = (items: Media[]) => {
+    setPendingDelete(items);
+    deleteDialog.open();
+  };
+
+  const runDelete = async () => {
+    const targets = pendingDelete;
+    let done = 0;
+    for (const m of targets) {
+      try {
+        await api.deleteMedia(m.id);
+        done++;
+      } catch (e) {
+        toast.danger(`${m.name}: ${detail(e)}`);
+      }
+    }
+    toast.success(targets.length === 1 ? t.media.deleted : fmt(t.media.deletedMany, { count: done }));
+    deleteDialog.close();
+    setSelected(new Set());
+    await refresh();
+  };
+
+  const bulk = splitManageable(all, selected);
+  const moveSelected = async (categoryId: string) => {
+    const target = categoryId === NONE ? null : categoryId;
+    // A category belongs to its owner, so only the person's own files can be moved into theirs.
+    const own = bulk.mine.filter((m) => m.mine);
+    let moved = 0;
+    for (const m of own) {
+      try {
+        await api.updateMedia(m.id, { categoryId: target });
+        moved++;
+      } catch (e) {
+        toast.danger(`${m.name}: ${detail(e)}`);
+      }
+    }
+    toast.success(`${t.media.moved}: ${moved}`);
+    await refresh();
+  };
+
+  const shareSelected = async () => {
+    let shared = 0;
+    for (const m of bulk.mine) {
+      try {
+        // Adds the chosen groups to the ones it already has; nothing is un-shared in bulk.
+        await api.updateMedia(m.id, { groupIds: [...new Set([...m.groupIds, ...bulkGroups])] });
+        shared++;
+      } catch (e) {
+        toast.danger(`${m.name}: ${detail(e)}`);
+      }
+    }
+    toast.success(`${t.media.bulkShareDone}: ${shared}`);
+    shareDialog.close();
+    await refresh();
+  };
+
+  const chip = (label: string, count: number, value: CategoryView) => {
+    const active = JSON.stringify(view) === JSON.stringify(value);
+    return (
+      <button
+        key={label + JSON.stringify(value)}
+        type="button"
+        aria-pressed={active}
+        onClick={() => setView(value)}
+        className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap ${
+          active ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--surface-secondary)]"
+        }`}
+      >
+        {label}
+        <span className="tabular text-xs opacity-80">{count}</span>
+      </button>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={t.media.title} subtitle={t.media.subtitle} />
+      <PageHeader
+        title={t.media.title}
+        subtitle={t.media.subtitle}
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" onPress={categoryDialog.open}>
+              <FolderCog size={18} aria-hidden />
+              {t.media.manageCategories}
+            </Button>
+            <Button variant={selecting ? "primary" : "secondary"} onPress={() => (selecting ? stopSelecting() : setSelecting(true))}>
+              <ListChecks size={18} aria-hidden />
+              {selecting ? t.media.done : t.media.select}
+            </Button>
+          </div>
+        }
+      />
 
       <div
         onDragOver={(e) => {
@@ -90,18 +205,19 @@ export function MediaPage() {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-4 py-8 text-center transition-colors ${
+        className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
           dragging ? "border-[var(--accent)] bg-[var(--surface-secondary)]" : "border-[var(--border)]"
         }`}
       >
-        <UploadCloud size={28} aria-hidden className="text-[var(--muted)]" />
+        <UploadCloud size={26} aria-hidden className="text-[var(--muted)]" />
         <p className="text-sm">
           {t.media.drop}{" "}
-          <button type="button" className="font-semibold text-[var(--accent)] underline" onClick={() => input.current?.click()}>
+          <button type="button" className="cursor-pointer font-semibold text-[var(--accent)] underline" onClick={() => input.current?.click()}>
             {t.media.choose}
           </button>
         </p>
         <p className="text-xs text-[var(--muted)]">{t.media.accepted}</p>
+        {uploadCategoryName ? <p className="text-xs font-medium text-[var(--accent)]">{fmt(t.media.uploadInto, { category: uploadCategoryName })}</p> : null}
         <input
           ref={input}
           type="file"
@@ -134,7 +250,7 @@ export function MediaPage() {
                 </div>
                 <span className="tabular text-xs text-[var(--muted)]">{job.done ? t.media.uploaded : formatBytes(job.file.size)}</span>
                 {job.error ? (
-                  <Button isIconOnly size="sm" variant="ghost" aria-label={t.media.retryUpload} onPress={() => setJobs((all) => all.filter((j) => j.id !== job.id))}>
+                  <Button isIconOnly size="sm" variant="ghost" aria-label={t.media.retryUpload} onPress={() => setJobs((list) => list.filter((j) => j.id !== job.id))}>
                     <X size={16} aria-hidden />
                   </Button>
                 ) : null}
@@ -144,59 +260,156 @@ export function MediaPage() {
         </Card>
       ) : null}
 
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <SearchField value={search} onChange={setSearch} aria-label={t.media.search} className="min-w-56 flex-1">
+            <SearchField.Group>
+              <SearchField.SearchIcon />
+              <SearchField.Input placeholder={t.media.search} />
+              <SearchField.ClearButton />
+            </SearchField.Group>
+          </SearchField>
+          <SelectField<TypeFilter>
+            label={t.media.type}
+            hideLabel
+            className="w-36"
+            value={type}
+            onChange={setType}
+            options={[
+              { value: "all", label: t.media.typeAll },
+              { value: "video", label: t.media.video },
+              { value: "image", label: t.media.image },
+            ]}
+          />
+          <SelectField<MediaSort>
+            label={t.media.sort}
+            hideLabel
+            className="w-44"
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: "new", label: t.media.sortNew },
+              { value: "name", label: t.media.sortName },
+              { value: "size", label: t.media.sortSize },
+            ]}
+          />
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label={t.media.view}>
+          {chip(t.media.all, counts.all, "all")}
+          {chip(t.media.uncategorized, counts.uncategorized, "uncategorized")}
+          {ownCategories.map((c) => chip(c.name, counts.perCategory.get(c.id) ?? 0, { category: c.id }))}
+          {counts.shared > 0 ? chip(t.media.shared, counts.shared, "shared") : null}
+        </div>
+      </div>
+
+      {selecting ? (
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 lg:top-0">
+          <span className="tabular text-sm font-medium">{fmt(t.media.selected, { n: selected.size })}</span>
+          <Button size="sm" variant="ghost" onPress={() => setSelected(new Set(shown.map((m) => m.id)))}>{t.media.selectAll}</Button>
+          <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())} isDisabled={selected.size === 0}>{t.media.clear}</Button>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <SelectField
+              label={t.media.moveTo}
+              hideLabel
+              className="w-48"
+              value={NONE + "-placeholder"}
+              onChange={(v) => void moveSelected(v)}
+              options={[
+                { value: NONE + "-placeholder", label: t.media.moveTo },
+                { value: NONE, label: t.media.moveNone },
+                ...ownCategories.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
+            <Button size="sm" variant="secondary" isDisabled={bulk.mine.length === 0} onPress={() => { setBulkGroups([]); shareDialog.open(); }}>
+              <Share2 size={16} aria-hidden />
+              {t.media.bulkShare}
+            </Button>
+            <Button size="sm" variant="danger" isDisabled={bulk.mine.length === 0} onPress={() => confirmDelete(bulk.mine)}>
+              <Trash2 size={16} aria-hidden />
+              {t.media.delete}
+            </Button>
+          </div>
+          {bulk.skipped > 0 ? <p className="w-full text-xs text-[var(--muted)]">{t.media.bulkOnlyMine}</p> : null}
+        </div>
+      ) : null}
+
       {media.loading && !media.data ? <Loading /> : null}
       {media.error && !media.data ? <LoadError error={media.error} onRetry={() => void media.reload()} /> : null}
-      {media.data && list.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.media.empty}</p> : null}
+      {media.data && all.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.media.empty}</p> : null}
+      {media.data && all.length > 0 && shown.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.media.noResults}</p> : null}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-        {[...list].reverse().map((m) => {
-          const used = usage(m.id);
+        {shown.map((m) => {
+          const isSelected = selected.has(m.id);
           return (
-            <Card key={m.id}>
+            <Card key={m.id} className={isSelected ? "ring-2 ring-[var(--accent)]" : undefined}>
               <Card.Content className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  className="group relative aspect-video w-full cursor-pointer"
-                  aria-label={`${t.media.preview}: ${m.filename}`}
-                  onClick={() => {
-                    setPreview(m);
-                    previewDialog.open();
-                  }}
-                >
-                  <Thumb media={m} className="h-full w-full" />
-                  {m.type === "video" ? (
-                    <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
-                      <Play size={28} aria-hidden className="rounded-full bg-black/60 p-1.5 text-white" />
-                    </span>
+                <div className="relative">
+                  <button
+                    type="button"
+                    className="block aspect-video w-full cursor-pointer"
+                    aria-label={`${selecting ? "" : `${t.media.preview}: `}${m.name}`}
+                    onClick={() => {
+                      if (selecting) return toggle(m.id);
+                      setDetailMedia(m);
+                      detailDialog.open();
+                    }}
+                  >
+                    <Thumb media={m} className="h-full w-full" />
+                  </button>
+                  {selecting ? (
+                    <div className="absolute top-1.5 left-1.5 rounded-md bg-[var(--surface)] p-1">
+                      <Checkbox isSelected={isSelected} onChange={() => toggle(m.id)} aria-label={m.name}>
+                        <Checkbox.Content>
+                          <Checkbox.Control>
+                            <Checkbox.Indicator />
+                          </Checkbox.Control>
+                        </Checkbox.Content>
+                      </Checkbox>
+                    </div>
                   ) : null}
-                </button>
-                <p className="truncate text-sm font-medium" title={m.filename}>{m.filename}</p>
+                </div>
+                <p className="truncate text-sm font-medium" title={m.filename}>{m.name}</p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Chip size="sm">{m.type === "video" ? t.media.video : t.media.image}</Chip>
                   <span className="tabular text-xs text-[var(--muted)]">{formatBytes(m.size)}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Chip size="sm" color={used.length ? "success" : "default"} className="min-w-0 flex-1">
-                    {used.length ? fmt(t.media.usedIn, { n: used.length }) : t.media.unused}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {m.mine && m.categoryName ? <Chip size="sm" color="accent">{m.categoryName}</Chip> : null}
+                  {!m.mine ? <Chip size="sm" color="warning">{fmt(t.share.byOwner, { owner: m.ownerName })}</Chip> : null}
+                  {m.mine && m.groupIds.length > 0 ? <Chip size="sm">{fmt(t.share.sharedWith, { n: m.groupIds.length })}</Chip> : null}
+                  <Chip size="sm" color={m.usedIn > 0 ? "success" : "default"}>
+                    {m.usedIn > 0 ? fmt(t.media.usedIn, { n: m.usedIn }) : t.media.unused}
                   </Chip>
-                  <Button
-                    isIconOnly
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`${t.media.delete}: ${m.filename}`}
-                    onPress={() => {
-                      setToDelete(m);
-                      deleteDialog.open();
-                    }}
-                  >
-                    <Trash2 size={16} aria-hidden />
-                  </Button>
                 </div>
               </Card.Content>
             </Card>
           );
         })}
       </div>
+
+      <MediaDetail
+        state={detailDialog}
+        media={detailMedia}
+        categories={ownCategories}
+        groups={groups.data ?? []}
+        onSaved={() => void refresh()}
+        onDelete={(m) => confirmDelete([m])}
+      />
+      <CategoryManager state={categoryDialog} categories={ownCategories} onChanged={() => void refresh()} />
+
+      <ResponsiveOverlay
+        state={shareDialog}
+        title={t.media.bulkShare}
+        footer={
+          <>
+            <Button variant="tertiary" onPress={shareDialog.close}>{t.media.cancel}</Button>
+            <Button variant="primary" isDisabled={bulkGroups.length === 0} onPress={() => void shareSelected()}>{t.media.bulkShare}</Button>
+          </>
+        }
+      >
+        <ShareGroups groups={groups.data ?? []} value={bulkGroups} onChange={setBulkGroups} />
+      </ResponsiveOverlay>
 
       <AlertDialog isOpen={deleteDialog.isOpen} onOpenChange={deleteDialog.setOpen}>
         <AlertDialog.Backdrop>
@@ -208,41 +421,21 @@ export function MediaPage() {
               </AlertDialog.Header>
               <AlertDialog.Body>
                 <p>
-                  {toDelete
-                    ? usage(toDelete.id).length
-                      ? fmt(t.media.deleteBody, { name: toDelete.filename, n: usage(toDelete.id).length })
-                      : fmt(t.media.deleteBodyUnused, { name: toDelete.filename })
-                    : null}
+                  {pendingDelete.length === 1
+                    ? pendingDelete[0]!.usedIn > 0
+                      ? fmt(t.media.deleteBody, { name: pendingDelete[0]!.name, n: pendingDelete[0]!.usedIn })
+                      : fmt(t.media.deleteBodyUnused, { name: pendingDelete[0]!.name })
+                    : fmt(t.media.deleteMany, { count: pendingDelete.length })}
                 </p>
               </AlertDialog.Body>
               <AlertDialog.Footer>
                 <Button variant="tertiary" onPress={deleteDialog.close}>{t.media.cancel}</Button>
-                <Button variant="danger" onPress={() => void remove()}>{t.media.delete}</Button>
+                <Button variant="danger" onPress={() => void runDelete()}>{t.media.delete}</Button>
               </AlertDialog.Footer>
             </AlertDialog.Dialog>
           </AlertDialog.Container>
         </AlertDialog.Backdrop>
       </AlertDialog>
-
-      <Modal state={previewDialog}>
-        <Modal.Backdrop>
-          <Modal.Container size="lg">
-            <Modal.Dialog>
-              <Modal.CloseTrigger />
-              <Modal.Header>
-                <Modal.Heading>{preview?.filename ?? t.media.preview}</Modal.Heading>
-              </Modal.Header>
-              <Modal.Body>
-                {preview?.type === "video" ? (
-                  <video src={mediaUrl(preview)} controls autoPlay muted playsInline className="max-h-[70dvh] w-full rounded-lg bg-black" />
-                ) : preview ? (
-                  <img src={mediaUrl(preview)} alt={preview.filename} className="max-h-[70dvh] w-full rounded-lg bg-black object-contain" />
-                ) : null}
-              </Modal.Body>
-            </Modal.Dialog>
-          </Modal.Container>
-        </Modal.Backdrop>
-      </Modal>
     </div>
   );
 }

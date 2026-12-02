@@ -75,10 +75,10 @@ export function StatusPage() {
           <Card.Content className="flex flex-col gap-4">
             <div>
               <h2 className="text-base font-semibold">{t.status.connect}</h2>
-              <p className="text-xs text-[var(--muted)]">{t.status.connectHelp}</p>
+              <p className="text-xs text-[var(--muted)]">{data.playerToken ? t.status.connectHelp : t.status.connectHelpUser}</p>
             </div>
             <CopyRow label={t.status.address} value={location.origin} />
-            <CopyRow label={t.status.token} value={data.playerToken} secret />
+            {data.playerToken ? <CopyRow label={t.status.token} value={data.playerToken} secret /> : null}
           </Card.Content>
         </Card>
 

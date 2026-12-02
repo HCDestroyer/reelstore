@@ -3,6 +3,7 @@ import { Alert, Button, Card, Checkbox, CheckboxGroup, Chip, Input, Label, ListB
 import { ArrowLeft, CheckCircle2, Plug, RefreshCw, Save } from "lucide-react";
 import { getJson, HttpError, isValidServerUrl, normalizeServerUrl, resolveUrl } from "../core/http";
 import { parseManifest } from "../core/manifest";
+import { autostartStatus, getKioskState, requestOverlayPermission, setAutostart, type KioskState } from "../core/kiosk";
 import { fetchPlaylists, manifestQuery, type PlaylistInfo } from "../core/playlists";
 import { ORIENTATIONS, TRANSITION_TYPES, type Orientation, type TransitionType } from "../core/types";
 import { fmt, t } from "../i18n/es";
@@ -157,6 +158,16 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.serverUrl, settings.token, settings.orientation]);
 
+  // The device's own options (start on boot, display over other apps): only exist inside the Android app.
+  const [kiosk, setKiosk] = useState<KioskState | null>(null);
+  useEffect(() => {
+    const read = () => void getKioskState().then(setKiosk);
+    read();
+    // The permission is granted on a system screen; read it again when the person comes back.
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, []);
+
   const wanted = new Set(player.manifest?.carousels.flatMap((c) => c.items.map((i) => i.sha256)));
   const statusLabel = { idle: t.settings.statusIdle, syncing: t.settings.statusSyncing, online: t.settings.statusOnline, offline: t.settings.statusOffline }[player.status];
 
@@ -279,6 +290,38 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
         <NumberField label={t.settings.imageSeconds} help={t.settings.imageSecondsHelp} value={settings.imageSeconds} min={1} max={600} onChange={(imageSeconds) => settings.update({ imageSeconds })} />
         <NumberField label={t.settings.pollSeconds} help={t.settings.pollHelp} value={settings.pollSeconds} min={10} max={3600} onChange={(pollSeconds) => settings.update({ pollSeconds })} />
       </Section>
+
+      {kiosk ? (
+        <Section title={t.settings.device}>
+          <Toggle
+            label={t.settings.autostart}
+            help={t.settings.autostartHelp}
+            checked={kiosk.autostart}
+            onChange={(enabled) => void setAutostart(enabled).then((next) => next && setKiosk(next))}
+          />
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-medium">{t.settings.overlay}</span>
+              <Chip size="sm" color={!kiosk.overlayRequired || kiosk.overlayGranted ? "success" : "danger"}>
+                {!kiosk.overlayRequired ? t.settings.overlayNotNeeded : kiosk.overlayGranted ? t.settings.overlayGranted : t.settings.overlayMissing}
+              </Chip>
+              {kiosk.overlayRequired && !kiosk.overlayGranted ? (
+                <Button size="sm" variant="secondary" onPress={() => void requestOverlayPermission()}>
+                  {t.settings.overlayGrant}
+                </Button>
+              ) : null}
+            </div>
+            <p className="text-xs text-[var(--muted)]">{t.settings.overlayHelp}</p>
+          </div>
+          {autostartStatus(kiosk) === "needs-permission" ? (
+            <Alert status="warning">
+              <Alert.Content>
+                <Alert.Description>{t.settings.overlayWarning}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          ) : null}
+        </Section>
+      ) : null}
 
       <Section title={t.settings.security}>
         <TextField value={settings.pin} onChange={(pin) => settings.update({ pin: pin.replace(/\D/g, "").slice(0, 8) })} autoComplete="off">

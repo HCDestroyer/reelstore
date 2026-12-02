@@ -9,6 +9,11 @@ const carousel = (id: string, name: string): Carousel => ({
   orientation: "any",
   transition: { type: "fade", durationMs: 600 },
   items: [],
+  groupIds: [],
+  ownerId: "u",
+  ownerName: "U",
+  mine: true,
+  canManage: true,
 });
 const carousels = [carousel("a", "Tienda"), carousel("b", "Promo")];
 

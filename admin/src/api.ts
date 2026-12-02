@@ -1,6 +1,6 @@
 // All network access of the panel goes through this module.
 import { useSession } from "./store/session";
-import type { Carousel, CarouselDraft, DeviceToken, Media, ServerStatus, TokenDraft } from "./types";
+import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, ServerStatus, TokenDraft, User } from "./types";
 import { fileExtension } from "./format";
 
 export class ApiError extends Error {
@@ -40,7 +40,7 @@ export async function login(username: string, password: string) {
     body: JSON.stringify({ username, password }),
   });
   if (!res.ok) throw await failure(res);
-  return (await res.json()) as { token: string; user: string; expiresAt: number };
+  return (await res.json()) as { token: string; user: User; expiresAt: number };
 }
 
 export const api = {
@@ -55,16 +55,45 @@ export const api = {
   createToken: (draft: TokenDraft) => call<DeviceToken>("tokens", { method: "POST", body: JSON.stringify(draft) }),
   updateToken: (id: string, draft: TokenDraft) => call<DeviceToken>(`tokens/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
   deleteToken: (id: string) => call<void>(`tokens/${id}`, { method: "DELETE" }),
+
+  me: () => call<User>("me"),
+  /** Returns a fresh session: changing the password ends every other one. */
+  changePassword: (current: string, password: string) =>
+    call<{ token: string; expiresAt: number }>("me/password", { method: "POST", body: JSON.stringify({ current, password }) }),
+
+  listUsers: () => call<User[]>("users"),
+  createUser: (draft: { username: string; name: string; role: User["role"]; password: string }) =>
+    call<User>("users", { method: "POST", body: JSON.stringify(draft) }),
+  updateUser: (id: string, patch: Partial<Pick<User, "name" | "role" | "disabled">>) =>
+    call<User>(`users/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
+  resetPassword: (id: string, password: string) => call<void>(`users/${id}/password`, { method: "POST", body: JSON.stringify({ password }) }),
+  deleteUser: (id: string) => call<void>(`users/${id}`, { method: "DELETE" }),
+
+  listGroups: () => call<Group[]>("groups"),
+  createGroup: (draft: { name: string; memberIds: string[] }) => call<Group>("groups", { method: "POST", body: JSON.stringify(draft) }),
+  updateGroup: (id: string, draft: { name: string; memberIds: string[] }) => call<Group>(`groups/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
+  deleteGroup: (id: string) => call<void>(`groups/${id}`, { method: "DELETE" }),
+
+  listCategories: () => call<Category[]>("categories"),
+  createCategory: (name: string) => call<Category>("categories", { method: "POST", body: JSON.stringify({ name }) }),
+  renameCategory: (id: string, name: string) => call<Category>(`categories/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  deleteCategory: (id: string) => call<void>(`categories/${id}`, { method: "DELETE" }),
+
+  updateMedia: (id: string, patch: { name?: string; categoryId?: string | null; groupIds?: string[] }) =>
+    call<Media>(`media/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
+  duplicateCarousel: (id: string, name?: string) =>
+    call<Carousel>(`carousels/${id}/duplicate`, { method: "POST", body: JSON.stringify(name ? { name } : {}) }),
 };
 
 /**
  * Uploads one file with progress (fetch cannot report upload progress, XHR can).
  * The body is the raw file, exactly what the server's `PUT /api/admin/media?name=` expects.
  */
-export function uploadMedia(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Media> {
+export function uploadMedia(file: File, onProgress: (fraction: number) => void, options: { categoryId?: string | null; signal?: AbortSignal } = {}): Promise<Media> {
+  const { categoryId, signal } = options;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `/api/admin/media?name=${encodeURIComponent(file.name)}`);
+    xhr.open("PUT", `/api/admin/media?name=${encodeURIComponent(file.name)}${categoryId ? `&category=${encodeURIComponent(categoryId)}` : ""}`);
     xhr.setRequestHeader("Authorization", `Bearer ${useSession.getState().token}`);
     xhr.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
     xhr.onload = () => {

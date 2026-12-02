@@ -1,28 +1,21 @@
 import { createServer } from "node:http";
-import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { readFile } from "node:fs/promises";
-import { extname, resolve, sep } from "node:path";
+import { randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
-import { Transform } from "node:stream";
 import { WebSocketServer } from "ws";
+import { canViewMedia, makeActor } from "./access.js";
+import { createAdmin } from "./admin.js";
 import { createAuth, LoginError, sameSecret } from "./auth.js";
 import { Db } from "./db.js";
+import { HttpError, sendJson } from "./http.js";
 import { buildManifest, visibleCarousels } from "./manifest.js";
-import { classify, extensionOf, ORIENTATIONS, parseCarousel, parseToken, ValidationError } from "./model.js";
+import { classify, extensionOf, ORIENTATIONS, ValidationError } from "./model.js";
+import { hashPassword } from "./passwords.js";
 
-const MAX_JSON_BYTES = 256 * 1024;
 const HEARTBEAT_MS = 30_000;
-
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 const PUBLIC_DIR = fileURLToPath(new URL("../public", import.meta.url));
 const STATIC_TYPES = {
@@ -43,8 +36,9 @@ const STATIC_TYPES = {
  * @param {string} options.dataDir          where db.json and media/ live
  * @param {string} [options.playerToken]    token the players present; empty means players need no token
  * @param {string} [options.adminToken]     token for /api/admin/* (scripts); generated when missing (see `app.adminToken`)
- * @param {string} [options.adminUser]      panel login user name, "admin" by default
- * @param {string} [options.adminPassword]  panel login password; generated when missing (see `app.adminPassword`)
+ * @param {string} [options.adminUser]      user name of the first administrator, created only when there are no users yet
+ * @param {string} [options.adminPassword]  its password (generated when missing, see `app.adminPassword`); once users
+ *                                          exist the password lives in the database and this is ignored
  * @param {boolean} [options.trustProxy]    behind ONE reverse proxy (Nginx, NPM): take the client address from X-Forwarded-For
  * @param {string} [options.publicDir]      folder with the built admin panel (served at /admin/)
  * @param {number} [options.maxUploadBytes] upload limit, 2 GiB by default
@@ -61,9 +55,28 @@ export async function createApp({
 }) {
   const db = await new Db(dataDir).load();
   const admin = adminToken || randomBytes(18).toString("base64url");
-  const password = adminPassword || randomBytes(12).toString("base64url");
-  const auth = await createAuth({ dataDir, user: adminUser, password });
   const startedAt = Date.now();
+
+  // First start: create the first administrator from the settings. After that the database is the source of truth
+  // (passwords are changed in the panel), so a changed REELSTORE_ADMIN_PASSWORD no longer does anything.
+  let bootstrapPassword = "";
+  if (db.users.length === 0) {
+    bootstrapPassword = adminPassword || randomBytes(12).toString("base64url");
+    db.users.push({
+      id: Db.newId(),
+      username: adminUser,
+      name: adminUser,
+      role: "admin",
+      passHash: await hashPassword(bootstrapPassword),
+      pwv: 1,
+      disabled: false,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  // Data written before users existed belonged to "the administrator".
+  db.migrate((db.users.find((u) => u.role === "admin") ?? db.users[0]).id);
+  await db.save();
+  const auth = await createAuth({ dataDir, getUser: (id) => db.user(id) });
 
   /** Players connected through WebSocket: socket -> { orientation, version }. */
   const sockets = new Map();
@@ -86,10 +99,18 @@ export async function createApp({
     return header.startsWith("Bearer ") ? header.slice(7) : "";
   };
 
-  /** The admin token (scripts) or a session token from the panel's login. */
-  const isAdmin = (req) => {
-    const given = bearer(req);
-    return given !== "" && (sameSecret(given, admin) || auth.verify(given));
+  /**
+   * The user behind a credential: a panel session, or the static admin token (scripts), which acts as the first active
+   * administrator. Null when it is neither.
+   */
+  const actorFromToken = (given) => {
+    if (!given) return null;
+    if (sameSecret(given, admin)) {
+      const user = db.users.find((u) => u.role === "admin" && !u.disabled);
+      return user ? { ...makeActor(db, user), viaToken: true } : null;
+    }
+    const user = auth.verify(given);
+    return user ? makeActor(db, user) : null;
   };
 
   /** Carousel ids a device token may play: null = all of them. */
@@ -104,9 +125,9 @@ export async function createApp({
     const given = bearer(req) || (url.searchParams.get("token") ?? "");
     const device = given ? db.tokens.find((t) => sameSecret(given, t.token)) : undefined;
     if (device) return { allowed: allowedOf(device), token: device };
-    if (isAdmin(req)) return { allowed: null };
     // The panel previews media with <video src>, which cannot send headers, so it passes its session in the query.
-    if (auth.verify(url.searchParams.get("token"))) return { allowed: null };
+    const actor = actorFromToken(bearer(req)) ?? actorFromToken(url.searchParams.get("token"));
+    if (actor) return { allowed: null, actor };
     if (!playerToken) return { allowed: null };
     return given && sameSecret(given, playerToken) ? { allowed: null } : null;
   };
@@ -154,11 +175,14 @@ export async function createApp({
     broadcast();
   }
 
+  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt });
+
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
-      const status = error instanceof HttpError ? error.status : error instanceof ValidationError ? 400 : 500;
+      const status = error instanceof HttpError || error instanceof LoginError ? error.status : error instanceof ValidationError ? 400 : 500;
       if (status === 500) console.error(error);
       if (res.headersSent) return res.destroy();
+      if (error instanceof LoginError && error.retryAfterMs) res.setHeader("Retry-After", Math.ceil(error.retryAfterMs / 1000));
       sendJson(res, status, { error: status === 500 ? "internal error" : error.message });
     });
   });
@@ -249,29 +273,19 @@ export async function createApp({
       return sendJson(res, 200, list);
     }
     if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) {
-      if (!playerAccess(req, url)) throw new HttpError(401, "invalid token");
-      return serveMedia(req, res, path.slice("/media/".length));
+      const access = playerAccess(req, url);
+      if (!access) throw new HttpError(401, "invalid token");
+      return serveMedia(req, res, path.slice("/media/".length), access.actor);
     }
 
     // ---- admin API
-    if (path === "/api/admin/login" && req.method === "POST") return login(req, res);
+    if (path === "/api/admin/login" && req.method === "POST") return adminApi.login(req, res, clientAddress(req));
     if (path.startsWith("/api/admin/")) {
-      if (!isAdmin(req)) throw new HttpError(401, "invalid admin token or session");
-      return handleAdmin(req, res, url, path.slice("/api/admin/".length));
+      const actor = actorFromToken(bearer(req));
+      if (!actor) throw new HttpError(401, "invalid admin token or session");
+      return adminApi.handle(req, res, url, path.slice("/api/admin/".length), actor);
     }
     throw new HttpError(404, "not found");
-  }
-
-  async function login(req, res) {
-    const body = await readJson(req);
-    try {
-      const session = auth.login(body?.username, body?.password, clientAddress(req));
-      return sendJson(res, 200, { ...session, user: adminUser });
-    } catch (error) {
-      if (!(error instanceof LoginError)) throw error;
-      if (error.retryAfterMs) res.setHeader("Retry-After", Math.ceil(error.retryAfterMs / 1000));
-      throw new HttpError(error.status, error.message);
-    }
   }
 
   /** The built admin panel: static files, HTML never cached, hashed assets cached for a year. */
@@ -297,11 +311,13 @@ export async function createApp({
     res.end(req.method === "HEAD" ? undefined : data);
   }
 
-  async function serveMedia(req, res, file) {
+  /** `actor` is set when the caller is a panel user: they may only open files they can see (or that sit in a playlist they see). */
+  async function serveMedia(req, res, file, actor) {
     const id = file.replace(/\.[^.]+$/, "");
     const media = db.media.find((m) => m.id === id);
     // The extension is checked too, so only the exact URL from the manifest works.
     if (!media || file !== `${media.id}${extensionOf(media.filename)}`) throw new HttpError(404, "not found");
+    if (actor && !canViewMedia(db, actor, media)) throw new HttpError(404, "not found");
     const path = join(db.mediaDir, file);
     const { size } = await stat(path).catch(() => {
       throw new HttpError(404, "file missing");
@@ -339,148 +355,14 @@ export async function createApp({
     await pipeline(createReadStream(path, { start, end }), res).catch(() => {});
   }
 
-  async function handleAdmin(req, res, url, route) {
-    const [collection, id] = route.split("/");
-
-    if (collection === "status" && req.method === "GET" && !id) {
-      return sendJson(res, 200, {
-        uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
-        media: { count: db.media.length, bytes: db.media.reduce((sum, m) => sum + m.size, 0) },
-        carousels: { total: db.carousels.length, active: db.carousels.filter((c) => c.active).length },
-        // The admin may need it to set up a screen; the panel shows it behind a reveal button.
-        playerToken,
-        tokens: db.tokens.length,
-        players: [...sockets.values()].map((s) => ({
-          orientation: s.orientation,
-          address: s.address,
-          since: s.since,
-          tokenId: s.tokenId,
-          tokenName: s.tokenId ? (db.tokens.find((t) => t.id === s.tokenId)?.name ?? null) : null,
-        })),
-      });
-    }
-
-    if (collection === "media") {
-      if (req.method === "GET" && !id) return sendJson(res, 200, db.media);
-      if (req.method === "PUT" && !id) return uploadMedia(req, res, url);
-      if (req.method === "DELETE" && id) {
-        const removed = db.removeMedia(id);
-        if (!removed) throw new HttpError(404, "media not found");
-        await rm(join(db.mediaDir, `${removed.id}${extensionOf(removed.filename)}`), { force: true });
-        await commit();
-        return void res.writeHead(204).end();
-      }
-    }
-
-    if (collection === "carousels") {
-      const mediaIds = new Set(db.media.map((m) => m.id));
-      if (req.method === "GET" && !id) return sendJson(res, 200, db.carousels);
-      if (req.method === "POST" && !id) {
-        const carousel = { id: Db.newId(), ...parseCarousel(await readJson(req), mediaIds) };
-        db.carousels.push(carousel);
-        await commit();
-        return sendJson(res, 201, carousel);
-      }
-      if (id) {
-        const index = db.carousels.findIndex((c) => c.id === id);
-        if (index < 0) throw new HttpError(404, "carousel not found");
-        if (req.method === "GET") return sendJson(res, 200, db.carousels[index]);
-        if (req.method === "PUT") {
-          const carousel = { id, ...parseCarousel(await readJson(req), mediaIds) };
-          db.carousels[index] = carousel;
-          await commit();
-          return sendJson(res, 200, carousel);
-        }
-        if (req.method === "DELETE") {
-          db.removeCarousel(id);
-          await commit();
-          return void res.writeHead(204).end();
-        }
-      }
-    }
-    if (collection === "tokens") {
-      const carouselIds = new Set(db.carousels.map((c) => c.id));
-      if (req.method === "GET" && !id) return sendJson(res, 200, db.tokens);
-      if (req.method === "POST" && !id) {
-        const token = { id: Db.newId(), token: Db.newToken(), createdAt: new Date().toISOString(), ...parseToken(await readJson(req), carouselIds) };
-        db.tokens.push(token);
-        await commit();
-        return sendJson(res, 201, token);
-      }
-      if (id) {
-        const index = db.tokens.findIndex((t) => t.id === id);
-        if (index < 0) throw new HttpError(404, "token not found");
-        if (req.method === "PUT") {
-          // The secret itself never changes here; to replace it, delete the token and make another.
-          db.tokens[index] = { ...db.tokens[index], ...parseToken(await readJson(req), carouselIds) };
-          await commit();
-          return sendJson(res, 200, db.tokens[index]);
-        }
-        if (req.method === "DELETE") {
-          db.tokens.splice(index, 1);
-          await commit(); // also disconnects the screens that were using it
-          return void res.writeHead(204).end();
-        }
-      }
-    }
-    throw new HttpError(404, "not found");
-  }
-
-  async function uploadMedia(req, res, url) {
-    const name = (url.searchParams.get("name") ?? "").split(/[\\/]/).pop().trim();
-    const kind = name ? classify(name) : null;
-    if (!kind) throw new HttpError(400, "name is required and must end in a supported extension (mp4, webm, mkv, mov, m4v, jpg, png, webp, gif)");
-    const declared = Number(req.headers["content-length"] ?? 0);
-    if (declared > maxUploadBytes) throw new HttpError(413, "file too large");
-
-    const id = Db.newId();
-    const final = join(db.mediaDir, `${id}${extensionOf(name)}`);
-    const partial = `${final}.part`;
-    const hash = createHash("sha256");
-    let size = 0;
-    const meter = new Transform({
-      transform(chunk, _enc, done) {
-        size += chunk.length;
-        if (size > maxUploadBytes) return done(new HttpError(413, "file too large"));
-        hash.update(chunk);
-        done(null, chunk);
-      },
-    });
-    try {
-      await pipeline(req, meter, createWriteStream(partial));
-      if (size === 0) throw new HttpError(400, "empty body");
-      await rename(partial, final);
-    } catch (error) {
-      await rm(partial, { force: true });
-      throw error;
-    }
-    const entry = { id, filename: name, type: kind.type, size, sha256: hash.digest("hex"), uploadedAt: new Date().toISOString() };
-    db.addMedia(entry);
-    await commit();
-    sendJson(res, 201, entry);
-  }
-
-  async function readJson(req) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of req) {
-      total += chunk.length;
-      if (total > MAX_JSON_BYTES) throw new HttpError(413, "body too large");
-      chunks.push(chunk);
-    }
-    try {
-      return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    } catch {
-      throw new HttpError(400, "body is not valid JSON");
-    }
-  }
-
   return {
     server,
     db,
     adminToken: admin,
     adminUser,
-    adminPassword: password,
+    /** The initial password, only when this start created the first administrator; otherwise "". */
+    adminPassword: bootstrapPassword,
+    bootstrapped: bootstrapPassword !== "",
     listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
     close: async () => {
       clearInterval(heartbeat);
@@ -493,10 +375,4 @@ export async function createApp({
       await db.save();
     },
   };
-}
-
-function sendJson(res, status, body) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data), "Cache-Control": "no-store" });
-  res.end(data);
 }

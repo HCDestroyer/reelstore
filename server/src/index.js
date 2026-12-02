@@ -17,8 +17,9 @@ console.log(`ReelStore server listening on ${address.address}:${address.port}`);
 if (!process.env.REELSTORE_ADMIN_TOKEN) {
   console.log(`REELSTORE_ADMIN_TOKEN not set; this run uses: ${app.adminToken}`);
 }
-if (!process.env.REELSTORE_ADMIN_PASSWORD) {
-  console.log(`REELSTORE_ADMIN_PASSWORD not set; this run uses: ${app.adminPassword} (user: ${app.adminUser})`);
+if (app.bootstrapped) {
+  console.log(`First start: created the administrator "${app.adminUser}"${process.env.REELSTORE_ADMIN_PASSWORD ? "" : ` with password ${app.adminPassword}`}.`);
+  console.log("Change the password in the panel (Mi cuenta); this setting is not read again.");
 }
 console.log(`Admin panel: http://localhost:${address.port}/admin/`);
 if (!process.env.REELSTORE_TOKEN) console.log("REELSTORE_TOKEN not set: players can read content without a token.");
