@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, Checkbox, CheckboxGroup, Chip, Input, Label, ListBox, Select, Switch, TextField } from "@heroui/react";
-import { ArrowLeft, CheckCircle2, Plug, RefreshCw, Save } from "lucide-react";
+import { Alert, AlertDialog, Button, Card, Checkbox, CheckboxGroup, Chip, Input, Label, ListBox, Select, Switch, TextField, useOverlayState } from "@heroui/react";
+import { ArrowLeft, CheckCircle2, Plug, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
 import { getJson, HttpError, isValidServerUrl, normalizeServerUrl, resolveUrl } from "../core/http";
 import { parseManifest } from "../core/manifest";
+import { mediaStore } from "../core/media";
 import { autostartStatus, getKioskState, requestOverlayPermission, setAutostart, type KioskState } from "../core/kiosk";
 import { fetchPlaylists, manifestQuery, type PlaylistInfo } from "../core/playlists";
 import { ORIENTATIONS, TRANSITION_TYPES, type Orientation, type TransitionType } from "../core/types";
 import { fmt, t } from "../i18n/es";
 import { usePlayer } from "../store/player";
-import { useSettings, type ThemePref } from "../store/settings";
+import { DEFAULT_SETTINGS, useSettings, type ThemePref } from "../store/settings";
 
 interface Option<V extends string> {
   value: V;
@@ -102,9 +103,61 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+function Confirm({ state, title, body, action, onConfirm }: {
+  state: ReturnType<typeof useOverlayState>;
+  title: string;
+  body: string;
+  action: string;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog isOpen={state.isOpen} onOpenChange={state.setOpen}>
+      <AlertDialog.Backdrop>
+        <AlertDialog.Container>
+          <AlertDialog.Dialog>
+            <AlertDialog.Header>
+              <AlertDialog.Icon status="danger" />
+              <AlertDialog.Heading>{title}</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p>{body}</p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button variant="tertiary" onPress={state.close}>{t.settings.cancel}</Button>
+              <Button
+                variant="danger"
+                onPress={() => {
+                  state.close();
+                  onConfirm();
+                }}
+              >
+                {action}
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </AlertDialog>
+  );
+}
+
 export default function SettingsPage({ onBack }: { onBack: () => void }) {
   const settings = useSettings();
   const player = usePlayer();
+  const confirm = useOverlayState();
+  const confirmReset = useOverlayState();
+
+  // Deletes every stored file; the sync downloads what the server still needs right after.
+  const clearContent = async () => {
+    if (mediaStore) for (const sha of await mediaStore.keys()) await mediaStore.delete(sha);
+    usePlayer.getState().set({ ready: new Set() });
+    window.location.reload();
+  };
+  const resetSettings = () => {
+    useSettings.setState({ ...DEFAULT_SETTINGS });
+    setUrl("");
+    setToken("");
+  };
 
   const [url, setUrl] = useState(settings.serverUrl);
   const [token, setToken] = useState(settings.token);
@@ -185,7 +238,26 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
       </div>
       {!settings.serverUrl ? <Alert status="accent"><Alert.Content><Alert.Description>{t.settings.backNeedsServer}</Alert.Description></Alert.Content></Alert> : null}
 
-      <Section title={t.settings.server}>
+      <Section title={t.settings.statusTitle}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-[var(--muted)]">{t.settings.status}</dt>
+          <dd><Chip size="sm" color={player.status === "online" ? "success" : player.status === "offline" ? "danger" : "default"}>{statusLabel}</Chip></dd>
+          <dt className="text-[var(--muted)]">{t.settings.live}</dt>
+          <dd className="flex items-center gap-1">{player.live ? <CheckCircle2 size={16} aria-hidden /> : null}{player.live ? t.settings.yes : t.settings.no}</dd>
+          <dt className="text-[var(--muted)]">{t.settings.lastSync}</dt>
+          <dd className="tabular">{player.lastSyncAt ? new Date(player.lastSyncAt).toLocaleString() : t.settings.never}</dd>
+          <dt className="text-[var(--muted)]">{t.settings.stored}</dt>
+          <dd className="tabular">{player.ready.size} / {wanted.size}</dd>
+          {player.error ? (
+            <>
+              <dt className="text-[var(--muted)]">{t.settings.lastError}</dt>
+              <dd className="min-w-0 break-words font-mono text-xs">{player.error}</dd>
+            </>
+          ) : null}
+        </dl>
+      </Section>
+
+      <Section title={t.settings.connection}>
         <TextField value={url} onChange={setUrl} isInvalid={url !== "" && !urlValid} autoComplete="off">
           <Label>{t.settings.serverUrl}</Label>
           <Input placeholder={t.settings.serverUrlPlaceholder} inputMode="url" />
@@ -212,6 +284,9 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
             </Alert.Content>
           </Alert>
         ) : null}
+      </Section>
+
+      <Section title={t.settings.content}>
         <Choice<Orientation>
           label={t.settings.orientation}
           help={t.settings.orientationHelp}
@@ -219,6 +294,8 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
           options={ORIENTATIONS.map((o) => ({ value: o, label: t.settings[o] }))}
           onChange={(orientation) => settings.update({ orientation })}
         />
+        <Toggle label={t.settings.acceptPriority} help={t.settings.acceptPriorityHelp} checked={settings.acceptPriority} onChange={(acceptPriority) => settings.update({ acceptPriority })} />
+        <NumberField label={t.settings.pollSeconds} help={t.settings.pollHelp} value={settings.pollSeconds} min={10} max={3600} onChange={(pollSeconds) => settings.update({ pollSeconds })} />
       </Section>
 
       <Section title={t.settings.playlist}>
@@ -276,7 +353,6 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
       <Section title={t.settings.playback}>
         <Toggle label={t.settings.showControls} help={t.settings.showControlsHelp} checked={settings.showControls} onChange={(showControls) => settings.update({ showControls })} />
         <Toggle label={t.settings.sound} help={t.settings.soundHelp} checked={!settings.muted} onChange={(sound) => settings.update({ muted: !sound })} />
-        <Toggle label={t.settings.acceptPriority} help={t.settings.acceptPriorityHelp} checked={settings.acceptPriority} onChange={(acceptPriority) => settings.update({ acceptPriority })} />
         <Toggle label={t.settings.showDots} help={t.settings.showDotsHelp} checked={settings.showDots} onChange={(showDots) => settings.update({ showDots })} />
         <Choice<"server" | TransitionType>
           label={t.settings.transition}
@@ -289,7 +365,6 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
           <NumberField label={t.settings.transitionMs} value={settings.forcedTransitionMs} min={100} max={5000} onChange={(forcedTransitionMs) => settings.update({ forcedTransitionMs })} />
         ) : null}
         <NumberField label={t.settings.imageSeconds} help={t.settings.imageSecondsHelp} value={settings.imageSeconds} min={1} max={600} onChange={(imageSeconds) => settings.update({ imageSeconds })} />
-        <NumberField label={t.settings.pollSeconds} help={t.settings.pollHelp} value={settings.pollSeconds} min={10} max={3600} onChange={(pollSeconds) => settings.update({ pollSeconds })} />
       </Section>
 
       {kiosk ? (
@@ -342,24 +417,34 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
         />
       </Section>
 
-      <Section title={t.settings.status}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-[var(--muted)]">{t.settings.status}</dt>
-          <dd><Chip size="sm" color={player.status === "online" ? "success" : player.status === "offline" ? "danger" : "default"}>{statusLabel}</Chip></dd>
-          <dt className="text-[var(--muted)]">{t.settings.live}</dt>
-          <dd className="flex items-center gap-1">{player.live ? <CheckCircle2 size={16} aria-hidden /> : null}{player.live ? t.settings.yes : t.settings.no}</dd>
-          <dt className="text-[var(--muted)]">{t.settings.lastSync}</dt>
-          <dd className="tabular">{player.lastSyncAt ? new Date(player.lastSyncAt).toLocaleString() : t.settings.never}</dd>
-          <dt className="text-[var(--muted)]">{t.settings.stored}</dt>
-          <dd className="tabular">{player.ready.size} / {wanted.size}</dd>
-          {player.error ? (
-            <>
-              <dt className="text-[var(--muted)]">{t.settings.lastError}</dt>
-              <dd className="min-w-0 break-words font-mono text-xs">{player.error}</dd>
-            </>
-          ) : null}
-        </dl>
-      </Section>
+
+      <Card className="border border-[var(--danger)]">
+        <Card.Content className="flex flex-col gap-4">
+          <h2 className="text-base font-semibold text-[var(--danger)]">{t.settings.danger}</h2>
+          <p className="text-xs text-[var(--muted)]">{t.settings.dangerHelp}</p>
+          <div className="flex flex-col gap-1">
+            <div>
+              <Button variant="danger-soft" onPress={() => confirm.open()}>
+                <Trash2 size={18} aria-hidden />
+                {t.settings.clearContent}
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--muted)]">{t.settings.clearContentHelp}</p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <div>
+              <Button variant="danger-soft" onPress={() => confirmReset.open()}>
+                <RotateCcw size={18} aria-hidden />
+                {t.settings.resetSettings}
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--muted)]">{t.settings.resetSettingsHelp}</p>
+          </div>
+        </Card.Content>
+      </Card>
+
+      <Confirm state={confirm} title={t.settings.clearContent} body={t.settings.clearContentConfirm} action={t.settings.clearContent} onConfirm={() => void clearContent()} />
+      <Confirm state={confirmReset} title={t.settings.resetSettings} body={t.settings.resetSettingsConfirm} action={t.settings.resetSettings} onConfirm={resetSettings} />
     </main>
   );
 }

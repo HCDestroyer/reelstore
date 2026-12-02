@@ -221,7 +221,7 @@ async function distinctOver(page, ms) {
   await page.getByRole("button", { name: "Pausar" }).waitFor({ timeout: 3000 });
   assert(true, "controls appear on tap when enabled");
   for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
-  await page.getByRole("heading", { name: "Servidor de contenido" }).waitFor({ timeout: 5000 });
+  await page.getByRole("heading", { name: "Conexión" }).waitFor({ timeout: 5000 });
   assert(true, "5 taps in the corner open the settings");
 
   // 6. The settings can really be changed by tapping the switch itself (the knob), not only its text.
@@ -234,6 +234,35 @@ async function distinctOver(page, ms) {
   assert((await saved()).muted === !(before.muted ?? true), "tapping the 'sound' knob changes the setting");
   await knob("Mostrar puntos").click();
   assert((await saved()).showDots === !(before.showDots ?? false), "tapping the 'dots' knob changes the setting");
+
+  // 7. The sections are in order and security + the risky actions are the last blocks.
+  const titles = await page.locator("h2").allTextContents();
+  assert(
+    JSON.stringify(titles) === JSON.stringify(["Estado", "Conexión", "Contenido", "Playlist", "Reproducción", "Seguridad", "Zona de riesgo"]),
+    `settings sections in order, security last (${titles.join(" > ")})`,
+  );
+
+  // 8. Risky actions ask first: cancelling keeps everything, confirming does the job.
+  const storedCount = () => page.evaluate(async () => (await (await caches.open("reelstore-media-v1")).keys()).length);
+  assert((await storedCount()) > 0, "there is stored content before the test");
+  await page.getByRole("button", { name: "Borrar contenido guardado" }).click();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await sleep(300);
+  assert((await storedCount()) > 0, "cancelling 'delete stored content' keeps the files");
+  await page.getByRole("button", { name: "Borrar contenido guardado" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Borrar contenido guardado" }).click();
+  await sleep(1500);
+  assert((await storedCount()) === 0, "confirming 'delete stored content' empties the store");
+
+  await page.getByRole("heading", { name: "Conexión" }).waitFor({ timeout: 5000 }).catch(() => {});
+  if (!(await page.getByRole("button", { name: "Restablecer ajustes" }).count())) {
+    for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
+    await page.getByRole("heading", { name: "Conexión" }).waitFor({ timeout: 5000 });
+  }
+  await page.getByRole("button", { name: "Restablecer ajustes" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Restablecer ajustes" }).click();
+  await sleep(500);
+  assert((await saved()).serverUrl === "", "confirming 'reset settings' returns to factory values");
 
   assert(errors.length === 0, `no uncaught page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);
   console.log(`screenshot: ${join(work, "player.png")}`);
