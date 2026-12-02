@@ -44,6 +44,35 @@ export function installPolyfills(): void {
         ),
       )) as typeof Promise.allSettled;
   }
+  // Blob.arrayBuffer / text arrived in Chrome 76: the integrity check of every download reads the file with them.
+  if (typeof Blob !== "undefined" && !Blob.prototype.arrayBuffer) {
+    Object.defineProperty(Blob.prototype, "arrayBuffer", {
+      value(this: Blob) {
+        return new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsArrayBuffer(this);
+        });
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
+  if (typeof Blob !== "undefined" && !Blob.prototype.text) {
+    Object.defineProperty(Blob.prototype, "text", {
+      value(this: Blob) {
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(this);
+        });
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
   if (typeof AbortSignal !== "undefined" && !AbortSignal.timeout) {
     AbortSignal.timeout = (ms: number) => {
       const controller = new AbortController();
