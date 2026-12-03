@@ -95,6 +95,7 @@
     <string name="autostart_help">La app se abre sola cuando el equipo arranca y se muestra sobre la pantalla de bloqueo. Pensado para pantallas dedicadas.</string>
     <string name="overlay">Mostrar sobre otras apps</string>
     <string name="overlay_help">Android 10 o superior exige este permiso para que una app pueda abrirse sola al encender. Se concede en una pantalla del sistema.</string>
+    <string name="overlay_grant">Conceder permiso</string>
     <string name="overlay_granted">Concedido</string>
     <string name="overlay_missing">No concedido: toca para concederlo</string>
     <string name="overlay_not_needed">No hace falta en este Android</string>
@@ -142,4 +143,55 @@
         <item>slide-up</item>
         <item>zoom</item>
     </string-array>
+
+    <!-- Ajustes: secciones, borrador y PIN (mismos textos que la web) -->
+    <string name="sec_estado">Estado</string>
+    <string name="sec_conexion">Conexión</string>
+    <string name="sec_contenido">Contenido</string>
+    <string name="sec_reproduccion">Reproducción</string>
+    <string name="sec_dispositivo">Dispositivo</string>
+    <string name="sec_seguridad">Seguridad</string>
+    <string name="help_estado">Cómo va la sincronización de esta pantalla.</string>
+    <string name="help_conexion">A qué servidor se conecta y con qué token.</string>
+    <string name="help_contenido">Qué se reproduce: formato, playlists y transmisiones prioritarias.</string>
+    <string name="help_reproduccion">Cómo se ve y se oye la reproducción.</string>
+    <string name="help_dispositivo">Comportamiento del equipo al encender.</string>
+    <string name="help_seguridad">Quién puede abrir los ajustes y acciones que borran datos.</string>
+    <string name="unsaved_one">1 cambio sin guardar</string>
+    <string name="unsaved_many">%1$d cambios sin guardar</string>
+    <string name="change_one">1 cambio</string>
+    <string name="change_many">%1$d cambios</string>
+    <string name="unsaved_help">Se aplican al guardar</string>
+    <string name="discard">Descartar</string>
+    <string name="save_changes">Guardar cambios</string>
+    <string name="save_short">Guardar</string>
+    <string name="saved">Cambios guardados</string>
+    <string name="modified">Modificado</string>
+    <string name="leave_title">Hay cambios sin guardar</string>
+    <string name="leave_body">Si vuelves ahora se perderán. ¿Qué quieres hacer?</string>
+    <string name="leave_stay">Seguir editando</string>
+    <string name="leave_discard">Salir sin guardar</string>
+    <string name="leave_save">Guardar y salir</string>
+    <string name="choose_playlists">Elegir playlists</string>
+    <string name="pin_on">Protegido con PIN</string>
+    <string name="pin_off">Sin PIN</string>
+    <string name="pin_set">Poner un PIN</string>
+    <string name="pin_change">Cambiar PIN</string>
+    <string name="pin_remove">Quitar PIN</string>
+    <string name="pin_backspace">Borrar un dígito</string>
+    <string name="pin_hint">De 4 a 8 dígitos</string>
+    <string name="pin_wrong_tries">PIN incorrecto. Te quedan %1$d intentos.</string>
+    <string name="pin_wrong_last">PIN incorrecto. Te queda 1 intento.</string>
+    <string name="pin_locked">Demasiados intentos. Espera %1$d s para volver a probar.</string>
+    <string name="pin_ok_title">PIN correcto</string>
+    <string name="pin_ok_body">Abriendo ajustes…</string>
+    <string name="pin_new_title">Nuevo PIN</string>
+    <string name="pin_new_help">Elige de 4 a 8 dígitos. Se aplica al guardar los cambios.</string>
+    <string name="pin_use">Usar este PIN</string>
+    <string name="danger_title">Zona de riesgo</string>
+    <string name="danger_help">Estas acciones se aplican al momento y piden confirmación. No pasan por «Guardar cambios».</string>
+    <string name="number_invalid">Escribe un número entre %1$d y %2$d.</string>
+    <string name="nav_label">Secciones de ajustes</string>
+    <string name="transition_ms_short">Duración de la transición (ms)</string>
+    <string name="select_none">Ninguna</string>
 </resources>

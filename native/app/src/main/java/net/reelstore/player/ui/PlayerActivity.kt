@@ -1,6 +1,5 @@
 package net.reelstore.player.ui
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -8,16 +7,13 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -30,6 +26,9 @@ import kotlinx.coroutines.launch
 import net.reelstore.player.R
 import net.reelstore.player.ReelStoreApp
 import net.reelstore.player.core.PRIORITY_RETRY_MS
+import net.reelstore.player.core.PinGuard
+import net.reelstore.player.ui.rs.PinDialog
+import net.reelstore.player.ui.rs.PinGate
 import net.reelstore.player.core.PlaylistOptions
 import net.reelstore.player.core.activePriority
 import net.reelstore.player.core.buildPlaylist
@@ -235,22 +234,16 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
             startActivity(Intent(this, SettingsActivity::class.java))
             return
         }
-        val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            hint = getString(R.string.pin_label)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.pin_title)
-            .setMessage(R.string.pin_help)
-            .setView(input)
-            .setPositiveButton(R.string.pin_open) { _, _ ->
-                if (input.text.toString() == pin) {
-                    startActivity(Intent(this, SettingsActivity::class.java))
-                } else {
-                    Toast.makeText(this, R.string.pin_wrong, Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        // The lock after wrong tries is kept on the device, so restarting the app does not skip it.
+        val prefs = getSharedPreferences("reelstore_pin_guard", MODE_PRIVATE)
+        val gate = PinGate(
+            pin,
+            load = { PinGuard(prefs.getInt("failures", 0), prefs.getLong("lockedUntil", 0)) },
+            save = { g -> prefs.edit().putInt("failures", g.failures).putLong("lockedUntil", g.lockedUntil).apply() },
+        )
+        PinDialog(this, getString(R.string.pin_title), getString(R.string.pin_help), getString(R.string.pin_open), gate,
+            onUse = { startActivity(Intent(this, SettingsActivity::class.java)) },
+            onCancel = {},
+        ).show()
     }
 }

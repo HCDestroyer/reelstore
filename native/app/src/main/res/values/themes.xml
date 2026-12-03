@@ -21,21 +21,9 @@
         <item name="android:statusBarColor">@color/rs_background</item>
         <item name="android:navigationBarColor">@color/rs_background</item>
         <item name="android:divider">@color/rs_separator</item>
-        <item name="preferenceTheme">@style/RsPreferenceTheme</item>
         <item name="alertDialogTheme">@style/RsDialog</item>
     </style>
-
-    <style name="RsPreferenceTheme" parent="PreferenceThemeOverlay">
-        <item name="preferenceCategoryStyle">@style/RsPreferenceCategory</item>
-    </style>
-
-    <!-- Section title: text-base font-semibold, in the foreground colour (not the accent), with room above. -->
-    <style name="RsPreferenceCategory" parent="Preference.Category.Material">
-        <item name="android:layout">@layout/rs_preference_category</item>
-        <item name="allowDividerAbove">false</item>
-    </style>
-
-    <style name="RsDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+<style name="RsDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
         <item name="android:background">@color/rs_overlay</item>
         <item name="android:textColorPrimary">@color/rs_overlay_foreground</item>
         <item name="colorAccent">@color/rs_accent</item>

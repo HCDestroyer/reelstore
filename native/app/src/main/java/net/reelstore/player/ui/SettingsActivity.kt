@@ -1,189 +1,466 @@
 package net.reelstore.player.ui
 
-import android.app.AlertDialog
 import android.os.Bundle
 import android.text.InputType
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import android.view.MenuItem
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.EditTextPreference
-import androidx.preference.Preference
-import androidx.preference.PreferenceFragmentCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.reelstore.player.BuildConfig
 import net.reelstore.player.R
 import net.reelstore.player.ReelStoreApp
+import net.reelstore.player.core.Draft
+import net.reelstore.player.core.DraftKey
+import net.reelstore.player.core.Section
+import net.reelstore.player.core.changedKeys
+import net.reelstore.player.core.changedSections
 import net.reelstore.player.core.isValidServerUrl
 import net.reelstore.player.core.manifestQuery
-import net.reelstore.player.core.normalizeServerUrl
 import net.reelstore.player.core.parseManifest
+import net.reelstore.player.core.pinLengthOk
 import net.reelstore.player.core.resolveUrl
 import net.reelstore.player.data.Http
 import net.reelstore.player.data.HttpStatusException
 import net.reelstore.player.data.Settings
 import net.reelstore.player.sync.SyncStatus
+import net.reelstore.player.ui.rs.ButtonStyle
+import net.reelstore.player.ui.rs.Kind
+import net.reelstore.player.ui.rs.PinDialog
+import net.reelstore.player.ui.rs.Rs
 import org.json.JSONArray
 
+/**
+ * Settings as pages (one section at a time) with a draft: nothing is applied until "Guardar cambios", and "Descartar"
+ * goes back to what is saved. Navigation and the save bar are floating islands; risky actions (Seguridad) apply at once
+ * but ask first. Mirrors the web settings page and the design catalogue.
+ */
 class SettingsActivity : AppCompatActivity() {
+    private val app get() = application as ReelStoreApp
+    private lateinit var rs: Rs
+    private lateinit var saved: Draft
+    private lateinit var draft: Draft
+    private var section = Section.ESTADO
+    private var justSaved = false
+    private val invalid = mutableSetOf<DraftKey>()
+    private val updaters = mutableListOf<() -> Unit>()
+    private var testResult: View? = null
+
+    private lateinit var pageHost: LinearLayout
+    private lateinit var navSide: FrameLayout
+    private lateinit var navBottom: FrameLayout
+    private lateinit var actionSlot: FrameLayout
+    private lateinit var scroll: ScrollView
+    private var wide = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.SettingsTheme)
-        setContentView(R.layout.activity_settings)
-        setSupportActionBar(findViewById(R.id.toolbar))
+        rs = Rs(this)
+        saved = app.settings.toDraft()
+        draft = saved
+        section = if (saved.serverUrl.isEmpty()) Section.CONEXION else Section.ESTADO
+        wide = resources.configuration.screenWidthDp >= 840
         title = getString(R.string.settings_title)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        if (savedInstanceState == null) {
-            supportFragmentManager.beginTransaction().replace(R.id.container, SettingsFragment()).commit()
+
+        setContentView(buildRoot())
+        render()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = requestBack()
+        })
+        lifecycleScope.launch {
+            app.sync.state.collect { if (section == Section.ESTADO) renderPage() }
         }
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == android.R.id.home) {
+    // ---------------------------------------------------------------- frame
+    private fun buildRoot(): View {
+        val root = FrameLayout(this).apply { setBackgroundColor(rs.c(R.color.rs_background)) }
+        pageHost = rs.lin()
+        scroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            setPadding(0, 0, 0, rs.dp(if (wide) 120 else 200))
+            addView(FrameLayout(context).apply {
+                addView(pageHost, FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels, rs.dp(720)), rs.wrap, Gravity.CENTER_HORIZONTAL).apply { setMargins(rs.dp(16), rs.dp(16), rs.dp(16), 0) })
+            })
+        }
+        navSide = FrameLayout(this)
+        navBottom = FrameLayout(this)
+        actionSlot = FrameLayout(this)
+
+        if (wide) {
+            val row = rs.lin(false)
+            row.addView(navSide, rs.lp(rs.dp(264), rs.match).apply { setMargins(rs.dp(16), rs.dp(16), 0, rs.dp(16)) })
+            val content = FrameLayout(this)
+            content.addView(scroll, FrameLayout.LayoutParams(rs.match, rs.match))
+            content.addView(actionSlot, FrameLayout.LayoutParams(rs.wrap, rs.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = rs.dp(24) })
+            row.addView(content, rs.lp(0, rs.match, 1f))
+            root.addView(row, FrameLayout.LayoutParams(rs.match, rs.match))
+        } else {
+            root.addView(scroll, FrameLayout.LayoutParams(rs.match, rs.match))
+            val bottom = rs.lin().apply { gravity = Gravity.BOTTOM }
+            bottom.addView(actionSlot, rs.lp(rs.match, rs.wrap).apply { setMargins(rs.dp(16), 0, rs.dp(16), rs.dp(12)) })
+            bottom.addView(navBottom, rs.lp(rs.match, rs.dp(64)).apply { setMargins(rs.dp(16), 0, rs.dp(16), rs.dp(12)) })
+            root.addView(bottom, FrameLayout.LayoutParams(rs.match, rs.wrap, Gravity.BOTTOM))
+        }
+        return root
+    }
+
+    private fun render() {
+        renderPage()
+        renderChrome()
+    }
+
+    private val changed get() = changedKeys(saved, draft)
+    private val canSave get() = changed.isNotEmpty() && invalid.isEmpty() && (draft.serverUrl.isEmpty() || isValidServerUrl(draft.serverUrl))
+
+    /** Called when something in the draft changes: updates tags, rings, the navigation dots and the save island. */
+    private fun onDraftChanged() {
+        updaters.forEach { it() }
+        justSaved = false
+        renderChrome()
+    }
+
+    private fun renderChrome() {
+        val dirty = changedSections(changed)
+        // Navigation
+        val nav = if (wide) sideNav(dirty) else bottomNav(dirty)
+        val slot = if (wide) navSide else navBottom
+        slot.removeAllViews()
+        slot.addView(nav, FrameLayout.LayoutParams(rs.match, rs.match))
+        // Save island
+        actionSlot.removeAllViews()
+        val count = changed.size
+        if (count > 0) {
+            actionSlot.addView(actionIsland(count))
+        } else if (justSaved) {
+            val island = rs.island().apply { setPadding(rs.dp(20), rs.dp(12), rs.dp(20), rs.dp(12)) }
+            island.addView(rs.icon(R.drawable.ic_rs_check, 18, rs.c(R.color.rs_success_solid)), rs.lp(rs.dp(18), rs.dp(18)))
+            island.addView(rs.text(getString(R.string.saved), 14f, true), rs.lp(rs.wrap, rs.wrap).apply { marginStart = rs.dp(8) })
+            actionSlot.addView(island, FrameLayout.LayoutParams(rs.wrap, rs.wrap, Gravity.CENTER_HORIZONTAL))
+        }
+    }
+
+    private fun sideNav(dirty: Set<Section>): View {
+        val island = rs.island().apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP
+            setPadding(rs.dp(14), rs.dp(14), rs.dp(14), rs.dp(14))
+            background = rs.shape(rs.c(R.color.rs_surface), 28f, rs.c(R.color.rs_border), 1)
+        }
+        val brand = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(rs.text(getString(R.string.app_name), 16f, true))
+        island.addView(brand, rs.lp(rs.match, rs.wrap).apply { setMargins(rs.dp(8), rs.dp(4), 0, rs.dp(16)) })
+        Section.values().forEach { s ->
+            val active = s == section
+            val row = rs.lin(false).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(rs.dp(10), 0, rs.dp(10), 0)
+                background = rs.ripple(if (active) rs.shape(rs.c(R.color.rs_vivid_tint), 16f, rs.c(R.color.rs_vivid), 1) else rs.shape(0, 16f))
+                isClickable = true
+                isFocusable = true
+                contentDescription = rs.sectionLabel(s)
+                setOnClickListener { goTo(s) }
+            }
+            row.addView(rs.badge(s, 28))
+            row.addView(rs.text(rs.sectionLabel(s), 14f, active).apply { setPadding(rs.dp(12), 0, 0, 0) }, rs.lp(0, rs.wrap, 1f))
+            if (s in dirty) row.addView(rs.shapeView(rs.c(R.color.rs_vivid), 8), rs.lp(rs.dp(8), rs.dp(8)))
+            island.addView(row, rs.lp(rs.match, rs.dp(46)).apply { bottomMargin = rs.dp(4) })
+        }
+        val spacer = View(this)
+        island.addView(spacer, rs.lp(rs.match, 0, 1f))
+        island.addView(rs.button(getString(R.string.back_to_player), ButtonStyle.SECONDARY, R.drawable.ic_rs_arrow_left) { requestBack() }, rs.lp(rs.match, rs.dp(44)))
+        return island
+    }
+
+    private fun bottomNav(dirty: Set<Section>): View {
+        val island = rs.island(32f).apply { setPadding(rs.dp(8), rs.dp(8), rs.dp(8), rs.dp(8)); weightSum = Section.values().size.toFloat() }
+        Section.values().forEach { s ->
+            val active = s == section
+            val cell = FrameLayout(this).apply {
+                background = rs.ripple(if (active) rs.shape(rs.c(R.color.rs_vivid_tint), 24f, rs.c(R.color.rs_vivid), 1) else rs.shape(0, 24f))
+                isClickable = true
+                isFocusable = true
+                contentDescription = rs.sectionLabel(s)
+                setOnClickListener { goTo(s) }
+            }
+            cell.addView(rs.badge(s, 32), FrameLayout.LayoutParams(rs.dp(32), rs.dp(32), Gravity.CENTER))
+            if (s in dirty) cell.addView(rs.shapeView(rs.c(R.color.rs_vivid), 8), FrameLayout.LayoutParams(rs.dp(8), rs.dp(8), Gravity.TOP or Gravity.END).apply { setMargins(0, rs.dp(8), rs.dp(8), 0) })
+            island.addView(cell, rs.lp(0, rs.dp(48), 1f))
+        }
+        return island
+    }
+
+    private fun actionIsland(count: Int): View {
+        val island = rs.island().apply { setPadding(rs.dp(16), rs.dp(8), rs.dp(8), rs.dp(8)) }
+        island.addView(rs.shapeView(rs.c(R.color.rs_vivid), 10), rs.lp(rs.dp(10), rs.dp(10)))
+        val label = if (count == 1) getString(if (wide) R.string.unsaved_one else R.string.change_one) else getString(if (wide) R.string.unsaved_many else R.string.change_many, count)
+        val texts = rs.lin().apply {
+            addView(rs.text(label, 14f, true))
+            if (wide) addView(rs.muted(getString(R.string.unsaved_help)))
+        }
+        island.addView(texts, rs.lp(0, rs.wrap, 1f).apply { setMargins(rs.dp(12), 0, rs.dp(8), 0) })
+        island.addView(rs.button(getString(R.string.discard), ButtonStyle.SECONDARY) { discard() }, rs.lp(rs.wrap, rs.dp(48)))
+        val save = rs.button(getString(if (wide) R.string.save_changes else R.string.save_short), ButtonStyle.PRIMARY, R.drawable.ic_rs_check) { save() }
+        save.alpha = if (canSave) 1f else 0.5f
+        island.addView(save, rs.lp(rs.wrap, rs.dp(48)).apply { marginStart = rs.dp(8) })
+        return island
+    }
+
+    private fun goTo(s: Section) {
+        if (s == section) return
+        section = s
+        testResult = null
+        render()
+        scroll.scrollTo(0, 0)
+    }
+
+    // ---------------------------------------------------------------- actions
+    private fun save() {
+        if (!canSave) return
+        app.settings.apply(draft)
+        saved = app.settings.toDraft()
+        draft = saved
+        invalid.clear()
+        justSaved = true
+        app.sync.start()
+        render()
+        pageHost.postDelayed({ if (justSaved) { justSaved = false; renderChrome() } }, 2200)
+    }
+
+    private fun discard() {
+        draft = saved
+        invalid.clear()
+        render()
+    }
+
+    private fun requestBack() {
+        if (changed.isEmpty()) {
             finish()
-            return true
+            return
         }
-        return super.onOptionsItemSelected(item)
-    }
-}
-
-/**
- * Sections, top to bottom: Estado, Conexión, Contenido, Reproducción, Dispositivo, Seguridad. Security and the risky actions
- * (PIN, delete stored content, reset) are always the last blocks, away from what people change every day.
- */
-class SettingsFragment : PreferenceFragmentCompat() {
-    private val app get() = requireActivity().application as ReelStoreApp
-
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        preferenceManager.sharedPreferencesName = Settings.PREFS
-        setPreferencesFromResource(R.xml.preferences, rootKey)
-        setup()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.leave_title)
+            .setMessage(R.string.leave_body)
+            .setNegativeButton(R.string.leave_stay, null)
+            .setNeutralButton(R.string.leave_discard) { _, _ -> finish() }
+            .setPositiveButton(R.string.leave_save) { _, _ -> if (canSave) { save(); finish() } else Toast.makeText(this, R.string.server_url_invalid, Toast.LENGTH_LONG).show() }
+            .show()
     }
 
-    private fun setup() {
-        val numeric = EditTextPreference.OnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_NUMBER }
-        listOf(Settings.POLL_SECONDS, Settings.TRANSITION_MS, Settings.IMAGE_SECONDS).forEach {
-            findPreference<EditTextPreference>(it)?.setOnBindEditTextListener(numeric)
+    // ---------------------------------------------------------------- pages
+    private fun renderPage() {
+        updaters.clear()
+        pageHost.removeAllViews()
+        val header = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(rs.badge(section, 40))
+        val titles = rs.lin().apply {
+            addView(rs.text(rs.sectionLabel(section), 24f, true))
+            addView(rs.muted(rs.sectionHelp(section), 14f))
         }
+        header.addView(titles, rs.lp(0, rs.wrap, 1f).apply { marginStart = rs.dp(12) })
+        if (!wide) {
+            val back = rs.button("", ButtonStyle.SECONDARY, R.drawable.ic_rs_arrow_left) { requestBack() }
+            back.contentDescription = getString(R.string.back_to_player)
+            header.addView(back, rs.lp(rs.dp(48), rs.dp(48)))
+        }
+        pageHost.addView(header, rs.lp(rs.match, rs.wrap).apply { bottomMargin = rs.dp(16) })
+        if (app.settings.serverUrl.isEmpty()) pageHost.addView(rs.alert(Kind.INFO, getString(R.string.settings_back_needs_server)), rs.lp(rs.match, rs.wrap).apply { bottomMargin = rs.dp(16) })
+        when (section) {
+            Section.ESTADO -> pageEstado()
+            Section.CONEXION -> pageConexion()
+            Section.CONTENIDO -> pageContenido()
+            Section.REPRODUCCION -> pageReproduccion()
+            Section.DISPOSITIVO -> pageDispositivo()
+            Section.SEGURIDAD -> pageSeguridad()
+        }
+    }
 
-        findPreference<EditTextPreference>(Settings.SERVER_URL)?.apply {
-            setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-            summaryProvider = Preference.SummaryProvider<EditTextPreference> { p ->
-                p.text?.takeIf { it.isNotBlank() }?.let { normalizeServerUrl(it).ifEmpty { it } } ?: getString(R.string.server_not_set)
+    private fun add(v: View, topDp: Int = 0) = pageHost.addView(v, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(topDp) })
+
+    private fun isChanged(key: DraftKey) = key in changed
+
+    /** "Label [Modificado]" above a control; the tag follows the draft. */
+    private fun labelWithTag(label: String, key: DraftKey): View {
+        val tag = rs.changedTag()
+        updaters += { tag.visibility = if (isChanged(key)) View.VISIBLE else View.GONE }
+        updaters.last()()
+        return rs.lin(false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(rs.text(label, 14f, true))
+            addView(tag, rs.lp(rs.wrap, rs.wrap).apply { marginStart = rs.dp(8) })
+        }
+    }
+
+    private fun switchRow(label: String, help: String, key: DraftKey, value: Boolean, onChange: (Boolean) -> Unit): View {
+        val top = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(labelWithTag(label, key), rs.lp(0, rs.wrap, 1f))
+        top.addView(rs.switchView(value, label) { v -> onChange(v); onDraftChanged() })
+        return rs.lin().apply {
+            addView(top)
+            addView(rs.muted(help), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(2) })
+        }
+    }
+
+    private fun textRow(label: String, help: String?, key: DraftKey, value: String, inputType: Int, validate: (String) -> Boolean = { true }, onChange: (String) -> Unit): View {
+        val box = rs.lin()
+        box.addView(labelWithTag(label, key))
+        var error: TextView? = null
+        val field = rs.field(value, inputType) { text ->
+            val ok = validate(text)
+            if (ok) { invalid.remove(key); onChange(text) } else invalid.add(key)
+            onDraftChanged()
+            error?.visibility = if (ok) View.GONE else View.VISIBLE
+        }
+        updaters += { rs.ring(field, isChanged(key), key in invalid) }
+        updaters.last()()
+        box.addView(field, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(6) })
+        error = rs.text("", 12f, color = rs.c(R.color.rs_danger)).apply { visibility = View.GONE }
+        box.addView(error, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        if (help != null) box.addView(rs.muted(help), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        return box.also { b -> error.text = ""; b.tag = error }
+    }
+
+    private fun numberRow(label: String, help: String?, key: DraftKey, value: Long, min: Long, max: Long, onChange: (Long) -> Unit): View {
+        val row = textRow(label, help, key, value.toString(), InputType.TYPE_CLASS_NUMBER, { it.toLongOrNull()?.let { n -> n in min..max } == true }) { onChange(it.toLong()) }
+        (row.tag as? TextView)?.text = getString(R.string.number_invalid, min.toInt(), max.toInt())
+        return row
+    }
+
+    private fun selectRow(label: String, help: String?, key: DraftKey, options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit): View {
+        val box = rs.lin()
+        box.addView(labelWithTag(label, key))
+        val current = options.firstOrNull { it.first == value }?.second ?: value
+        val trigger = rs.lin(false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = rs.dp(52)
+            setPadding(rs.dp(16), 0, rs.dp(16), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "$label: $current"
+            addView(rs.text(current, 16f), rs.lp(0, rs.wrap, 1f))
+            addView(rs.icon(R.drawable.ic_rs_chevron_down, 18, rs.c(R.color.rs_muted)), rs.lp(rs.dp(18), rs.dp(18)))
+            setOnClickListener {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(label)
+                    .setSingleChoiceItems(options.map { it.second }.toTypedArray(), options.indexOfFirst { it.first == value }) { d, which ->
+                        d.dismiss()
+                        onChange(options[which].first)
+                        onDraftChanged()
+                        renderPage()
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
             }
-            setOnPreferenceChangeListener { _, value ->
-                val text = (value as String).trim()
-                if (text.isNotEmpty() && !isValidServerUrl(text)) {
-                    Toast.makeText(requireContext(), R.string.server_url_invalid, Toast.LENGTH_LONG).show()
-                    false
-                } else {
-                    true
-                }
-            }
         }
-        findPreference<EditTextPreference>(Settings.TOKEN)?.apply {
-            setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-            summaryProvider = Preference.SummaryProvider<EditTextPreference> { p ->
-                getString(if (p.text.isNullOrBlank()) R.string.token_empty else R.string.token_set)
-            }
-        }
-        findPreference<EditTextPreference>(Settings.PIN)?.apply {
-            setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
-            summaryProvider = Preference.SummaryProvider<EditTextPreference> { p ->
-                getString(if (p.text.isNullOrBlank()) R.string.pin_summary_empty else R.string.pin_summary_set)
-            }
-        }
-
-        findPreference<Preference>("test")?.setOnPreferenceClickListener { testConnection(it); true }
-        findPreference<Preference>("playlist")?.setOnPreferenceClickListener { choosePlaylists(it); true }
-        findPreference<Preference>("overlay")?.setOnPreferenceClickListener {
-            if (Kiosk.overlayRequired() && !Kiosk.overlayGranted(requireContext())) startActivity(Kiosk.overlayIntent(requireContext()))
-            true
-        }
-        findPreference<Preference>("clearContent")?.setOnPreferenceClickListener { confirmClear(); true }
-        findPreference<Preference>("reset")?.setOnPreferenceClickListener { confirmReset(); true }
-        findPreference<Preference>("about")?.summary = getString(R.string.about_value, BuildConfig.VERSION_NAME)
-        refreshPlaylistSummary()
-        refreshStatus()
+        updaters += { rs.ring(trigger, isChanged(key)) }
+        updaters.last()()
+        box.addView(trigger, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(6) })
+        if (help != null) box.addView(rs.muted(help), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        return box
     }
 
-    override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        viewLifecycleOwner.lifecycleScope.launch {
-            app.sync.state.collect { refreshStatus() }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshStatus()
-    }
-
-    private fun refreshStatus() {
-        if (!isAdded) return
+    private fun pageEstado() {
         val state = app.sync.state.value
-        val ctx = requireContext()
-        findPreference<Preference>("st_sync")?.summary = when (state.status) {
-            SyncStatus.IDLE -> getString(R.string.status_idle)
-            SyncStatus.SYNCING -> if (state.total > 0) getString(R.string.player_downloading, state.downloaded, state.total) else getString(R.string.status_syncing)
-            SyncStatus.ONLINE -> getString(R.string.status_online)
-            SyncStatus.OFFLINE -> getString(R.string.status_offline)
+        val rows = rs.lin()
+        fun row(label: String, value: View) {
+            rows.addView(rs.lin(false).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(rs.muted(label, 14f), rs.lp(0, rs.wrap, 1f))
+                addView(value)
+            }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
         }
-        findPreference<Preference>("st_live")?.summary = getString(if (state.socketUp) R.string.status_connected else R.string.status_disconnected)
-        findPreference<Preference>("st_last")?.summary =
-            if (state.lastSyncAt == 0L) getString(R.string.status_never)
-            else DateUtils.getRelativeTimeSpanString(state.lastSyncAt, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString()
-        findPreference<Preference>("st_stored")?.summary =
-            getString(R.string.status_stored_value, state.ready.size, Formatter.formatShortFileSize(ctx, app.store.totalBytes()))
-        findPreference<Preference>("st_error")?.summary = state.lastError ?: getString(R.string.status_none)
-        findPreference<Preference>("overlay")?.summary = when {
-            !Kiosk.overlayRequired() -> getString(R.string.overlay_not_needed)
-            Kiosk.overlayGranted(ctx) -> getString(R.string.overlay_granted)
-            else -> getString(R.string.overlay_missing) + (if (app.settings.autostart) "\n" + getString(R.string.overlay_warning) else "")
+        val (syncLabel, kind) = when (state.status) {
+            SyncStatus.IDLE -> getString(R.string.status_idle) to null
+            SyncStatus.SYNCING -> (if (state.total > 0) getString(R.string.player_downloading, state.downloaded, state.total) else getString(R.string.status_syncing)) to Kind.INFO
+            SyncStatus.ONLINE -> getString(R.string.status_online) to Kind.SUCCESS
+            SyncStatus.OFFLINE -> getString(R.string.status_offline) to Kind.DANGER
         }
+        row(getString(R.string.status_sync), rs.chip(syncLabel, kind))
+        row(getString(R.string.status_live), rs.text(getString(if (state.socketUp) R.string.status_connected else R.string.status_disconnected), 14f))
+        row(getString(R.string.status_last_sync), rs.text(if (state.lastSyncAt == 0L) getString(R.string.status_never) else DateUtils.getRelativeTimeSpanString(state.lastSyncAt, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString(), 14f))
+        row(getString(R.string.status_stored), rs.text(getString(R.string.status_stored_value, state.ready.size, Formatter.formatShortFileSize(this, app.store.totalBytes())), 14f))
+        add(rs.card(rows))
+        state.lastError?.let { add(rs.alert(Kind.DANGER, getString(R.string.status_last_error), it), 16) }
     }
 
-    private fun refreshPlaylistSummary() {
-        val n = app.settings.carouselIds.size
-        findPreference<Preference>("playlist")?.summary = if (n == 0) getString(R.string.playlist_all) else getString(R.string.playlist_selected, n)
+    private fun pageConexion() {
+        val box = rs.lin()
+        box.addView(textRow(getString(R.string.server_url), getString(R.string.server_url_help), DraftKey.SERVER_URL, draft.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, { it.isEmpty() || isValidServerUrl(it) }) { draft = draft.copy(serverUrl = it) }.also { (it.tag as? TextView)?.text = getString(R.string.server_url_invalid) })
+        box.addView(textRow(getString(R.string.token), null, DraftKey.TOKEN, draft.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) { draft = draft.copy(token = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        val result = FrameLayout(this)
+        box.addView(rs.button(getString(R.string.test_connection), ButtonStyle.SECONDARY, R.drawable.ic_rs_plug) { testConnection(result) }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(20) })
+        box.addView(result, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(16) })
+        testResult?.let { result.addView(it) }
+        add(rs.card(box))
     }
 
-    /** Uses what is typed right now, even if the connection settings are not saved yet by the system. */
-    private fun testConnection(pref: Preference) {
-        val s = app.settings
-        if (!s.configured) {
-            Toast.makeText(requireContext(), R.string.server_url_invalid, Toast.LENGTH_LONG).show()
+    private fun testConnection(host: FrameLayout) {
+        if (draft.serverUrl.isEmpty() || !isValidServerUrl(draft.serverUrl)) {
+            Toast.makeText(this, R.string.server_url_invalid, Toast.LENGTH_LONG).show()
             return
         }
-        pref.summary = getString(R.string.testing)
-        viewLifecycleOwner.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
+        host.removeAllViews()
+        host.addView(rs.muted(getString(R.string.testing), 14f))
+        val d = draft
+        lifecycleScope.launch {
+            val view = withContext(Dispatchers.IO) {
                 try {
-                    val text = Http { s.token }.getText(resolveUrl(s.serverUrl, "/api/v1/manifest?" + manifestQuery(s.orientation, s.carouselIds, s.acceptPriority)))
+                    val base = net.reelstore.player.core.normalizeServerUrl(d.serverUrl)
+                    val text = Http { d.token.trim() }.getText(resolveUrl(base, "/api/v1/manifest?" + manifestQuery(d.orientation, d.carouselIds, d.acceptPriority)))
                     val m = parseManifest(text)
-                    getString(R.string.test_ok, m.carousels.size, m.carousels.sumOf { it.items.size })
+                    Triple(Kind.SUCCESS, getString(R.string.status_online), getString(R.string.test_ok, m.carousels.size, m.carousels.sumOf { it.items.size }))
                 } catch (e: HttpStatusException) {
-                    if (e.code == 401 || e.code == 403) getString(R.string.test_auth) else getString(R.string.test_fail, "HTTP ${e.code}")
+                    Triple(Kind.DANGER, getString(R.string.status_offline), if (e.code == 401 || e.code == 403) getString(R.string.test_auth) else getString(R.string.test_fail, "HTTP ${e.code}"))
                 } catch (e: Exception) {
-                    getString(R.string.test_fail, e.message ?: e.javaClass.simpleName)
+                    Triple(Kind.DANGER, getString(R.string.status_offline), getString(R.string.test_fail, e.message ?: e.javaClass.simpleName))
                 }
             }
-            if (isAdded) pref.summary = result
+            val alert = rs.alert(view.first, view.second, view.third)
+            testResult = alert
+            host.removeAllViews()
+            host.addView(alert)
         }
     }
 
-    private fun choosePlaylists(pref: Preference) {
+    private fun pageContenido() {
+        val box = rs.lin()
+        box.addView(selectRow(getString(R.string.orientation), getString(R.string.orientation_help), DraftKey.ORIENTATION, listOf("landscape" to getString(R.string.landscape), "portrait" to getString(R.string.portrait)), draft.orientation) { draft = draft.copy(orientation = it) })
+        box.addView(switchRow(getString(R.string.accept_priority), getString(R.string.accept_priority_help), DraftKey.ACCEPT_PRIORITY, draft.acceptPriority) { draft = draft.copy(acceptPriority = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        box.addView(numberRow(getString(R.string.poll_seconds), getString(R.string.poll_help), DraftKey.POLL_SECONDS, draft.pollSeconds, 10, 3600) { draft = draft.copy(pollSeconds = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        add(rs.card(box))
+
+        val list = rs.lin()
+        list.addView(labelWithTag(getString(R.string.playlist), DraftKey.CAROUSEL_IDS))
+        list.addView(rs.muted(getString(R.string.playlist_help)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        val summary = rs.text(if (draft.carouselIds.isEmpty()) getString(R.string.playlist_all) else getString(R.string.playlist_selected, draft.carouselIds.size), 14f)
+        list.addView(summary, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
+        list.addView(rs.button(getString(R.string.choose_playlists), ButtonStyle.SECONDARY) { choosePlaylists(summary) }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(12) })
+        add(rs.card(list), 16)
+    }
+
+    private fun choosePlaylists(summary: TextView) {
         val s = app.settings
         if (!s.configured) {
-            Toast.makeText(requireContext(), R.string.settings_back_needs_server, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.settings_back_needs_server, Toast.LENGTH_SHORT).show()
             return
         }
-        pref.summary = getString(R.string.playlist_loading)
-        viewLifecycleOwner.lifecycleScope.launch {
+        summary.text = getString(R.string.playlist_loading)
+        lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 try {
                     val array = JSONArray(Http { s.token }.getText(resolveUrl(s.serverUrl, "/api/v1/carousels?orientation=${s.orientation}")))
@@ -192,57 +469,119 @@ class SettingsFragment : PreferenceFragmentCompat() {
                     Result.failure(e)
                 }
             }
-            if (!isAdded) return@launch
-            refreshPlaylistSummary()
+            summary.text = if (draft.carouselIds.isEmpty()) getString(R.string.playlist_all) else getString(R.string.playlist_selected, draft.carouselIds.size)
             val list = loaded.getOrElse {
-                Toast.makeText(requireContext(), getString(R.string.playlist_failed, it.message ?: ""), Toast.LENGTH_LONG).show()
+                Toast.makeText(this@SettingsActivity, getString(R.string.playlist_failed, it.message ?: ""), Toast.LENGTH_LONG).show()
                 return@launch
             }
             if (list.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.playlist_none, Toast.LENGTH_LONG).show()
+                Toast.makeText(this@SettingsActivity, R.string.playlist_none, Toast.LENGTH_LONG).show()
                 return@launch
             }
-            val chosen = s.carouselIds.toMutableSet()
-            val labels = list.map { "${it.second} · " + getString(R.string.playlist_items, it.third) }.toTypedArray()
+            val chosen = draft.carouselIds.toMutableSet()
             val checked = BooleanArray(list.size) { list[it].first in chosen }
-            AlertDialog.Builder(requireContext())
+            AlertDialog.Builder(this@SettingsActivity)
                 .setTitle(R.string.playlist)
-                .setMultiChoiceItems(labels, checked) { _, i, on -> if (on) chosen.add(list[i].first) else chosen.remove(list[i].first) }
+                .setMultiChoiceItems(list.map { "${it.second} · " + getString(R.string.playlist_items, it.third) }.toTypedArray(), checked) { _, i, on -> if (on) chosen.add(list[i].first) else chosen.remove(list[i].first) }
                 .setPositiveButton(R.string.accept) { _, _ ->
-                    s.setCarouselIds(chosen.filter { id -> list.any { it.first == id } }.toSet())
-                    refreshPlaylistSummary()
+                    draft = draft.copy(carouselIds = chosen.filter { id -> list.any { it.first == id } }.toSet())
+                    onDraftChanged()
+                    renderPage()
                 }
                 .setNegativeButton(R.string.cancel, null)
                 .show()
         }
     }
 
+    private fun pageReproduccion() {
+        val box = rs.lin()
+        box.addView(switchRow(getString(R.string.show_controls), getString(R.string.show_controls_help), DraftKey.SHOW_CONTROLS, draft.showControls) { draft = draft.copy(showControls = it) })
+        box.addView(switchRow(getString(R.string.sound), getString(R.string.sound_help), DraftKey.SOUND, draft.sound) { draft = draft.copy(sound = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        box.addView(switchRow(getString(R.string.show_dots), getString(R.string.show_dots_help), DraftKey.SHOW_DOTS, draft.showDots) { draft = draft.copy(showDots = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        val modes = listOf("server", "none", "fade", "slide-left", "slide-up", "zoom").zip(resources.getStringArray(R.array.transition_entries).toList())
+        box.addView(selectRow(getString(R.string.transition), getString(R.string.transition_help), DraftKey.TRANSITION_MODE, modes, draft.transitionMode) { draft = draft.copy(transitionMode = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        if (draft.transitionMode != "server" && draft.transitionMode != "none") {
+            box.addView(numberRow(getString(R.string.transition_ms_short), null, DraftKey.TRANSITION_MS, draft.transitionMs, 100, 5000) { draft = draft.copy(transitionMs = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        }
+        box.addView(numberRow(getString(R.string.image_seconds), getString(R.string.image_seconds_help), DraftKey.IMAGE_SECONDS, draft.imageSeconds, 1, 600) { draft = draft.copy(imageSeconds = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        add(rs.card(box))
+    }
+
+    private fun pageDispositivo() {
+        val box = rs.lin()
+        box.addView(switchRow(getString(R.string.autostart), getString(R.string.autostart_help), DraftKey.AUTOSTART, draft.autostart) { draft = draft.copy(autostart = it) })
+        val granted = Kiosk.overlayGranted(this)
+        val overlay = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        overlay.addView(rs.text(getString(R.string.overlay), 14f, true), rs.lp(0, rs.wrap, 1f))
+        overlay.addView(rs.chip(getString(when { !Kiosk.overlayRequired() -> R.string.overlay_not_needed; granted -> R.string.overlay_granted; else -> R.string.overlay_missing }), if (!Kiosk.overlayRequired() || granted) Kind.SUCCESS else Kind.DANGER))
+        box.addView(overlay, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        box.addView(rs.muted(getString(R.string.overlay_help)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        if (Kiosk.overlayRequired() && !granted) {
+            box.addView(rs.button(getString(R.string.overlay_grant), ButtonStyle.SECONDARY) { startActivity(Kiosk.overlayIntent(this)) }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(12) })
+        }
+        add(rs.card(box))
+        if (draft.autostart && Kiosk.overlayRequired() && !granted) add(rs.alert(Kind.WARNING, getString(R.string.overlay), getString(R.string.overlay_warning)), 16)
+    }
+
+    private fun pageSeguridad() {
+        val box = rs.lin()
+        box.addView(labelWithTag(getString(R.string.pin), DraftKey.PIN))
+        val row = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(rs.chip(getString(if (draft.pin.isEmpty()) R.string.pin_off else R.string.pin_on), if (draft.pin.isEmpty()) null else Kind.SUCCESS))
+        row.addView(rs.button(getString(if (draft.pin.isEmpty()) R.string.pin_set else R.string.pin_change), ButtonStyle.SECONDARY) { editPin() }, rs.lp(rs.wrap, rs.dp(48)).apply { marginStart = rs.dp(12) })
+        if (draft.pin.isNotEmpty()) row.addView(rs.button(getString(R.string.pin_remove), ButtonStyle.TERTIARY) { draft = draft.copy(pin = ""); onDraftChanged(); renderPage() }, rs.lp(rs.wrap, rs.dp(48)).apply { marginStart = rs.dp(4) })
+        box.addView(row, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(10) })
+        box.addView(rs.muted(getString(R.string.pin_summary_empty)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(8) })
+        add(rs.card(box))
+
+        val danger = rs.lin().apply {
+            background = rs.shape(rs.c(R.color.rs_surface), 24f, rs.c(R.color.rs_seguridad), 1)
+            setPadding(rs.dp(20), rs.dp(20), rs.dp(20), rs.dp(20))
+        }
+        danger.addView(rs.text(getString(R.string.danger_title), 16f, true, rs.c(R.color.rs_seguridad)))
+        danger.addView(rs.muted(getString(R.string.danger_help)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(2) })
+        danger.addView(rs.button(getString(R.string.clear_content), ButtonStyle.DANGER_SOFT, R.drawable.ic_rs_trash) { confirmClear() }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(16) })
+        danger.addView(rs.muted(getString(R.string.clear_content_help)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        danger.addView(rs.button(getString(R.string.reset_settings), ButtonStyle.DANGER_SOFT, R.drawable.ic_rs_rotate) { confirmReset() }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(16) })
+        danger.addView(rs.muted(getString(R.string.reset_settings_help)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        add(danger, 16)
+        add(rs.muted(getString(R.string.about_value, BuildConfig.VERSION_NAME)), 16)
+    }
+
+    private fun editPin() {
+        PinDialog(this, getString(R.string.pin_new_title), getString(R.string.pin_new_help), getString(R.string.pin_use), null,
+            onUse = { value -> if (pinLengthOk(value)) { draft = draft.copy(pin = value); onDraftChanged(); renderPage() } },
+            onCancel = {},
+        ).show()
+    }
+
     private fun confirmClear() {
-        val size = Formatter.formatShortFileSize(requireContext(), app.store.totalBytes())
-        AlertDialog.Builder(requireContext())
+        val size = Formatter.formatShortFileSize(this, app.store.totalBytes())
+        AlertDialog.Builder(this)
             .setTitle(R.string.clear_content)
             .setMessage(getString(R.string.clear_content_confirm, size))
             .setPositiveButton(R.string.clear_content) { _, _ ->
                 app.store.clear()
                 app.sync.contentCleared()
-                Toast.makeText(requireContext(), R.string.clear_content_done, Toast.LENGTH_SHORT).show()
-                refreshStatus()
+                Toast.makeText(this, R.string.clear_content_done, Toast.LENGTH_SHORT).show()
+                renderPage()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
     private fun confirmReset() {
-        AlertDialog.Builder(requireContext())
+        AlertDialog.Builder(this)
             .setTitle(R.string.reset_settings)
             .setMessage(R.string.reset_settings_confirm)
             .setPositiveButton(R.string.reset_settings) { _, _ ->
                 app.settings.reset()
                 app.sync.start()
-                preferenceScreen = null
-                setPreferencesFromResource(R.xml.preferences, null)
-                setup()
-                Toast.makeText(requireContext(), R.string.reset_settings_done, Toast.LENGTH_SHORT).show()
+                saved = app.settings.toDraft()
+                draft = saved
+                invalid.clear()
+                Toast.makeText(this, R.string.reset_settings_done, Toast.LENGTH_SHORT).show()
+                render()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

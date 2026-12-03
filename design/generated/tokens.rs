@@ -150,6 +150,7 @@ pub struct Brand {
     pub dispositivo_tint: [u8; 4],
     pub seguridad: [u8; 4],
     pub seguridad_tint: [u8; 4],
+    pub on_warning: [u8; 4],
 }
 
 pub const BRAND_LIGHT: Brand = Brand {
@@ -194,6 +195,7 @@ pub const BRAND_LIGHT: Brand = Brand {
     dispositivo_tint: [14, 165, 233, 36],
     seguridad: [192, 21, 64, 255],
     seguridad_tint: [244, 63, 94, 31],
+    on_warning: [42, 26, 0, 255],
 };
 
 pub const BRAND_DARK: Brand = Brand {
@@ -238,4 +240,5 @@ pub const BRAND_DARK: Brand = Brand {
     dispositivo_tint: [56, 189, 248, 41],
     seguridad: [251, 122, 146, 255],
     seguridad_tint: [251, 90, 119, 46],
+    on_warning: [42, 26, 0, 255],
 };

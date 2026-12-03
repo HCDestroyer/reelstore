@@ -2,6 +2,7 @@ package net.reelstore.player.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import net.reelstore.player.core.Draft
 import net.reelstore.player.core.normalizeServerUrl
 
 /**
@@ -36,6 +37,34 @@ class Settings(context: Context) {
     fun connectionKey(): String = listOf(serverUrl, token, orientation, carouselIds.sorted().joinToString(","), acceptPriority).joinToString("|")
 
     fun setCarouselIds(ids: Set<String>) = prefs.edit().putStringSet(CAROUSEL_IDS, ids).apply()
+
+    /** The values the settings screen edits (what is saved right now). */
+    fun toDraft() = Draft(
+        serverUrl = serverUrl, token = token, orientation = orientation, carouselIds = carouselIds,
+        acceptPriority = acceptPriority, pollSeconds = pollSeconds, showControls = showControls, sound = sound,
+        showDots = showDots, transitionMode = transitionMode, transitionMs = transitionMs, imageSeconds = imageSeconds,
+        autostart = autostart, pin = pin,
+    )
+
+    /** Saves what the person confirmed in the settings screen, all at once. */
+    fun apply(d: Draft) {
+        prefs.edit()
+            .putString(SERVER_URL, normalizeServerUrl(d.serverUrl))
+            .putString(TOKEN, d.token.trim())
+            .putString(ORIENTATION, d.orientation)
+            .putStringSet(CAROUSEL_IDS, d.carouselIds)
+            .putBoolean(ACCEPT_PRIORITY, d.acceptPriority)
+            .putString(POLL_SECONDS, d.pollSeconds.toString())
+            .putBoolean(SHOW_CONTROLS, d.showControls)
+            .putBoolean(SOUND, d.sound)
+            .putBoolean(SHOW_DOTS, d.showDots)
+            .putString(TRANSITION_MODE, d.transitionMode)
+            .putString(TRANSITION_MS, d.transitionMs.toString())
+            .putString(IMAGE_SECONDS, d.imageSeconds.toString())
+            .putBoolean(AUTOSTART, d.autostart)
+            .putString(PIN, d.pin.trim())
+            .apply()
+    }
 
     /** Back to factory values. Keeps nothing, not even the server address. */
     fun reset() = prefs.edit().clear().apply()
