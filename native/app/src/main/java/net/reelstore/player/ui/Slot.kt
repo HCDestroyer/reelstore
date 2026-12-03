@@ -35,11 +35,15 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
     // segment), so the connection gets longer than ExoPlayer's 8 s default.
     private val player: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
+            // DefaultDataSource reads stored files (file://) as well as the network; only its HTTP part gets the longer timeouts.
             androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                    .setConnectTimeoutMs(15_000)
-                    .setReadTimeoutMs(30_000)
-                    .setAllowCrossProtocolRedirects(true),
+                androidx.media3.datasource.DefaultDataSource.Factory(
+                    context,
+                    androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                        .setConnectTimeoutMs(15_000)
+                        .setReadTimeoutMs(30_000)
+                        .setAllowCrossProtocolRedirects(true),
+                ),
             ),
         )
         .build()
@@ -69,7 +73,7 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
             override fun onPlayerError(error: PlaybackException) {
                 if (item != null) {
                     failed = true
-                    this@Slot.error = "${error.errorCodeName}: ${error.cause?.message ?: error.message ?: ""}"
+                    this@Slot.error = describe(error)
                 }
             }
 
@@ -137,6 +141,13 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         root.translationY = 0f
         root.scaleX = 1f
         root.scaleY = 1f
+    }
+
+    /** The error code, the message and, for an unexpected exception, where it was thrown (so a failure can be traced from Estado). */
+    private fun describe(error: PlaybackException): String {
+        val root = generateSequence<Throwable>(error) { it.cause }.last()
+        val where = root.stackTrace.take(3).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        return "${error.errorCodeName}: ${root.javaClass.simpleName} ${root.message ?: ""}".trim() + if (where.isNotEmpty()) " [$where]" else ""
     }
 
     /** Frees the memory of what was shown (bitmaps and decoders); the slot is then a plain black layer. */
