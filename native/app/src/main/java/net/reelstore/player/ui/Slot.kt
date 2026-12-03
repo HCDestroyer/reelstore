@@ -100,6 +100,7 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         private set
     var ended = false
         private set
+    private var liveRejoins = 0
     var bufferingSince = 0L
         private set
 
@@ -111,6 +112,13 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // A live stream that fell behind its window (hidden layer waited too long) is not broken: rejoin at the live edge.
+                if (item?.isStream == true && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && liveRejoins < 5) {
+                    liveRejoins++
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                    return
+                }
                 if (item != null) {
                     failed = true
                     this@Slot.error = describe(error)
@@ -221,6 +229,7 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         failed = false
         error = null
         ended = false
+        liveRejoins = 0
         bufferingSince = 0
         player.stop()
         player.clearMediaItems()
