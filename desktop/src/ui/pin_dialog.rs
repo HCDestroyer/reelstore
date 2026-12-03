@@ -164,8 +164,26 @@ impl PinDialog {
                                 ui.allocate_exact_size(size, Sense::hover());
                                 continue;
                             }
-                            let button = egui::Button::new(RichText::new(*key).size(24.0).strong()).fill(c(t.p.surface_secondary)).corner_radius(CornerRadius::same(24));
-                            if ui.add_sized(size, button).clicked() {
+                            let clicked = if *key == "⌫" {
+                                // Drawn, not typed: the symbol ⌫ is missing from the fonts egui ships and showed as an empty square on Windows.
+                                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                                let fill = if response.is_pointer_button_down_on() { c(t.p.default_foreground).gamma_multiply(0.25) } else { c(t.p.surface_secondary) };
+                                ui.painter().rect_filled(rect, CornerRadius::same(24), fill);
+                                if response.hovered() {
+                                    ui.painter().rect_stroke(rect, CornerRadius::same(24), Stroke::new(1.5, c(t.p.accent)), egui::StrokeKind::Inside);
+                                }
+                                let ink = Stroke::new(2.2, c(t.p.foreground));
+                                let ctr = rect.center();
+                                let at = |x: f32, y: f32| ctr + Vec2::new(x, y);
+                                ui.painter().add(egui::Shape::closed_line(vec![at(-15.0, 0.0), at(-7.0, -10.0), at(14.0, -10.0), at(14.0, 10.0), at(-7.0, 10.0)], ink));
+                                ui.painter().line_segment([at(-2.0, -4.0), at(7.0, 4.0)], ink);
+                                ui.painter().line_segment([at(-2.0, 4.0), at(7.0, -4.0)], ink);
+                                response.on_hover_text(i18n::PIN_BACKSPACE).clicked()
+                            } else {
+                                let button = egui::Button::new(RichText::new(*key).size(24.0).strong()).fill(c(t.p.surface_secondary)).corner_radius(CornerRadius::same(24));
+                                ui.add_sized(size, button).clicked()
+                            };
+                            if clicked {
                                 if *key == "⌫" {
                                     self.back();
                                 } else {

@@ -27,6 +27,7 @@ enum Glyph {
     Close,
     Minimize,
     Leave,
+    Enter,
 }
 
 /// One macOS-style round window button (red close, yellow minimise, green leave full screen); the symbol shows while the pointer is
@@ -37,7 +38,7 @@ fn traffic_light(ui: &mut egui::Ui, glyph: Glyph, label: &str, show_symbol: bool
     let color = match glyph {
         Glyph::Close => Color32::from_rgb(255, 95, 87),
         Glyph::Minimize => Color32::from_rgb(254, 188, 46),
-        Glyph::Leave => Color32::from_rgb(40, 200, 64),
+        Glyph::Leave | Glyph::Enter => Color32::from_rgb(40, 200, 64),
     };
     let p = ui.painter();
     let c = rect.center();
@@ -59,6 +60,59 @@ fn traffic_light(ui: &mut egui::Ui, glyph: Glyph, label: &str, show_symbol: bool
                 let tri = |pts: [(f32, f32); 3]| egui::Shape::convex_polygon(pts.iter().map(|(x, y)| c + Vec2::new(*x, *y)).collect(), ink, egui::Stroke::NONE);
                 p.add(tri([(0.5, -0.5), (4.0, -0.5), (0.5, -4.0)]));
                 p.add(tri([(-0.5, 0.5), (-4.0, 0.5), (-0.5, 4.0)]));
+            }
+            Glyph::Enter => {
+                // Two triangles pointing away from each other: "go full screen".
+                let tri = |pts: [(f32, f32); 3]| egui::Shape::convex_polygon(pts.iter().map(|(x, y)| c + Vec2::new(*x, *y)).collect(), ink, egui::Stroke::NONE);
+                p.add(tri([(4.0, -4.0), (0.8, -4.0), (4.0, -0.8)]));
+                p.add(tri([(-4.0, 4.0), (-0.8, 4.0), (-4.0, 0.8)]));
+            }
+        }
+    }
+    response
+}
+
+/// The round buttons of the on-screen controls, drawn with shapes: the symbols ⏮ ⏸ ⏭ are missing from the fonts egui ships and showed as
+/// empty squares on Windows.
+#[derive(Clone, Copy)]
+enum Ctl {
+    Prev,
+    Pause,
+    Next,
+    EnterFullscreen,
+    LeaveFullscreen,
+}
+
+fn control_button(ui: &mut egui::Ui, kind: Ctl, label: &str, ink: Color32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::click());
+    let response = response.on_hover_text(label);
+    let p = ui.painter();
+    let base = Color32::from_black_alpha(150);
+    p.circle_filled(rect.center(), 32.0, if response.hovered() { Color32::from_black_alpha(200) } else { base });
+    let c = rect.center();
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let poly = |pts: &[(f32, f32)]| egui::Shape::convex_polygon(pts.iter().map(|(x, y)| at(*x, *y)).collect(), ink, egui::Stroke::NONE);
+    let stroke = egui::Stroke::new(3.0, ink);
+    match kind {
+        Ctl::Prev => {
+            p.add(poly(&[(8.0, -11.0), (8.0, 11.0), (-8.0, 0.0)]));
+            p.line_segment([at(-11.0, -11.0), at(-11.0, 11.0)], stroke);
+        }
+        Ctl::Next => {
+            p.add(poly(&[(-8.0, -11.0), (-8.0, 11.0), (8.0, 0.0)]));
+            p.line_segment([at(11.0, -11.0), at(11.0, 11.0)], stroke);
+        }
+        Ctl::Pause => {
+            p.rect_filled(Rect::from_min_size(at(-10.0, -11.0), Vec2::new(7.0, 22.0)), egui::CornerRadius::same(2), ink);
+            p.rect_filled(Rect::from_min_size(at(3.0, -11.0), Vec2::new(7.0, 22.0)), egui::CornerRadius::same(2), ink);
+        }
+        Ctl::EnterFullscreen | Ctl::LeaveFullscreen => {
+            // Four corners: pointing outwards to enter, inwards to leave.
+            let far = if matches!(kind, Ctl::EnterFullscreen) { 13.0 } else { 6.0 };
+            for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let corner = (sx * far, sy * far);
+                p.line_segment([at(corner.0, corner.1), at(corner.0 - sx * 7.0, corner.1)], stroke);
+                p.line_segment([at(corner.0, corner.1), at(corner.0, corner.1 - sy * 7.0)], stroke);
             }
         }
     }
@@ -357,13 +411,14 @@ impl PlayerApp {
         }
     }
 
-    /// Without a title bar (full screen) the window's buttons appear in the top-left corner, macOS style, when the pointer reaches the top
+    /// The window's buttons appear in the top-left corner, macOS style (in full screen, which has no title bar; in a normal window only the one that goes to full screen), when the pointer reaches the top
     /// edge: close (behind the PIN when there is one), minimise, and back to a normal window. They are on the left because five clicks in
     /// the top-right corner open the settings. They show whenever the window has no title bar, whatever the system reports.
     fn window_bar(&mut self, ui: &mut egui::Ui, now: u64) {
-        if matches!(self.screen, Screen::Pin(..)) || !(self.undecorated || self.force_bar) {
+        if matches!(self.screen, Screen::Pin(..)) {
             return;
         }
+        let bare = self.undecorated || self.force_bar;
         let ctx = ui.ctx().clone();
         let (pos, moved) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.delta() != Vec2::ZERO));
         if moved && pos.is_some_and(|p| p.y <= WINDOW_BAR_REACH) {
@@ -380,7 +435,9 @@ impl PlayerApp {
             egui::Frame::NONE.fill(Color32::from_black_alpha(120)).corner_radius(egui::CornerRadius::same(16)).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
-                    for (glyph, label) in [(Glyph::Close, i18n::WINDOW_CLOSE), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Leave, i18n::WINDOW_LEAVE_FULLSCREEN)] {
+                    // Without a title bar: close, minimise, back to a window. In a normal window (which has its own bar): just "go full screen".
+                    let buttons: &[(Glyph, &str)] = if bare { &[(Glyph::Close, i18n::WINDOW_CLOSE), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Leave, i18n::WINDOW_LEAVE_FULLSCREEN)] } else { &[(Glyph::Enter, i18n::FULLSCREEN_ENTER)] };
+                    for &(glyph, label) in buttons {
                         if traffic_light(ui, glyph, label, over_group).clicked() {
                             chosen = Some(glyph);
                         }
@@ -393,6 +450,7 @@ impl PlayerApp {
         }
         match chosen {
             Some(Glyph::Leave) => self.set_fullscreen(&ctx, false, now),
+            Some(Glyph::Enter) => self.set_fullscreen(&ctx, true, now),
             Some(Glyph::Minimize) => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
             Some(Glyph::Close) => self.request_quit(&ctx),
             None => {}
@@ -471,30 +529,41 @@ impl PlayerApp {
         // Optional controls: previous / pause (the logo when paused) / next, for a few seconds after a click.
         if self.settings.show_controls && now < self.controls_until {
             let paused = self.controller.is_paused();
+            let ink = crate::ui::theme::c(t.b.vivid_text);
+            let mut toggle_fullscreen = false;
             #[allow(deprecated)]
             let id = egui::Id::new("controls");
             egui::Area::new(id).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -40.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
                 ui.horizontal(|ui| {
-                    let round = |ui: &mut egui::Ui, content: &str, label: &str| ui.add_sized(Vec2::splat(64.0), egui::Button::new(egui::RichText::new(content).size(24.0).color(crate::ui::theme::c(t.b.vivid_text))).fill(Color32::from_black_alpha(150)).corner_radius(egui::CornerRadius::same(32))).on_hover_text(label);
-                    if round(ui, "⏮", i18n::PREVIOUS).clicked() {
+                    if control_button(ui, Ctl::Prev, i18n::PREVIOUS, ink).clicked() {
                         self.controller.previous(now);
                         self.controls_until = now + 4000;
                     }
                     let clicked = if paused {
                         ui.add_sized(Vec2::splat(64.0), egui::Button::image(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(38.0))).fill(Color32::from_black_alpha(150)).corner_radius(egui::CornerRadius::same(32))).on_hover_text(i18n::PLAY).clicked()
                     } else {
-                        round(ui, "⏸", i18n::PAUSE).clicked()
+                        control_button(ui, Ctl::Pause, i18n::PAUSE, ink).clicked()
                     };
                     if clicked {
                         self.controller.toggle_pause(now);
                         self.controls_until = now + 4000;
                     }
-                    if round(ui, "⏭", i18n::NEXT).clicked() {
+                    if control_button(ui, Ctl::Next, i18n::NEXT, ink).clicked() {
                         self.controller.next(now);
                         self.controls_until = now + 4000;
                     }
+                    let (kind, label) = if self.undecorated { (Ctl::LeaveFullscreen, i18n::WINDOW_LEAVE_FULLSCREEN) } else { (Ctl::EnterFullscreen, i18n::FULLSCREEN_ENTER) };
+                    if control_button(ui, kind, label, ink).clicked() {
+                        toggle_fullscreen = true;
+                    }
                 });
             });
+            if toggle_fullscreen {
+                let on = !self.undecorated;
+                let ctx = ui.ctx().clone();
+                self.set_fullscreen(&ctx, on, now);
+                self.controls_until = now + 4000;
+            }
         }
     }
 

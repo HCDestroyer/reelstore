@@ -390,6 +390,8 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
   top-left because the top-right corner is the settings gesture; close goes through `request_quit`, so behind the PIN). F11 and those buttons switch for this run only and never save.
   The buttons are macOS-style traffic lights (red close, yellow minimise, green back to a window); they show whenever the window has NO title bar (`undecorated`, tracked by us, not what the system reports).
   Some systems ignore the full-screen request (on Windows the window stayed small and borderless), so `keep_fullscreen` asks again once and then covers the monitor by hand (`fs_manual`).
+  Never draw an icon with a font symbol (⏮ ⏸ ⏭ ⌫ ...): the fonts egui ships lack them and Windows showed empty squares. The controls, the window buttons and the PIN backspace are drawn with shapes.
+  The mpv layers get small read-ahead caches and 2 decoder threads, and pictures are scaled to at most 3840 px, to keep memory down (two libmpv instances are kept alive on purpose).
   A Windows release build uses `windows_subsystem = "windows"` (no console beside it; the logs are only seen in debug builds).
   `REELSTORE_BAR=1` forces the bar (Xvfb has no window manager; `display.e2e.cjs` checks the bar and its Close button).
   **Not verified on Windows**: that leaving full screen restores the title bar there, and the manual cover.

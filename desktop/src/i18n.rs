@@ -7,6 +7,8 @@ pub const NEXT: &str = "Siguiente";
 pub const PAUSE: &str = "Pausar";
 pub const PLAY: &str = "Reanudar";
 pub const WINDOW_LEAVE_FULLSCREEN: &str = "Salir de pantalla completa (F11)";
+pub const FULLSCREEN_ENTER: &str = "Pantalla completa (F11)";
+pub const PIN_BACKSPACE: &str = "Borrar el último dígito";
 pub const WINDOW_MINIMIZE: &str = "Minimizar";
 pub const WINDOW_CLOSE: &str = "Cerrar";
 

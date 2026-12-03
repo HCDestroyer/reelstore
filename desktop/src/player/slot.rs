@@ -10,8 +10,9 @@ use crate::settings::Settings;
 use eframe::glow::{self, HasContext};
 use std::sync::{Arc, Mutex};
 
-/// Pictures larger than this are scaled down when decoded (a GPU texture cannot be arbitrarily large, and nobody sees more).
-const MAX_SIDE: u32 = 4096;
+/// Pictures larger than this are scaled down when decoded (a GPU texture cannot be arbitrarily large, nobody sees more than a 4K screen shows,
+/// and every layer keeps its picture in memory: 3840x2160 is about 33 MB, 8000x6000 would be 190 MB).
+const MAX_SIDE: u32 = 3840;
 
 struct Decoded {
     width: u32,

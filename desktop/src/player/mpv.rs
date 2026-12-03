@@ -221,6 +221,15 @@ impl Mpv {
             ("idle", "yes"),
             ("audio-display", "no"),
             ("network-timeout", "15"),
+            // Two layers each keep libmpv's default read-ahead (150 MB forward, 50 MB back): far more than a looping signage screen needs,
+            // and it showed as hundreds of MB. A few seconds ahead is enough for files and for live streams.
+            ("demuxer-max-bytes", "16MiB"),
+            ("demuxer-max-back-bytes", "2MiB"),
+            ("demuxer-readahead-secs", "5"),
+            ("cache-secs", "5"),
+            // The decoder keeps one frame in flight per thread, and "auto" takes a thread per core (more than a screen needs): two is smooth for
+            // 1080p and a lot lighter on a many-core machine.
+            ("vd-lavc-threads", "2"),
             ("load-unsafe-playlists", "no"),
             ("msg-level", if std::env::var_os("REELSTORE_MPV_LOG").is_some() { "all=v" } else { "all=warn" }),
         ] {
