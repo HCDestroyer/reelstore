@@ -53,9 +53,9 @@ class Rs(val ctx: Context) {
             addState(intArrayOf(android.R.attr.state_focused), focusRing(radiusDp))
             addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
         }
-        // A button also grows a little: with a remote, "which one is selected" must be obvious from across the room.
+        // A button also grows a little (its parents must not clip it): with a remote, "which one is selected" must be obvious from across the room.
         if (view !is EditText) {
-            view.setOnFocusChangeListener { v, hasFocus -> v.animate().scaleX(if (hasFocus) 1.04f else 1f).scaleY(if (hasFocus) 1.04f else 1f).setDuration(120).start() }
+            view.setOnFocusChangeListener { v, hasFocus -> v.animate().scaleX(if (hasFocus) 1.03f else 1f).scaleY(if (hasFocus) 1.03f else 1f).setDuration(120).start() }
         }
         return view
     }
@@ -179,6 +179,9 @@ class Rs(val ctx: Context) {
     /** A floating surface detached from the content. */
     fun island(radiusDp: Float = 28f): LinearLayout =
         lin(false).apply {
+            // A focus ring or a button that grows a little is drawn over the padding: it must not be clipped there.
+            clipToPadding = false
+            clipChildren = false
             background = shape(c(R.color.rs_island_glass), radiusDp, c(R.color.rs_border), 1)
             ViewCompat.setElevation(this, dpf(10f))
             gravity = Gravity.CENTER_VERTICAL
@@ -186,6 +189,8 @@ class Rs(val ctx: Context) {
 
     fun card(vararg children: View): LinearLayout =
         lin().apply {
+            clipToPadding = false
+            clipChildren = false
             background = shape(c(R.color.rs_surface), 24f, c(R.color.rs_border), 1)
             setPadding(dp(20), dp(20), dp(20), dp(20))
             children.forEachIndexed { i, v ->
@@ -316,11 +321,13 @@ class Rs(val ctx: Context) {
             isChecked = checked
             contentDescription = label
             thumbTintList = ColorStateList.valueOf(c(R.color.rs_accent_foreground))
+            // Off must read as "off" on a pale card (the old track was almost the card colour): a visible grey, accent when on.
             trackTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(c(R.color.rs_accent), c(R.color.rs_surface_tertiary)),
+                intArrayOf(c(R.color.rs_accent), androidx.core.graphics.ColorUtils.setAlphaComponent(c(R.color.rs_muted), 0x99)),
             )
             setOnCheckedChangeListener { _, value -> onChange(value) }
             minHeight = dp(48)
-        }
+            setPadding(dp(6), 0, dp(6), 0)
+        }.also { focusable(it, 24f) }
 }

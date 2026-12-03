@@ -471,6 +471,30 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   await tabs.getByRole("button", { name: "Más" }).click();
   await page.getByRole("dialog").getByRole("link", { name: "Mi cuenta" }).waitFor();
   check((await page.getByRole("dialog").getByRole("link", { name: "Usuarios" }).count()) === 1, "'More' holds the rest of the pages for an administrator");
+  // Back closes the open menu instead of leaving the page.
+  const hashBefore = await page.evaluate(() => location.hash);
+  await page.goBack();
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 });
+  check((await page.evaluate(() => location.hash)) === hashBefore, "Back closes the phone menu and stays on the same page");
+  // A link inside the menu takes the place of the menu's history entry: one Back returns to the previous page.
+  await tabs.getByRole("button", { name: "Más" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Mi cuenta" }).click();
+  await page.waitForFunction(() => location.hash.startsWith("#/account"));
+  await page.goBack();
+  await page.waitForFunction((h) => location.hash === h, hashBefore);
+  check(true, "a link in the menu does not leave an extra history entry behind");
+  // An editor sheet closes with Back too, and page titles are not squeezed by their buttons.
+  await tabs.getByRole("link", { name: "Pantallas" }).click();
+  await page.getByRole("button", { name: "Vincular pantalla" }).click();
+  await page.getByRole("dialog").getByLabel("Código de la pantalla").waitFor();
+  const screensHash = await page.evaluate(() => location.hash);
+  await page.goBack();
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 });
+  check((await page.evaluate(() => location.hash)) === screensHash, "Back closes an editor sheet on a phone");
+  const titleBox = await page.getByRole("heading", { name: "Pantallas", level: 1 }).boundingBox();
+  check(titleBox && titleBox.width >= 200, "a page title keeps its width beside its buttons on a phone");
+  await tabs.getByRole("button", { name: "Más" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Mi cuenta" }).waitFor();
   await page.screenshot({ path: join(work, "mobile.png") });
   await page.getByRole("dialog").getByRole("button", { name: "Cerrar sesión" }).click();
   await page.getByRole("heading", { name: "Administración" }).waitFor();

@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useMemo } from "react";
 import { AlertDialog, Button, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
 import { t } from "../i18n/es";
@@ -9,6 +10,7 @@ import { t } from "../i18n/es";
  */
 export function useUnsavedGuard(state: UseOverlayStateReturn, dirty: boolean) {
   const ask = useOverlayState();
+  useBackToClose(ask.isOpen, ask.close);
   const guarded = useMemo<UseOverlayStateReturn>(
     () => ({
       ...state,

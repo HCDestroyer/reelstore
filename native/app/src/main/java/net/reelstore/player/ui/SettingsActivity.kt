@@ -157,7 +157,11 @@ class SettingsActivity : AppCompatActivity() {
         column.addView(View(this).apply { setBackgroundColor(rs.c(R.color.rs_separator)) }, rs.lp(rs.match, rs.dp(1)))
         column.addView(scroll, rs.lp(rs.match, 0, 1f))
 
-        navSide = FrameLayout(this)
+        navSide = FrameLayout(this).apply {
+            // Above the page: the page paints after it and would cut the island's shadow at the seam.
+            ViewCompat.setElevation(this, rs.dpf(12f))
+            translationZ = rs.dpf(12f)
+        }
         navBottom = FrameLayout(this)
         actionSlot = FrameLayout(this)
         // The islands cast a shadow outside their own bounds: no parent may clip it (it showed as a cut-off edge).
@@ -169,7 +173,7 @@ class SettingsActivity : AppCompatActivity() {
             val row = rs.lin(false)
             row.clipChildren = false
             row.clipToPadding = false
-            row.addView(navSide, rs.lp(rs.dp(264), rs.match).apply { setMargins(rs.dp(16), rs.dp(16), 0, rs.dp(16)) })
+            row.addView(navSide, rs.lp(rs.dp(264), rs.match).apply { setMargins(rs.dp(16), rs.dp(16), rs.dp(16), rs.dp(16)) })
             val content = FrameLayout(this)
             content.clipChildren = false
             content.addView(column, FrameLayout.LayoutParams(rs.match, rs.match))
@@ -225,6 +229,26 @@ class SettingsActivity : AppCompatActivity() {
         renderChrome()
     }
 
+    /**
+     * With a remote, DOWN from the last control of the page must reach the save island ("Descartar", "Guardar"), not the "Volver"
+     * button of the side navigation (which is nearer in a straight line). The links are redone after every render.
+     */
+    private fun linkActionFocus() {
+        if (actionSlot.visibility != View.VISIBLE) return
+        val island = actionSlot.getChildAt(0) ?: return
+        val actions = ArrayList<View>()
+        island.addFocusables(actions, View.FOCUS_DOWN)
+        val first = actions.firstOrNull() ?: return
+        val controls = ArrayList<View>()
+        pageHost.addFocusables(controls, View.FOCUS_DOWN)
+        val loc = IntArray(2)
+        val last = controls.filter { it.isShown }.maxByOrNull { v -> v.getLocationOnScreen(loc); loc[1] } ?: return
+        if (first.id == View.NO_ID) first.id = View.generateViewId()
+        if (last.id == View.NO_ID) last.id = View.generateViewId()
+        last.nextFocusDownId = first.id
+        actions.forEach { it.nextFocusUpId = last.id }
+    }
+
     private val changed get() = changedKeys(saved, draft)
     private val canSave get() = changed.isNotEmpty() && invalid.isEmpty() && (draft.serverUrl.isEmpty() || isValidServerUrl(draft.serverUrl))
 
@@ -253,6 +277,7 @@ class SettingsActivity : AppCompatActivity() {
             island.addView(rs.text(getString(R.string.saved), 14f, true), rs.lp(rs.wrap, rs.wrap).apply { marginStart = rs.dp(8) })
             actionSlot.addView(island, FrameLayout.LayoutParams(rs.wrap, rs.wrap, Gravity.CENTER_HORIZONTAL))
         }
+        actionSlot.post { linkActionFocus() }
     }
 
     private fun sideNav(dirty: Set<Section>): View {
@@ -404,6 +429,7 @@ class SettingsActivity : AppCompatActivity() {
             Section.DISPOSITIVO -> pageDispositivo()
             Section.SEGURIDAD -> pageSeguridad()
         }
+        pageHost.post { linkActionFocus() }
     }
 
     private fun add(v: View, topDp: Int = 0) = pageHost.addView(v, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(topDp) })

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { Drawer, Modal, type UseOverlayStateReturn } from "@heroui/react";
+import { useBackToClose } from "../hooks/useBackToClose";
+import { useKeyboardInset } from "../hooks/useKeyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 
 interface ResponsiveOverlayProps {
@@ -13,6 +15,9 @@ interface ResponsiveOverlayProps {
 /** Modal on desktop, bottom Drawer on mobile. */
 export function ResponsiveOverlay({ state, title, footer, children, size = "md" }: ResponsiveOverlayProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  // Back closes it (on a phone Back used to leave the page), and a bottom sheet keeps clear of the keyboard.
+  useBackToClose(state.isOpen, state.close);
+  useKeyboardInset(state.isOpen && !desktop);
   if (desktop) {
     return (
       <Modal state={state}>
@@ -34,8 +39,8 @@ export function ResponsiveOverlay({ state, title, footer, children, size = "md" 
   return (
     <Drawer state={state}>
       <Drawer.Backdrop>
-        <Drawer.Content placement="bottom">
-          <Drawer.Dialog>
+        <Drawer.Content placement="bottom" className="bottom-[var(--rs-kb,0px)]">
+          <Drawer.Dialog className="max-h-[calc(var(--rs-vvh,100dvh)-1rem)]">
             <Drawer.Handle />
             <Drawer.Header>
               <Drawer.Heading>{title}</Drawer.Heading>

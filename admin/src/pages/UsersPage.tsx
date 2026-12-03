@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useState } from "react";
 import { AlertDialog, Button, Card, Chip, Input, Label, ListBox, Select, Switch, TextField, toast, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
 import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
@@ -20,6 +21,7 @@ export function UsersPage() {
   const editor = useOverlayState();
   const reset = useOverlayState();
   const del = useOverlayState();
+  useBackToClose(del.isOpen, del.close);
   const [editing, setEditing] = useState<User | undefined>();
   const [target, setTarget] = useState<User | null>(null);
 

@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { Brand } from "./Brand";
 import { useEffect, useSyncExternalStore, type ComponentType } from "react";
 import { Button, Chip, Drawer, useOverlayState } from "@heroui/react";
@@ -113,6 +114,7 @@ export function Shell() {
   const setUser = useSession((s) => s.setUser);
   const signOut = useSession((s) => s.signOut);
   const more = useOverlayState();
+  useBackToClose(more.isOpen, more.close);
   const isAdmin = user?.role === "admin";
 
   // The role may have changed since the last visit; the server is the source of truth.
@@ -124,10 +126,23 @@ export function Shell() {
   // A normal user who opens an admin address lands on the overview instead of an error.
   const current: Route = visible(route) ? route : "status";
 
-  const link = (r: Route, className: string, onClick?: () => void, badge = 28) => {
+  /** `replace`: from the phone menu the link takes the place of the history entry the menu added, so Back does not return to the open menu. */
+  const link = (r: Route, className: string, onClick?: () => void, badge = 28, replace = false) => {
     const item = ITEMS[r];
     return (
-      <a key={r} href={item.hash} aria-current={current === r ? "page" : undefined} onClick={onClick} className={className}>
+      <a
+        key={r}
+        href={item.hash}
+        aria-current={current === r ? "page" : undefined}
+        onClick={(e) => {
+          onClick?.();
+          if (replace) {
+            e.preventDefault();
+            location.replace(item.hash);
+          }
+        }}
+        className={className}
+      >
         <HueBadge hue={HUE[r]} icon={item.icon} size={badge} />
         {item.label}
       </a>
@@ -247,7 +262,7 @@ export function Shell() {
                     {roleChip}
                   </div>
                   {MORE.filter(visible).map((r) =>
-                    link(r, "flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium hover:bg-[var(--surface-secondary)]", more.close, 32),
+                    link(r, "flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium hover:bg-[var(--surface-secondary)]", more.close, 32, true),
                   )}
                   <button
                     type="button"

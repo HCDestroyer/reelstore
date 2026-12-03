@@ -6,9 +6,10 @@ import { RsAlert } from "./rs/RsAlert";
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle: string; actions?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-start gap-3">
-      <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-        <p className="text-sm text-[var(--muted)]">{subtitle}</p>
+      {/* The title keeps at least 14 rem: when the buttons do not fit beside it they wrap below instead of squeezing it. */}
+      <div className="min-w-[min(100%,14rem)] flex-1">
+        <h1 className="text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">{title}</h1>
+        <p className="text-sm text-[var(--muted)] [overflow-wrap:anywhere]">{subtitle}</p>
       </div>
       {actions}
     </div>

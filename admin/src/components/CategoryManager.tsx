@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useState } from "react";
 import { AlertDialog, Button, Input, Label, TextField, toast, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -21,6 +22,7 @@ export function CategoryManager({ state, categories, onChanged }: Props) {
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [target, setTarget] = useState<Category | null>(null);
   const del = useOverlayState();
+  useBackToClose(del.isOpen, del.close);
 
   const run = async (action: () => Promise<unknown>, after?: () => void) => {
     try {

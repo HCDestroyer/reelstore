@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useState } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
 import { ChevronDown, Copy, Eye, EyeOff, Gamepad2, Link2, MonitorPlay, Pencil, Plus, Trash2 } from "lucide-react";
@@ -85,6 +86,7 @@ export function ScreensPage() {
   const editor = useOverlayState();
   const linker = useOverlayState();
   const deleteDialog = useOverlayState();
+  useBackToClose(deleteDialog.isOpen, deleteDialog.close);
   const [editing, setEditing] = useState<DeviceToken | undefined>();
   const [toDelete, setToDelete] = useState<DeviceToken | null>(null);
   /** A token made a moment ago is shown in clear, ready to copy. */

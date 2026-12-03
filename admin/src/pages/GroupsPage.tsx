@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useState } from "react";
 import { AlertDialog, Button, Card, Checkbox, CheckboxGroup, Chip, Input, Label, TextField, toast, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
 import { Pencil, Plus, Trash2, Users } from "lucide-react";
@@ -18,6 +19,7 @@ export function GroupsPage() {
   const users = useAsync(() => (isAdmin ? api.listUsers() : Promise.resolve([] as User[])));
   const editor = useOverlayState();
   const del = useOverlayState();
+  useBackToClose(del.isOpen, del.close);
   const [editing, setEditing] = useState<Group | undefined>();
   const [target, setTarget] = useState<Group | null>(null);
 

@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useMemo, useState } from "react";
 import { AlertDialog, Button, Card, Chip, SearchField, Switch, toast, useOverlayState } from "@heroui/react";
 import { Copy, Eye, Pencil, Plus, Trash2 } from "lucide-react";
@@ -28,6 +29,7 @@ export function CarouselsPage() {
   const editor = useOverlayState();
   const preview = useOverlayState();
   const deleteDialog = useOverlayState();
+  useBackToClose(deleteDialog.isOpen, deleteDialog.close);
   const [editing, setEditing] = useState<Carousel | undefined>();
   const [previewing, setPreviewing] = useState<Carousel | null>(null);
   const [toDelete, setToDelete] = useState<Carousel | null>(null);

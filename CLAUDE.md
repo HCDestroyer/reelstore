@@ -130,6 +130,11 @@ The same `app/` build also runs in a desktop browser (useful for development and
   overview. The role comes from `/api/admin/me` (the server is the authority; the UI only hides things).
 - A 401 from any call signs the user out; expired stored sessions never reach the network. Destructive actions (delete media,
   playlist, token, group, user, category) always ask first and say what else changes.
+- **Overlays and Back** (`hooks/useBackToClose.ts`): every menu, sheet and dialog adds one history entry while open, and the phone's Back closes it (only the top
+  one) instead of leaving the page; closing it any other way takes the entry out again. Links in the phone menu use `location.replace`. New overlays call the hook
+  (`ResponsiveOverlay` already does; an `AlertDialog` needs the one line after its `useOverlayState`). Bottom sheets stay above the keyboard (`hooks/useKeyboardInset.ts`:
+  `--rs-kb`, `--rs-vvh`, and the typed field is scrolled to the middle) - only seen with Chromium here, not with a real keyboard. `PageHeader` keeps the title >= 14 rem so
+  buttons wrap below it (tested at 390 px).
 - The session token is also the credential for previews: `<img>`/`<video>` cannot send headers, so `/media/*` accepts it in
   `?token=` (and only serves what that user may see).
 - Uploads send the raw file with `PUT /api/admin/media?name=[&category=]` (XHR for progress), one at a time.
@@ -352,6 +357,9 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - **Settings screen** (`ui/SettingsActivity.kt`): system bars are shown there and the content is laid out between them (the player is immersive: `ui/SystemBars.kt`);
   header fixed; the keyboard hides the navigation island and the field scrolls above the save island; dialogs share the `RsDialog` theme; a view can only have one
   parent (keep the result of an action as data and rebuild the view on every render: a reused view crashed the app).
+- **Remote-control details** (`Rs.focusable`, `SettingsActivity.linkActionFocus`): the focus ring is two-tone and the control grows 3 %, so no parent may clip it
+  (`island()`/`card()` set `clipToPadding = false`); DOWN from the last control of a page goes to the save island (explicit `nextFocusDown`), not to "Volver";
+  the side navigation has elevation above the page (otherwise the page paints over its shadow) and a margin on every side; a switch has a grey track when off and a ring.
 - **Android TV**: leanback launcher and banner, remote keys in the player (Menu or long OK opens the settings; with "show controls" the D-pad and media keys drive it),
   focus rings (`Rs.focusable`), overscan margins, orientation not locked.
 - **Kiosk lock** (`ui/Kiosk.kt`, `KioskAdminReceiver`, `core/Kiosk.kt`): lock task mode (no Home, Recents or status bar) for a dedicated tablet. Android only allows it when the

@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useState } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
 import { Eye, Pencil, Plus, Radio, Trash2 } from "lucide-react";
@@ -22,6 +23,7 @@ export function StreamsPage() {
   const editor = useOverlayState();
   const preview = useOverlayState();
   const del = useOverlayState();
+  useBackToClose(del.isOpen, del.close);
   const [editing, setEditing] = useState<Stream | undefined>();
   const [previewing, setPreviewing] = useState<Stream | null>(null);
   const [target, setTarget] = useState<Stream | null>(null);

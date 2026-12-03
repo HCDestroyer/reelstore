@@ -1,3 +1,4 @@
+import { useBackToClose } from "../hooks/useBackToClose";
 import { useCallback, useMemo, useRef, useState, type DragEvent } from "react";
 import { AlertDialog, Button, Card, Checkbox, Chip, ProgressBar, SearchField, toast, useOverlayState } from "@heroui/react";
 import { FolderCog, ListChecks, Share2, Trash2, UploadCloud, X } from "lucide-react";
@@ -48,6 +49,7 @@ export function MediaPage() {
   const detailDialog = useOverlayState();
   const categoryDialog = useOverlayState();
   const deleteDialog = useOverlayState();
+  useBackToClose(deleteDialog.isOpen, deleteDialog.close);
   const shareDialog = useOverlayState();
   const input = useRef<HTMLInputElement>(null);
   const reloadMedia = media.reload;
