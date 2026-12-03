@@ -50,6 +50,8 @@ pub struct Layer {
     error: Option<String>,
     ended: bool,
     buffering_since: u64,
+    /// When (ms) the layer first had a picture to show; 0 = not yet (a live stream warms up from here).
+    first_frame_at: u64,
     playing: bool,
     sound: bool,
     rendered: bool,
@@ -83,6 +85,7 @@ impl Layer {
             error: None,
             ended: false,
             buffering_since: 0,
+            first_frame_at: 0,
             playing: false,
             sound: false,
             rendered: false,
@@ -173,7 +176,15 @@ impl Layer {
             return;
         }
         let has_size = video.mpv.get("video-params/w").and_then(|w| w.parse::<u32>().ok()).is_some_and(|w| w > 0);
-        self.ready = has_size && self.rendered;
+        if has_size && self.rendered && self.first_frame_at == 0 {
+            self.first_frame_at = now;
+        }
+        // A live stream counts as ready once it has actually played a moment (a buffer behind it), not at its first frame: showing it
+        // earlier froze the picture while it buffered. If it never warms up it is accepted after a few seconds anyway.
+        let warm = self.kind != Kind::Stream
+            || video.mpv.get("time-pos").and_then(|t| t.parse::<f64>().ok()).is_some_and(|t| t >= 1.5)
+            || (self.first_frame_at > 0 && now.saturating_sub(self.first_frame_at) >= 3000);
+        self.ready = has_size && self.rendered && warm;
         if self.kind == Kind::File && video.mpv.get("eof-reached").as_deref() == Some("yes") {
             self.ended = true;
         }
@@ -322,6 +333,15 @@ impl Slot for Layer {
         }
     }
 
+    fn remaining_ms(&self) -> Option<u64> {
+        let video = self.video.as_ref()?;
+        if self.kind != Kind::File {
+            return None;
+        }
+        let secs = video.mpv.get("time-remaining")?.parse::<f64>().ok()?;
+        Some((secs.max(0.0) * 1000.0) as u64)
+    }
+
     fn restart(&mut self) {
         self.ended = false;
         if let (Some(video), true) = (&self.video, matches!(self.kind, Kind::File | Kind::Stream)) {
@@ -343,6 +363,7 @@ impl Slot for Layer {
         self.error = None;
         self.ended = false;
         self.buffering_since = 0;
+        self.first_frame_at = 0;
         self.playing = false;
         self.rendered = false;
     }
@@ -437,6 +458,9 @@ impl Slot for SharedSlot {
     }
     fn is_ready(&self) -> bool {
         locked!(self).is_ready()
+    }
+    fn remaining_ms(&self) -> Option<u64> {
+        locked!(self).remaining_ms()
     }
     fn failed(&self) -> bool {
         locked!(self).failed()

@@ -302,3 +302,27 @@ fn an_empty_playlist_clears_the_screen() {
     assert!(c.front_item().is_none());
     assert!(c.tick(5100).contains(&Event::Idle(true)));
 }
+
+#[test]
+fn a_waiting_stream_is_opened_again_shortly_before_its_turn() {
+    let mut c = controller();
+    let t = show_first(&mut c, playlist(vec![image("a", 'a', 30_000), stream("s")], fade()));
+    let at = c.slots().iter().position(|s| s.item.as_ref().is_some_and(|i| i.is_stream())).expect("the stream waits underneath");
+    assert_eq!(c.slots()[at].prepared.len(), 1);
+    c.slots_mut()[at].ready = true; // it came up and waits (a stream that never comes up is skipped after 8 s)
+    c.tick(t + 10_000); // about 20 s to go: a source opened now would be stale by its turn
+    assert_eq!(c.slots()[at].prepared.len(), 1);
+    c.tick(t + 22_000); // under 9 s to go: it is opened again, at the live edge
+    assert_eq!(c.slots()[at].prepared.len(), 2);
+    c.tick(t + 23_000);
+    assert_eq!(c.slots()[at].prepared.len(), 2, "only once");
+}
+
+#[test]
+fn a_waiting_file_is_never_reopened() {
+    let mut c = controller();
+    let t = show_first(&mut c, playlist(vec![image("a", 'a', 30_000), image("b", 'b', 30_000)], fade()));
+    let at = c.slots().iter().position(|s| s.item.is_some() && s.prepared.len() == 1 && s.playing == false).expect("the next picture waits");
+    c.tick(t + 25_000);
+    assert_eq!(c.slots()[at].prepared.len(), 1);
+}

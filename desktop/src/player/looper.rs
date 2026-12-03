@@ -19,6 +19,9 @@ pub const STALL_MS: u64 = 12_000;
 pub const BROKEN_AFTER_MS: u64 = 4_000;
 pub const DEAD_STREAM_MS: u64 = 60_000;
 pub const DEAD_RETRY_MS: u64 = 15_000;
+/// A live stream waiting hidden is opened again this long before it is due: a source opened long before drifts away from the live edge and
+/// may have stalled in the meantime, and the picture then freezes right when it appears.
+pub const STREAM_REFRESH_LEAD_MS: u64 = 9_000;
 
 /// Where a layer reads its media from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +54,10 @@ pub trait Slot {
     /// Since when (ms) the layer has been buffering after playing; 0 = not buffering.
     fn buffering_since(&self) -> u64;
     fn status(&self) -> String;
+    /// How long (ms) the item on screen still has to play, when the layer knows (a video does; a picture's time is the loop's).
+    fn remaining_ms(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// What the host (the window) has to know.
@@ -92,6 +99,8 @@ pub struct Controller<S: Slot> {
     pending: Option<usize>,
     pending_index: usize,
     pending_since: u64,
+    /// The waiting stream was already opened again close to its time (see `STREAM_REFRESH_LEAD_MS`).
+    pending_refreshed: bool,
     anim: Option<Anim>,
     force_advance: bool,
     paused: bool,
@@ -115,6 +124,7 @@ impl<S: Slot> Controller<S> {
             pending: None,
             pending_index: 0,
             pending_since: 0,
+            pending_refreshed: false,
             anim: None,
             force_advance: false,
             paused: false,
@@ -191,6 +201,7 @@ impl<S: Slot> Controller<S> {
         self.pending = Some(slot);
         self.pending_index = idx;
         self.pending_since = now;
+        self.pending_refreshed = false;
         if immediate {
             self.force_advance = true;
         }
@@ -332,6 +343,23 @@ impl<S: Slot> Controller<S> {
         }
         if self.force_advance {
             due = true;
+        }
+        // 1b. A waiting live stream is opened again shortly before its turn, so it is at the live edge and warm when it shows.
+        if let (Some(w), Some(item), Some(s), true) = (self.pending, self.pending.and_then(|p| self.slots[p].item()), shown, !self.pending_refreshed && !self.paused && !self.transitioning()) {
+            if item.is_stream() && item.carousel_id != PRIORITY_CAROUSEL {
+                let remaining = match shown_item.as_ref() {
+                    Some(f) if f.is_video() => self.slots[s].remaining_ms(),
+                    Some(f) if f.is_image() => Some(f.duration_ms.saturating_sub(now.saturating_sub(self.front_started_at))),
+                    _ => None,
+                };
+                if remaining.is_some_and(|r| r <= STREAM_REFRESH_LEAD_MS) {
+                    let source = (self.source_for)(&item);
+                    let sound = (self.sound)();
+                    self.slots[w].prepare(&item, source, sound);
+                    self.pending_since = now;
+                    self.pending_refreshed = true;
+                }
+            }
         }
         // 2. The next layer: ready, failed or taking too long.
         let waiting = self.pending;

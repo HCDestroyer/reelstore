@@ -3,6 +3,7 @@
 use super::icons::{self, Icon};
 use super::theme::{c, Theme};
 use crate::core::draft::Section;
+use crate::i18n;
 use eframe::egui::{self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Response, RichText, Sense, Shadow, Stroke, Ui, Vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,10 +142,26 @@ pub fn text_row(ui: &mut Ui, t: &Theme, label: &str, help_text: Option<&str>, va
     label_with_tag(ui, t, label, changed);
     let stroke = if error.is_some() { Stroke::new(2.0, c(t.p.danger)) } else if changed { Stroke::new(2.0, c(t.p.focus)) } else { Stroke::new(1.5, c(t.p.muted)) };
     let mut edit_changed = false;
+    // A secret (the token) is hidden by default and egui refuses to copy from a hidden field: "Mostrar" reveals it and "Copiar" puts it
+    // on the clipboard either way.
+    #[allow(deprecated)]
+    let reveal_id = egui::Id::new(("reveal-secret", label));
+    let revealed = password && ui.data(|d| d.get_temp::<bool>(reveal_id)).unwrap_or(false);
     Frame::new().fill(c(t.p.field_background)).stroke(stroke).corner_radius(CornerRadius::same(15)).inner_margin(Margin::symmetric(14, 6)).show(ui, |ui| {
-        let edit = egui::TextEdit::singleline(value).hint_text(hint).password(password).frame(egui::Frame::NONE).desired_width(f32::INFINITY).text_color(c(t.p.field_foreground));
+        let edit = egui::TextEdit::singleline(value).hint_text(hint).password(password && !revealed).frame(egui::Frame::NONE).desired_width(f32::INFINITY).text_color(c(t.p.field_foreground));
         edit_changed = ui.add(edit).changed();
     });
+    if password {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if secondary_button(ui, if revealed { i18n::SECRET_HIDE } else { i18n::SECRET_SHOW }).clicked() {
+                ui.data_mut(|d| d.insert_temp(reveal_id, !revealed));
+            }
+            if ui.add_enabled(!value.is_empty(), egui::Button::new(i18n::COPY)).clicked() {
+                ui.ctx().copy_text(value.clone());
+            }
+        });
+    }
     if let Some(e) = error {
         ui.label(RichText::new(e).color(c(t.p.danger)).size(12.5));
     }

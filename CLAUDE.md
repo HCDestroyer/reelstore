@@ -395,6 +395,8 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
   Some systems ignore the full-screen request (on Windows the window stayed small and borderless), so `keep_fullscreen` asks again once and then covers the monitor by hand (`fs_manual`).
   Never draw an icon with a font symbol (⏮ ⏸ ⏭ ⌫ ...): the fonts egui ships lack them and Windows showed empty squares. The controls, the window buttons and the PIN backspace are drawn with shapes.
   The mpv layers get small read-ahead caches and 2 decoder threads, and pictures are scaled to at most 3840 px, to keep memory down (two libmpv instances are kept alive on purpose).
+  A live stream waiting hidden is opened AGAIN when the item on screen has under 9 s left (`STREAM_REFRESH_LEAD_MS`, `Slot::remaining_ms`) and only counts as ready after it has played ~1.5 s
+  (`time-pos`; accepted anyway 3 s after its first frame): a source opened long before drifted from the live edge and froze when it appeared. The token field has Mostrar / Copiar (egui cannot copy from a hidden field).
   A Windows release build uses `windows_subsystem = "windows"` (no console beside it; the logs are only seen in debug builds).
   `REELSTORE_BAR=1` forces the bar (Xvfb has no window manager; `display.e2e.cjs` checks the bar and its Close button).
   **Not verified on Windows**: that leaving full screen restores the title bar there, and the manual cover.
