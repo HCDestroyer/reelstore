@@ -50,11 +50,27 @@ class Rs(val ctx: Context) {
     fun <V : View> focusable(view: V, radiusDp: Float): V {
         view.isFocusable = true
         view.foreground = android.graphics.drawable.StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), shape(0, radiusDp, c(R.color.rs_focus), 3))
+            addState(intArrayOf(android.R.attr.state_focused), focusRing(radiusDp))
             addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
+        }
+        // A button also grows a little: with a remote, "which one is selected" must be obvious from across the room.
+        if (view !is EditText) {
+            view.setOnFocusChangeListener { v, hasFocus -> v.animate().scaleX(if (hasFocus) 1.04f else 1f).scaleY(if (hasFocus) 1.04f else 1f).setDuration(120).start() }
         }
         return view
     }
+
+    /**
+     * The focus ring: a thick outer line in the text colour (dark in light mode, white in dark mode) and a thin inner line in the
+     * surface colour, so it stands out on a pale card, on the violet gradient and on a dark scrim alike.
+     */
+    fun focusRing(radiusDp: Float): android.graphics.drawable.Drawable =
+        android.graphics.drawable.LayerDrawable(
+            arrayOf(
+                shape(0, radiusDp, c(R.color.rs_foreground), 3),
+                shape(0, maxOf(0f, radiusDp - 3f), c(R.color.rs_surface), 2),
+            ),
+        ).apply { setLayerInset(1, dp(3), dp(3), dp(3), dp(3)) }
 
     fun shape(fill: Int, radiusDp: Float, stroke: Int = 0, strokeDp: Int = 0): GradientDrawable =
         GradientDrawable().apply {
@@ -284,7 +300,7 @@ class Rs(val ctx: Context) {
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(s: android.text.Editable?) = onChange(s?.toString() ?: "")
             })
-        }
+        }.also { focusable(it, 15f) }
 
     /** Fields must be visible from the sofa: on a TV the outline is the muted colour, not the faint border. */
     private fun fieldStroke(): Int = if (isTv) c(R.color.rs_muted) else c(R.color.rs_border)
