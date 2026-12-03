@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Alert, Chip, Modal, Spinner, type UseOverlayStateReturn } from "@heroui/react";
+import { Chip, Modal, Spinner, type UseOverlayStateReturn } from "@heroui/react";
 import { fmt, t } from "../i18n/es";
 import { previewUrl } from "../streams";
 import { useSession } from "../store/session";
 import type { Stream } from "../types";
 import { LiveVideo, type LiveState } from "./LiveVideo";
+import { RsAlert } from "./rs/RsAlert";
 
 /** Watch a stream in the panel (a server-converted one takes a few seconds to start the first time). */
 export function StreamPreview({ state, stream }: { state: UseOverlayStateReturn; stream: Stream | null }) {
@@ -47,11 +48,7 @@ function Body({ stream }: { stream: Stream }) {
         </div>
       )}
       {status.state === "error" ? (
-        <Alert status="danger">
-          <Alert.Content>
-            <Alert.Description>{fmt(t.preview.liveError, { detail: status.detail ?? "—" })}</Alert.Description>
-          </Alert.Content>
-        </Alert>
+        <RsAlert kind="danger" title={fmt(t.preview.liveError, { detail: status.detail ?? "—" })} />
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5">
         <Chip size="sm">{stream.protocol ? t.streams.proto[stream.protocol] : "?"}</Chip>

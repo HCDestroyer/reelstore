@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertDialog, Alert, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
+import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
 import { Eye, Pencil, Plus, Radio, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
@@ -11,6 +11,7 @@ import { useSession } from "../store/session";
 import { priorityBadge } from "../priority";
 import { maskUrl } from "../streams";
 import type { Stream } from "../types";
+import { RsAlert } from "../components/rs/RsAlert";
 
 export function StreamsPage() {
   const isAdmin = useSession((s) => s.user?.role === "admin");
@@ -55,19 +56,10 @@ export function StreamsPage() {
       />
 
       {caps && !caps.ffmpeg ? (
-        <Alert status="warning">
-          <Alert.Content>
-            <Alert.Title>{t.streams.noFfmpeg}</Alert.Title>
-            <Alert.Description>{t.streams.noFfmpegHelp}</Alert.Description>
-          </Alert.Content>
-        </Alert>
+        <RsAlert kind="warning" title={t.streams.noFfmpeg}>{t.streams.noFfmpegHelp}</RsAlert>
       ) : null}
       {caps?.ffmpeg && !caps.protocols.srt ? (
-        <Alert status="warning">
-          <Alert.Content>
-            <Alert.Description>{t.streams.noSrt}</Alert.Description>
-          </Alert.Content>
-        </Alert>
+        <RsAlert kind="warning" title={t.streams.noSrt} />
       ) : null}
 
       {streams.loading && !streams.data ? <Loading /> : null}

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@heroui/styles";
+@import "../../../design/theme.css";
 
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);

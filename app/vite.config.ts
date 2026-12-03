@@ -6,6 +6,8 @@ import tailwindcss from "@tailwindcss/vite";
 // web server, from a sub-path and from the Capacitor WebView.
 export default defineConfig({
   base: "./",
+  // The theme lives in ../design (shared by the player and the panel).
+  server: { fs: { allow: [".."] } },
   plugins: [react(), tailwindcss()],
   build: {
     // Android 7 WebViews are Chrome 74: syntax is lowered to what they run (optional chaining, ??, class fields...).

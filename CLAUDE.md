@@ -327,13 +327,15 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 
 ## Design system ("Cine") and settings behaviour
 
-- **One source for colours**: `app/src/styles/theme.css` overrides HeroUI's variables (light and dark) and defines the brand tokens (`--rs-*`:
+- The admin panel uses the same theme, an island sidebar (a floating bar on a phone) with one hue per page, and `RsAlert` instead of HeroUI `Alert`.
+
+- **One source for colours**: `design/theme.css` (imported by the player and the panel) overrides HeroUI's variables (light and dark) and defines the brand tokens (`--rs-*`:
   gradients, island shadow, alert colours, one colour per settings section). `design/extract-tokens.cjs` reads the resolved values from the built
   app into `design/tokens.json`; `design/generate.cjs` writes Android resources (`tokens_colors.xml`, `tokens_dimens.xml`) and `design/generated/tokens.rs`.
   Never edit the generated files; `node design/generate.cjs --check` (CI `design.yml`) fails when they are stale. The design catalogue is the
   "ReelStore Design" artifact (concept, components, settings, Android, PIN).
 - **Contrast rule**: filled controls use the solid tone (accent `#5b4bf0`, danger) so white text keeps 4.5:1; the vivid tone is for focus, gradients, tints.
-- **Reusable components**: web `app/src/components/rs/` (`Island`, `RsAlert`, `SectionBadge`, `PinPad`, `PinSheet`); native `ui/rs/Rs.kt` (`Rs` builders) and
+- **Reusable components**: shared sources in `design/ui/` (`Island`, `RsAlert`, `HueBadge`), copied by `node design/sync-ui.cjs` into `app/src/components/rs/` and `admin/src/components/rs/` (never edit the copies; CI checks them); player-only: `SectionBadge`, `PinPad`, `PinSheet`; native `ui/rs/Rs.kt` (`Rs` builders) and
   `ui/rs/PinDialog.kt`. A new screen uses these, not ad-hoc styles.
 - **Settings are a draft** (web `pages/SettingsPage.tsx` + `core/draft.ts`, native `ui/SettingsActivity.kt` + `core/SettingsDraft.kt`): sections are pages
   (Estado, Conexión, Contenido, Reproducción, Dispositivo, Seguridad); nothing is applied until "Guardar cambios"; "Descartar" restores; leaving with

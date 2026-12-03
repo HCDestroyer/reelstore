@@ -1,9 +1,9 @@
 name: Design tokens
 
-# The files generated from design/tokens.json (Android resources, Rust constants) must be up to date.
+# The files generated from design/tokens.json (Android resources, Rust constants) and the shared UI copies must be up to date.
 on:
   push:
-    paths: ["design/**", "native/app/src/main/res/values*/tokens_*.xml", ".github/workflows/design.yml"]
+    paths: ["design/**", "native/app/src/main/res/values*/tokens_*.xml", "app/src/components/rs/**", "admin/src/components/rs/**", ".github/workflows/design.yml"]
   workflow_dispatch:
 
 jobs:
@@ -15,3 +15,4 @@ jobs:
         with:
           node-version: 22
       - run: node design/generate.cjs --check
+      - run: node design/sync-ui.cjs --check

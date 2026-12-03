@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Checkbox, CheckboxGroup, Chip, Input, Label, Switch, TextField, toast, type UseOverlayStateReturn } from "@heroui/react";
+import { Button, Checkbox, CheckboxGroup, Chip, Input, Label, Switch, TextField, toast, type UseOverlayStateReturn } from "@heroui/react";
 import { Plug } from "lucide-react";
 import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
@@ -9,6 +9,7 @@ import type { DeviceToken, Group, PriorityInterrupt, PriorityMode, PriorityTarge
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
 import { SelectField } from "./SelectField";
 import { ShareGroups } from "./ShareGroups";
+import { RsAlert } from "./rs/RsAlert";
 
 interface Props {
   state: UseOverlayStateReturn;
@@ -144,19 +145,10 @@ function Form({ state, stream, groups, capabilities, onSaved }: Props) {
         ) : null}
 
         {needsFfmpeg ? (
-          <Alert status="warning">
-            <Alert.Content>
-              <Alert.Title>{t.streams.noFfmpeg}</Alert.Title>
-              <Alert.Description>{t.streams.noFfmpegHelp}</Alert.Description>
-            </Alert.Content>
-          </Alert>
+          <RsAlert kind="warning" title={t.streams.noFfmpeg}>{t.streams.noFfmpegHelp}</RsAlert>
         ) : null}
         {needsSrt ? (
-          <Alert status="warning">
-            <Alert.Content>
-              <Alert.Description>{t.streams.noSrt}</Alert.Description>
-            </Alert.Content>
-          </Alert>
+          <RsAlert kind="warning" title={t.streams.noSrt} />
         ) : null}
 
         <div className="flex flex-col gap-2">
@@ -167,11 +159,7 @@ function Form({ state, stream, groups, capabilities, onSaved }: Props) {
             </Button>
           </div>
           {result ? (
-            <Alert status={result.ok ? "success" : "danger"}>
-              <Alert.Content>
-                <Alert.Description>{result.ok ? t.streams.testOk : fmt(t.streams.testFail, { detail: result.error ?? "—" })}</Alert.Description>
-              </Alert.Content>
-            </Alert>
+            <RsAlert kind={result.ok ? "success" : "danger"} title={result.ok ? t.streams.testOk : fmt(t.streams.testFail, { detail: result.error ?? "—" })} />
           ) : null}
         </div>
 

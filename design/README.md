@@ -5,12 +5,12 @@ This folder is meant to move to its own repository once it is mature; until then
 
 ## Status
 
-The approved design (artifact "ReelStore Design") is implemented in the web settings, the web PIN gate and the native Android settings and PIN dialog. Not yet: the admin panel (`admin/`) still uses HeroUI's default look; the Rust desktop player does not exist yet.
+The approved design (artifact "ReelStore Design") is implemented in the web settings, the web PIN gate and the native Android settings and PIN dialog. The admin panel uses the same theme (`design/theme.css`), island navigation and alerts. Not yet: the Rust desktop player does not exist.
 
 ## Direction of the data
 
 ```
-HeroUI theme (web, the reference)
+HeroUI theme overridden in design/theme.css (the reference)
    └─ design/extract-tokens.cjs   (browser resolves every colour to sRGB, lengths to px)
         └─ design/tokens.json     <- committed, generated; do not edit by hand
              └─ design/generate.cjs

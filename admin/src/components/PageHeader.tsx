@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Alert, Button, Spinner } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import { fmt, t } from "../i18n/es";
+import { RsAlert } from "./rs/RsAlert";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle: string; actions?: ReactNode }) {
   return (
@@ -24,13 +25,14 @@ export function Loading() {
 
 export function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
   return (
-    <Alert status="danger">
-      <Alert.Content>
-        <Alert.Description>{fmt(t.common.loadFailed, { detail: error.message })}</Alert.Description>
-      </Alert.Content>
-      <Button size="sm" variant="secondary" onPress={onRetry}>
-        {t.common.retry}
-      </Button>
-    </Alert>
+    <RsAlert
+      kind="danger"
+      title={fmt(t.common.loadFailed, { detail: error.message })}
+      action={
+        <Button size="sm" variant="secondary" onPress={onRetry}>
+          {t.common.retry}
+        </Button>
+      }
+    />
   );
 }

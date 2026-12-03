@@ -15,6 +15,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
   },
   // `npm run dev` talks to a server started with `cd server && npm start` on :8080.
-  server: { proxy: { "/api": "http://127.0.0.1:8080", "/media": "http://127.0.0.1:8080" } },
+  // The theme lives in ../design (shared by the player and the panel), so the dev server may read it.
+  server: { fs: { allow: [".."] }, proxy: { "/api": "http://127.0.0.1:8080", "/media": "http://127.0.0.1:8080" } },
   test: { environment: "node", include: ["src/**/*.test.ts"] },
 });
