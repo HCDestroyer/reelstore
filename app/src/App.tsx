@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@heroui/react";
 import { startEngine } from "./core/engine";
+import { setImmersive } from "./core/kiosk";
 import { keepScreenAwake, lockOrientation, unlockOrientation } from "./core/native";
 import { buildPlaylist } from "./core/playlist";
 import { activePriority, effectivePlaylist, PRIORITY_RETRY_MS, priorityPlayItem, takeoverChange } from "./core/priority";
@@ -48,6 +49,10 @@ export default function App() {
 
   useEffect(() => startEngine(), []);
   useEffect(() => keepScreenAwake(), []);
+  // The player owns the whole display; the settings and the PIN pad keep the system bars.
+  useEffect(() => {
+    void setImmersive(screen === "player");
+  }, [screen]);
   useEffect(() => {
     if (screen === "player") void lockOrientation(settings.orientation);
     else void unlockOrientation();

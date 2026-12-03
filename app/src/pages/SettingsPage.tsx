@@ -190,7 +190,8 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
       <Nav page={page} onPage={setPage} dirty={dirtySections} onBack={requestBack} />
 
       <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 pb-52 pt-5 lg:px-6 lg:pb-32">
-        <div className="flex items-start gap-3">
+        {/* The header stays put while the page scrolls (negative margins let its background reach the screen edges). */}
+        <header className="sticky top-0 z-10 -mx-4 flex items-start gap-3 border-b border-[var(--border)] bg-[var(--background)] px-4 pb-3 pt-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:pt-0">
           <SectionBadge section={page} size={40} />
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-bold tracking-tight">{t.settings.sections[page]}</h1>
@@ -199,7 +200,7 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
           <Button variant="secondary" className="lg:hidden" onPress={requestBack} isDisabled={!settings.serverUrl} aria-label={t.settings.back}>
             <ArrowLeft size={18} aria-hidden />
           </Button>
-        </div>
+        </header>
         {!settings.serverUrl ? <RsAlert kind="info" title={t.settings.backNeedsServer} /> : null}
 
         {page === "estado" ? (

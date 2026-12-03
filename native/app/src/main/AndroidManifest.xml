@@ -30,7 +30,7 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.SettingsActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <!-- Opens the player after boot when "start on boot" is on. -->
         <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true">

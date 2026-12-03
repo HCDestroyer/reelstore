@@ -15,6 +15,7 @@ interface KioskPlugin {
   getState(): Promise<KioskState>;
   setAutostart(options: { enabled: boolean }): Promise<KioskState>;
   requestOverlayPermission(): Promise<void>;
+  setImmersive(options: { enabled: boolean }): Promise<void>;
 }
 
 const Kiosk = registerPlugin<KioskPlugin>("Kiosk");
@@ -49,4 +50,9 @@ export async function setAutostart(enabled: boolean): Promise<KioskState | null>
 /** Opens the Android screen where the permission is granted; the state must be read again when the person comes back. */
 export async function requestOverlayPermission(): Promise<void> {
   if (isNative()) await Kiosk.requestOverlayPermission().catch(() => {});
+}
+
+/** The player hides the status and navigation bars (immersive); the settings need them back so their header and footer are not covered. */
+export async function setImmersive(enabled: boolean): Promise<void> {
+  if (isNative()) await Kiosk.setImmersive({ enabled }).catch(() => {});
 }

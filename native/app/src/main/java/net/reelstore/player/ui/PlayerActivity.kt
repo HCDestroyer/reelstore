@@ -16,9 +16,6 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -60,7 +57,6 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         @Suppress("DEPRECATION")
         window.addFlags(
@@ -122,11 +118,19 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
         if (hasFocus) hideSystemBars()
     }
 
+    /** Immersive, and again whenever the bars show up (a swipe, a dialog closing, the settings screen going away). */
+    @Suppress("DEPRECATION")
     private fun hideSystemBars() {
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        applySystemBars(true)
+        window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
+            if (visibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION == 0) {
+                handler.removeCallbacks(rehide)
+                handler.postDelayed(rehide, 1500)
+            }
+        }
     }
+
+    private val rehide = Runnable { applySystemBars(true) }
 
     private fun applySettings() {
         val s = app.settings

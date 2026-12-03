@@ -14,6 +14,9 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
@@ -56,18 +59,22 @@ class SettingsActivity : AppCompatActivity() {
     private var justSaved = false
     private val invalid = mutableSetOf<DraftKey>()
     private val updaters = mutableListOf<() -> Unit>()
-    private var testResult: View? = null
+    /** What the last connection test said; the notice is built fresh on every render (a view cannot be reinserted under a new parent). */
+    private var testOutcome: Triple<Kind, String, String>? = null
 
     private lateinit var pageHost: LinearLayout
     private lateinit var navSide: FrameLayout
     private lateinit var navBottom: FrameLayout
     private lateinit var actionSlot: FrameLayout
     private lateinit var scroll: ScrollView
+    private lateinit var headerHost: FrameLayout
     private var wide = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.SettingsTheme)
+        // The settings are a normal screen: system bars shown, content laid out between them (the player hides them).
+        applySystemBars(false)
         rs = Rs(this)
         saved = app.settings.toDraft()
         draft = saved
@@ -76,6 +83,11 @@ class SettingsActivity : AppCompatActivity() {
         title = getString(R.string.settings_title)
 
         setContentView(buildRoot())
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !night
+            isAppearanceLightNavigationBars = !night
+        }
         render()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -86,18 +98,43 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        applySystemBars(false)
+    }
+
     // ---------------------------------------------------------------- frame
     private fun buildRoot(): View {
         val root = FrameLayout(this).apply { setBackgroundColor(rs.c(R.color.rs_background)) }
+        // Android 15 forces edge-to-edge and older ROMs sometimes keep a bar over the content: whatever the system says the
+        // bars cover, the screen keeps clear of it (top for the status bar, bottom for the navigation buttons, sides for a notch).
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
         pageHost = rs.lin()
         scroll = ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
             setPadding(0, 0, 0, rs.dp(if (wide) 120 else 200))
+            // Side space: at least 16 dp, and more on wide screens so the content never gets wider than 720 dp and stays centred.
             addView(FrameLayout(context).apply {
-                addView(pageHost, FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels, rs.dp(720)), rs.wrap, Gravity.CENTER_HORIZONTAL).apply { setMargins(rs.dp(16), rs.dp(16), rs.dp(16), 0) })
+                addView(pageHost, FrameLayout.LayoutParams(rs.match, rs.wrap))
+                addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+                    val side = maxOf(rs.dp(16), (right - left - rs.dp(720)) / 2)
+                    if (v.paddingLeft != side) v.setPadding(side, rs.dp(8), side, 0)
+                }
             })
         }
+        // The header stays put while the page scrolls under it.
+        headerHost = FrameLayout(this).apply { setBackgroundColor(rs.c(R.color.rs_background)) }
+        val column = rs.lin()
+        column.addView(headerHost, rs.lp(rs.match, rs.wrap))
+        column.addView(View(this).apply { setBackgroundColor(rs.c(R.color.rs_separator)) }, rs.lp(rs.match, rs.dp(1)))
+        column.addView(scroll, rs.lp(rs.match, 0, 1f))
+
         navSide = FrameLayout(this)
         navBottom = FrameLayout(this)
         actionSlot = FrameLayout(this)
@@ -106,12 +143,12 @@ class SettingsActivity : AppCompatActivity() {
             val row = rs.lin(false)
             row.addView(navSide, rs.lp(rs.dp(264), rs.match).apply { setMargins(rs.dp(16), rs.dp(16), 0, rs.dp(16)) })
             val content = FrameLayout(this)
-            content.addView(scroll, FrameLayout.LayoutParams(rs.match, rs.match))
+            content.addView(column, FrameLayout.LayoutParams(rs.match, rs.match))
             content.addView(actionSlot, FrameLayout.LayoutParams(rs.wrap, rs.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = rs.dp(24) })
             row.addView(content, rs.lp(0, rs.match, 1f))
             root.addView(row, FrameLayout.LayoutParams(rs.match, rs.match))
         } else {
-            root.addView(scroll, FrameLayout.LayoutParams(rs.match, rs.match))
+            root.addView(column, FrameLayout.LayoutParams(rs.match, rs.match))
             val bottom = rs.lin().apply { gravity = Gravity.BOTTOM }
             bottom.addView(actionSlot, rs.lp(rs.match, rs.wrap).apply { setMargins(rs.dp(16), 0, rs.dp(16), rs.dp(12)) })
             bottom.addView(navBottom, rs.lp(rs.match, rs.dp(64)).apply { setMargins(rs.dp(16), 0, rs.dp(16), rs.dp(12)) })
@@ -224,14 +261,22 @@ class SettingsActivity : AppCompatActivity() {
     private fun goTo(s: Section) {
         if (s == section) return
         section = s
-        testResult = null
+        testOutcome = null
         render()
         scroll.scrollTo(0, 0)
     }
 
     // ---------------------------------------------------------------- actions
+    private fun hideKeyboard() {
+        currentFocus?.let { v ->
+            v.clearFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+        }
+    }
+
     private fun save() {
         if (!canSave) return
+        hideKeyboard()
         app.settings.apply(draft)
         saved = app.settings.toDraft()
         draft = saved
@@ -243,6 +288,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun discard() {
+        hideKeyboard()
         draft = saved
         invalid.clear()
         render()
@@ -266,7 +312,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun renderPage() {
         updaters.clear()
         pageHost.removeAllViews()
-        val header = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val header = rs.lin(false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(rs.dp(16), rs.dp(12), rs.dp(16), rs.dp(12))
+        }
         header.addView(rs.badge(section, 40))
         val titles = rs.lin().apply {
             addView(rs.text(rs.sectionLabel(section), 24f, true))
@@ -278,7 +327,8 @@ class SettingsActivity : AppCompatActivity() {
             back.contentDescription = getString(R.string.back_to_player)
             header.addView(back, rs.lp(rs.dp(48), rs.dp(48)))
         }
-        pageHost.addView(header, rs.lp(rs.match, rs.wrap).apply { bottomMargin = rs.dp(16) })
+        headerHost.removeAllViews()
+        headerHost.addView(header, FrameLayout.LayoutParams(rs.match, rs.wrap))
         if (app.settings.serverUrl.isEmpty()) pageHost.addView(rs.alert(Kind.INFO, getString(R.string.settings_back_needs_server)), rs.lp(rs.match, rs.wrap).apply { bottomMargin = rs.dp(16) })
         when (section) {
             Section.ESTADO -> pageEstado()
@@ -405,7 +455,7 @@ class SettingsActivity : AppCompatActivity() {
         val result = FrameLayout(this)
         box.addView(rs.button(getString(R.string.test_connection), ButtonStyle.SECONDARY, R.drawable.ic_rs_plug) { testConnection(result) }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(20) })
         box.addView(result, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(16) })
-        testResult?.let { result.addView(it) }
+        testOutcome?.let { (kind, title, body) -> result.addView(rs.alert(kind, title, body)) }
         add(rs.card(box))
     }
 
@@ -430,10 +480,9 @@ class SettingsActivity : AppCompatActivity() {
                     Triple(Kind.DANGER, getString(R.string.status_offline), getString(R.string.test_fail, e.message ?: e.javaClass.simpleName))
                 }
             }
-            val alert = rs.alert(view.first, view.second, view.third)
-            testResult = alert
+            testOutcome = view
             host.removeAllViews()
-            host.addView(alert)
+            host.addView(rs.alert(view.first, view.second, view.third))
         }
     }
 

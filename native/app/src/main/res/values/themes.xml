@@ -28,4 +28,18 @@
         <item name="android:textColorPrimary">@color/rs_overlay_foreground</item>
         <item name="colorAccent">@color/rs_accent</item>
     </style>
+
+    <!-- Full-screen translucent window for the PIN pad: it covers the whole display (status and navigation bars included)
+         instead of sitting in the small box Android gives a plain dialog. -->
+    <style name="RsFullDialog" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFrame">@null</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

@@ -47,7 +47,13 @@ data class SyncState(
  * A WebSocket `update` triggers a sync at once; a timer syncs anyway, so a dead socket only delays an update.
  */
 class SyncEngine(private val settings: Settings, private val store: MediaStore, private val dir: File) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(SyncState())
+    val state: StateFlow<SyncState> = _state
+
+    // An unexpected error in a background task is shown as the last error; it must never close the app.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        _state.update { it.copy(status = SyncStatus.OFFLINE, lastError = e.message ?: e.javaClass.simpleName) }
+    })
     private val http = Http { settings.token }
     private val trigger = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
@@ -55,8 +61,6 @@ class SyncEngine(private val settings: Settings, private val store: MediaStore, 
     private var key = ""
     private val manifestFile = File(dir, "manifest.json")
 
-    private val _state = MutableStateFlow(SyncState())
-    val state: StateFlow<SyncState> = _state
 
     val client get() = http.client
 

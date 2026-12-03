@@ -12,6 +12,8 @@ fun normalizeServerUrl(input: String): String {
         val url = URL(value)
         if (url.protocol != "http" && url.protocol != "https") return ""
         if (url.host.isNullOrEmpty()) return ""
+        if (url.port != -1 && url.port !in 1..65535) return ""
+        if (url.host.any { it.isWhitespace() }) return ""
         val port = if (url.port >= 0) ":${url.port}" else ""
         "${url.protocol}://${url.host}$port${url.path.trimEnd('/')}"
     } catch (e: Exception) {

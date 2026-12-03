@@ -62,6 +62,16 @@ public class KioskPlugin extends Plugin {
         call.resolve(state());
     }
 
+    /** The player hides the system bars; the settings show them (see {@link MainActivity#setImmersive}). */
+    @PluginMethod
+    public void setImmersive(PluginCall call) {
+        final boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        if (getActivity() instanceof MainActivity) {
+            getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).setImmersive(enabled));
+        }
+        call.resolve();
+    }
+
     /** Opens the system screen where the person grants "display over other apps" to this app. */
     @PluginMethod
     public void requestOverlayPermission(PluginCall call) {

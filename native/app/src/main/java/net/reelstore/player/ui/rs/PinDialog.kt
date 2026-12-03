@@ -43,7 +43,7 @@ class PinDialog(
     private val gate: PinGate?,
     private val onUse: (String) -> Unit,
     private val onCancel: () -> Unit,
-) : Dialog(context) {
+) : Dialog(context, R.style.RsFullDialog) {
     private val rs = Rs(context)
     private val handler = Handler(Looper.getMainLooper())
     private var value = ""
@@ -59,13 +59,18 @@ class PinDialog(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
+        setCancelable(false)
+        setContentView(build())
+        // Cover the whole display (the content is laid out by this window, not inset by the system), and keep the
+        // owner's system-bar state so an immersive player stays immersive while the PIN is asked.
         window?.apply {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(0f)
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            @Suppress("DEPRECATION")
+            decorView.systemUiVisibility = (ownerActivity ?: (context as? android.app.Activity))?.window?.decorView?.systemUiVisibility ?: 0
         }
-        setCancelable(false)
-        setContentView(build())
         setOnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             when {

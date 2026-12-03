@@ -34,7 +34,14 @@ class UpdateSocket(
         job = scope.launch {
             var attempt = 0
             while (true) {
-                val opened = connectOnce()
+                // A bad address must be a failed attempt, not a crash.
+                val opened = try {
+                    connectOnce()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
                 attempt = if (opened) 0 else attempt + 1
                 onUp(false)
                 delay(reconnectDelay(attempt))

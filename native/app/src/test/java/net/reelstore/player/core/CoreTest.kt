@@ -134,6 +134,9 @@ class UrlsTest {
         assertEquals("http://host:8080", normalizeServerUrl(" host:8080/ "))
         assertEquals("https://a.b", normalizeServerUrl("https://a.b/"))
         assertEquals("", normalizeServerUrl("ftp://a"))
+        assertEquals("", normalizeServerUrl("192.168.1.10:80800"))
+        assertEquals("", normalizeServerUrl("http://exa mple.com"))
+        assertEquals("http://h:65535", normalizeServerUrl("h:65535"))
         assertEquals("", normalizeServerUrl(""))
     }
 
