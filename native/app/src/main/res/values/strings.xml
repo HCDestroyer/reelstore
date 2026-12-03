@@ -194,4 +194,6 @@
     <string name="nav_label">Secciones de ajustes</string>
     <string name="transition_ms_short">Duración de la transición (ms)</string>
     <string name="select_none">Ninguna</string>
+    <string name="err_dns">No se encontró el servidor en la red (%1$s). La app reintenta sola; si sigue igual, revisa el DNS privado y la red del dispositivo.</string>
+    <string name="sync_now">Sincronizar ahora</string>
 </resources>

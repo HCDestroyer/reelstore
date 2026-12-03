@@ -1,18 +1,52 @@
 package net.reelstore.player.data
 
+import android.content.Context
+import android.net.ConnectivityManager
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 class HttpStatusException(val code: Int) : IOException("HTTP $code")
 
+/**
+ * Name resolution that does not give up on the first failure: the system resolver is tried first and, if it cannot find the
+ * host (it happens on a device with several networks, or when the process's default network is stale), every connected
+ * network is asked for the address explicitly. A browser opening the same address uses its own resolver, which is why a
+ * site can open there while the app's lookup fails.
+ */
+class AppDns(private val context: Context) : Dns {
+    @Suppress("DEPRECATION")
+    override fun lookup(hostname: String): List<InetAddress> {
+        try {
+            return Dns.SYSTEM.lookup(hostname)
+        } catch (first: UnknownHostException) {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: throw first
+            for (network in manager.allNetworks) {
+                try {
+                    val found = network.getAllByName(hostname)
+                    if (found.isNotEmpty()) return found.toList()
+                } catch (_: UnknownHostException) {
+                    // Try the next network.
+                } catch (_: SecurityException) {
+                    throw first
+                }
+            }
+            throw first
+        }
+    }
+}
+
 /** All network access of the player goes through here (and `sync/UpdateSocket` for the WebSocket). */
-class Http(private val token: () -> String) {
+class Http(context: Context, private val token: () -> String) {
     val client: OkHttpClient = OkHttpClient.Builder()
+        .dns(AppDns(context.applicationContext))
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

@@ -18,6 +18,6 @@ class ReelStoreApp : Application() {
         super.onCreate()
         settings = Settings(this)
         store = MediaStore(filesDir)
-        sync = SyncEngine(settings, store, filesDir)
+        sync = SyncEngine(this, settings, store, filesDir)
     }
 }

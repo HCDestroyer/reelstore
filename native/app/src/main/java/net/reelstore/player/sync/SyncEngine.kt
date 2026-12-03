@@ -15,6 +15,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import net.reelstore.player.R
 import net.reelstore.player.core.FileItem
 import net.reelstore.player.core.Manifest
 import net.reelstore.player.core.manifestQuery
@@ -46,7 +47,7 @@ data class SyncState(
  * manifest -> download what is missing (size and sha256 checked, a bad file is deleted) -> delete what is no longer used.
  * A WebSocket `update` triggers a sync at once; a timer syncs anyway, so a dead socket only delays an update.
  */
-class SyncEngine(private val settings: Settings, private val store: MediaStore, private val dir: File) {
+class SyncEngine(private val context: android.content.Context, private val settings: Settings, private val store: MediaStore, private val dir: File) {
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state
 
@@ -54,7 +55,7 @@ class SyncEngine(private val settings: Settings, private val store: MediaStore, 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
         _state.update { it.copy(status = SyncStatus.OFFLINE, lastError = e.message ?: e.javaClass.simpleName) }
     })
-    private val http = Http { settings.token }
+    private val http = Http(context) { settings.token }
     private val trigger = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
     private var socket: UpdateSocket? = null
@@ -124,7 +125,8 @@ class SyncEngine(private val settings: Settings, private val store: MediaStore, 
     }
 
     private fun describe(e: Exception): String = when (e) {
-        is HttpStatusException -> if (e.code == 401 || e.code == 403) "El servidor rechazó el token (${e.code})" else "HTTP ${e.code}"
+        is HttpStatusException -> if (e.code == 401 || e.code == 403) context.getString(R.string.test_auth) + " (${e.code})" else "HTTP ${e.code}"
+        is java.net.UnknownHostException -> context.getString(R.string.err_dns, settings.serverUrl)
         else -> e.message ?: e.javaClass.simpleName
     }
 

@@ -477,6 +477,7 @@ class SettingsActivity : AppCompatActivity() {
         row(getString(R.string.status_last_sync), rs.text(if (state.lastSyncAt == 0L) getString(R.string.status_never) else DateUtils.getRelativeTimeSpanString(state.lastSyncAt, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString(), 14f))
         row(getString(R.string.status_stored), rs.text(getString(R.string.status_stored_value, state.ready.size, Formatter.formatShortFileSize(this, app.store.totalBytes())), 14f))
         add(rs.card(rows))
+        add(rs.button(getString(R.string.sync_now), ButtonStyle.SECONDARY, R.drawable.ic_rs_rotate) { app.sync.syncNow() }, 12)
         state.lastError?.let { add(rs.alert(Kind.DANGER, getString(R.string.status_last_error), it), 16) }
     }
 
@@ -503,7 +504,7 @@ class SettingsActivity : AppCompatActivity() {
             val view = withContext(Dispatchers.IO) {
                 try {
                     val base = net.reelstore.player.core.normalizeServerUrl(d.serverUrl)
-                    val text = Http { d.token.trim() }.getText(resolveUrl(base, "/api/v1/manifest?" + manifestQuery(d.orientation, d.carouselIds, d.acceptPriority)))
+                    val text = Http(this@SettingsActivity) { d.token.trim() }.getText(resolveUrl(base, "/api/v1/manifest?" + manifestQuery(d.orientation, d.carouselIds, d.acceptPriority)))
                     val m = parseManifest(text)
                     Triple(Kind.SUCCESS, getString(R.string.status_online), getString(R.string.test_ok, m.carousels.size, m.carousels.sumOf { it.items.size }))
                 } catch (e: HttpStatusException) {
@@ -544,7 +545,7 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 try {
-                    val array = JSONArray(Http { s.token }.getText(resolveUrl(s.serverUrl, "/api/v1/carousels?orientation=${s.orientation}")))
+                    val array = JSONArray(Http(this@SettingsActivity) { s.token }.getText(resolveUrl(s.serverUrl, "/api/v1/carousels?orientation=${s.orientation}")))
                     Result.success((0 until array.length()).map { array.getJSONObject(it) }.map { Triple(it.getString("id"), it.optString("name"), it.optJSONArray("items")?.length() ?: 0) })
                 } catch (e: Exception) {
                     Result.failure(e)
