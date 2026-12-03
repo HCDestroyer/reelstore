@@ -412,6 +412,25 @@ export const t = {
     appsNote: "Solo la obedecen las pantallas con la app actualizada y «Aceptar transmisión prioritaria» activado.",
   },
   screens: {
+    help: {
+      title: "Controles en la pantalla",
+      subtitle: "Cómo abrir los ajustes y moverse en el reproductor, según el dispositivo.",
+      tvTitle: "Android TV (mando a distancia)",
+      tv: [
+        "Abrir los ajustes: botón Menú (☰ o ⚙) o mantener OK pulsado unos segundos. Si hay PIN, se pide antes.",
+        "Con «Mostrar controles» activado: izquierda y derecha cambian de elemento; las teclas multimedia hacen play/pausa, siguiente y anterior.",
+        "En los ajustes: las flechas mueven el foco (anillo de color) y OK activa. Las secciones se cambian en la barra inferior.",
+        "Escribir (dirección, token): al darle OK a un campo se abre el teclado de la TV. También sirve un teclado USB o Bluetooth.",
+        "PIN: teclado numérico propio; se usa con las flechas y OK, o con los números del mando o de un teclado. Atrás cierra.",
+      ],
+      touchTitle: "Móvil y tablet (táctil)",
+      touch: [
+        "Abrir los ajustes: cinco toques seguidos en la esquina superior derecha. Después, el PIN si está definido.",
+        "Con «Mostrar controles» activado, un toque muestra anterior, pausa y siguiente unos segundos.",
+        "Escribir: teclado del sistema; el PIN usa su propio teclado numérico en pantalla.",
+      ],
+      pinNote: "Tres PIN erróneos bloquean el acceso 30 segundos. Si lo olvidas: ajustes del sistema → borrar los datos de la app.",
+    },
     copyConnection: "Copiar datos de conexión",
     connectionCopied: "Dirección y token copiados",
     title: "Pantallas",

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
-import { Copy, Eye, EyeOff, MonitorPlay, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Eye, EyeOff, Gamepad2, MonitorPlay, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { TokenEditor } from "../components/TokenEditor";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
@@ -33,6 +33,42 @@ function TokenValue({ value, startShown }: { value: string; startShown: boolean 
         <Copy size={16} aria-hidden />
       </Button>
     </div>
+  );
+}
+
+function ControlsHelp() {
+  const h = t.screens.help;
+  const list = (items: readonly string[]) => (
+    <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm">
+      {items.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+  return (
+    <details className="group rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <summary className="flex cursor-pointer list-none items-center gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--surface-secondary)]">
+          <Gamepad2 size={18} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold">{h.title}</span>
+          <span className="block text-xs text-[var(--muted)]">{h.subtitle}</span>
+        </span>
+        <ChevronDown size={18} aria-hidden className="shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="mt-4 flex flex-col gap-4">
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">{h.tvTitle}</h3>
+          {list(h.tv)}
+        </section>
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">{h.touchTitle}</h3>
+          {list(h.touch)}
+        </section>
+        <p className="text-xs text-[var(--muted)]">{h.pinNote}</p>
+      </div>
+    </details>
   );
 }
 
@@ -170,6 +206,8 @@ export function ScreensPage() {
           );
         })}
       </div>
+
+      <ControlsHelp />
 
       <TokenEditor
         state={editor}
