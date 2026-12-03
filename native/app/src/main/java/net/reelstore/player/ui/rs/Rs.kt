@@ -224,10 +224,11 @@ class Rs(val ctx: Context) {
         return lin(false).apply {
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
-            setPadding(dp(18), 0, dp(18), 0)
+            // An icon-only button is a round target with the icon centred (padding would squeeze the icon).
+            if (label.isEmpty()) setPadding(0, 0, 0, 0) else setPadding(dp(18), 0, dp(18), 0)
             background = ripple(bg ?: GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c(R.color.rs_save_gradient_0), c(R.color.rs_save_gradient_1))).apply { cornerRadius = dpf(24f) })
-            if (iconRes != null) addView(icon(iconRes, 18, fg), lp(dp(18), dp(18)).apply { marginEnd = dp(8) })
-            addView(text(label, 14f, true, fg))
+            if (iconRes != null) addView(icon(iconRes, 20, fg), lp(dp(20), dp(20)).apply { if (label.isNotEmpty()) marginEnd = dp(8) })
+            if (label.isNotEmpty()) addView(text(label, 14f, true, fg).apply { isSingleLine = true })
             isClickable = true
             isFocusable = true
             contentDescription = label
@@ -248,6 +249,17 @@ class Rs(val ctx: Context) {
             setPadding(dp(16), 0, dp(16), 0)
             maxLines = 1
             isSingleLine = true
+            // "Done" on the keyboard closes it, so the save island is reachable again.
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                    v.clearFocus()
+                    (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                    true
+                } else {
+                    false
+                }
+            }
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}

@@ -69,6 +69,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var headerHost: FrameLayout
     private var wide = false
+    private var imeVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,18 +115,28 @@ class SettingsActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            val frame = android.graphics.Rect()
+            root.getWindowVisibleDisplayFrame(frame)
+            val screenHeight = root.rootView.height
+            val visible = screenHeight - frame.bottom > screenHeight * 0.15f
+            if (visible != imeVisible) {
+                imeVisible = visible
+                applyKeyboardLayout()
+            }
+        }
+
         pageHost = rs.lin()
         scroll = ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
             setPadding(0, 0, 0, rs.dp(if (wide) 120 else 200))
             // Side space: at least 16 dp, and more on wide screens so the content never gets wider than 720 dp and stays centred.
+            val areaPx = resources.displayMetrics.widthPixels - if (wide) rs.dp(264 + 16) else 0
+            val side = maxOf(rs.dp(16), (areaPx - rs.dp(720)) / 2)
             addView(FrameLayout(context).apply {
+                setPadding(side, rs.dp(8), side, 0)
                 addView(pageHost, FrameLayout.LayoutParams(rs.match, rs.wrap))
-                addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
-                    val side = maxOf(rs.dp(16), (right - left - rs.dp(720)) / 2)
-                    if (v.paddingLeft != side) v.setPadding(side, rs.dp(8), side, 0)
-                }
             })
         }
         // The header stays put while the page scrolls under it.
@@ -155,6 +166,26 @@ class SettingsActivity : AppCompatActivity() {
             root.addView(bottom, FrameLayout.LayoutParams(rs.match, rs.wrap, Gravity.BOTTOM))
         }
         return root
+    }
+
+    /**
+     * While the keyboard is open the navigation island is hidden (it would cover the field being edited) and only the save
+     * island stays, with room under the page so the field can scroll above it.
+     */
+    private fun applyKeyboardLayout() {
+        navBottom.visibility = if (imeVisible && !wide) View.GONE else View.VISIBLE
+        scroll.setPadding(0, 0, 0, rs.dp(if (imeVisible) 96 else if (wide) 120 else 200))
+        if (imeVisible) currentFocus?.let { scrollAboveIsland(it) }
+    }
+
+    private fun scrollAboveIsland(view: View) {
+        scroll.postDelayed({
+            val r = android.graphics.Rect()
+            view.getDrawingRect(r)
+            scroll.offsetDescendantRectToMyCoords(view, r)
+            val visibleBottom = scroll.scrollY + scroll.height - scroll.paddingBottom
+            if (r.bottom + rs.dp(12) > visibleBottom) scroll.smoothScrollTo(0, r.bottom + rs.dp(12) - (scroll.height - scroll.paddingBottom))
+        }, 200)
     }
 
     private fun render() {
@@ -376,6 +407,7 @@ class SettingsActivity : AppCompatActivity() {
             onDraftChanged()
             error?.visibility = if (ok) View.GONE else View.VISIBLE
         }
+        field.setOnFocusChangeListener { v, hasFocus -> if (hasFocus && imeVisible) scrollAboveIsland(v) }
         updaters += { rs.ring(field, isChanged(key), key in invalid) }
         updaters.last()()
         box.addView(field, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(6) })
@@ -575,11 +607,11 @@ class SettingsActivity : AppCompatActivity() {
     private fun pageSeguridad() {
         val box = rs.lin()
         box.addView(labelWithTag(getString(R.string.pin), DraftKey.PIN))
+        box.addView(rs.chip(getString(if (draft.pin.isEmpty()) R.string.pin_off else R.string.pin_on), if (draft.pin.isEmpty()) null else Kind.SUCCESS), rs.lp(rs.wrap, rs.wrap).apply { topMargin = rs.dp(10) })
         val row = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(rs.chip(getString(if (draft.pin.isEmpty()) R.string.pin_off else R.string.pin_on), if (draft.pin.isEmpty()) null else Kind.SUCCESS))
-        row.addView(rs.button(getString(if (draft.pin.isEmpty()) R.string.pin_set else R.string.pin_change), ButtonStyle.SECONDARY) { editPin() }, rs.lp(rs.wrap, rs.dp(48)).apply { marginStart = rs.dp(12) })
-        if (draft.pin.isNotEmpty()) row.addView(rs.button(getString(R.string.pin_remove), ButtonStyle.TERTIARY) { draft = draft.copy(pin = ""); onDraftChanged(); renderPage() }, rs.lp(rs.wrap, rs.dp(48)).apply { marginStart = rs.dp(4) })
-        box.addView(row, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(10) })
+        row.addView(rs.button(getString(if (draft.pin.isEmpty()) R.string.pin_set else R.string.pin_change), ButtonStyle.SECONDARY) { editPin() }, rs.lp(rs.wrap, rs.dp(48)))
+        if (draft.pin.isNotEmpty()) row.addView(rs.button(getString(R.string.pin_remove), ButtonStyle.TERTIARY) { draft = draft.copy(pin = ""); onDraftChanged(); renderPage() }, rs.lp(rs.wrap, rs.dp(48)).apply { marginStart = rs.dp(8) })
+        box.addView(row, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
         box.addView(rs.muted(getString(R.string.pin_summary_empty)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(8) })
         add(rs.card(box))
 

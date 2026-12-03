@@ -20,7 +20,7 @@ class MediaStore(private val root: File) {
 
     fun stored(): Set<String> = dir.listFiles()?.filter { it.isFile && isHash(it.name) }?.map { it.name }?.toSet() ?: emptySet()
 
-    fun newTemp(): File = File.createTempFile("dl", ".part", tmp)
+    fun newTemp(): File = File.createTempFile("download-", ".part", tmp) // createTempFile needs a prefix of at least 3 characters
 
     /** Moves a finished temporary file into place. */
     fun commit(temp: File, sha256: String) {
