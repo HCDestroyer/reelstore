@@ -1,0 +1,158 @@
+/*
+ * ReelStore "Cine" theme: overrides HeroUI's default colours, light and dark. It is the single source of the
+ * design tokens: design/extract-tokens.cjs reads the resolved values out of the built app and design/generate.cjs
+ * turns them into Android resources and Rust constants. Change colours here, never in the generated files.
+ *
+ * Every filled control uses the "solid" tone (accent #5b4bf0, danger) so white text keeps 4.5:1; the vivid tone
+ * (#6d5efc / #8b7cff) is for focus, gradients and soft backgrounds.
+ */
+
+:root,
+.light,
+[data-theme="light"] {
+  --background: #f4f3fb;
+  --foreground: #16152b;
+  --surface: #ffffff;
+  --surface-foreground: #16152b;
+  --surface-secondary: #eeecfa;
+  --surface-secondary-foreground: #16152b;
+  --surface-tertiary: #e7e4f7;
+  --surface-tertiary-foreground: #16152b;
+  --overlay: #ffffff;
+  --overlay-foreground: #16152b;
+  --muted: #6b6a85;
+  --default: #eeecfa;
+  --default-foreground: #16152b;
+  --field-background: #ffffff;
+  --field-foreground: #16152b;
+  --field-placeholder: #6b6a85;
+  --accent: #5b4bf0;
+  --accent-foreground: #ffffff;
+  --focus: #6d5efc;
+  --success: #19b985;
+  --success-foreground: #16152b;
+  --warning: #f59e0b;
+  --warning-foreground: #16152b;
+  --danger: #d6204a;
+  --danger-foreground: #ffffff;
+  --segment: #ffffff;
+  --segment-foreground: #16152b;
+  --border: #e2e0f2;
+  --separator: #ebe9f7;
+
+  /* Brand and floating surfaces (not HeroUI variables). */
+  --rs-vivid: #6d5efc;
+  --rs-vivid-text: #4a3de0;
+  --rs-vivid-tint: rgba(109, 94, 252, 0.12);
+  --rs-brand-gradient: linear-gradient(135deg, #6d5efc, #b04dff 55%, #ff6b8b);
+  --rs-save-gradient: linear-gradient(135deg, #5b4bf0, #9b3fe6);
+  --rs-island-shadow: 0 18px 48px rgba(60, 40, 160, 0.16);
+  --rs-island-glass: rgba(255, 255, 255, 0.94);
+
+  /* Alerts: soft gradient, hairline edge, a solid badge with a glow. */
+  --rs-info-gradient: linear-gradient(135deg, rgba(109, 94, 252, 0.22), rgba(217, 70, 239, 0.1));
+  --rs-info-edge: rgba(109, 94, 252, 0.4);
+  --rs-info-solid: #5b4bf0;
+  --rs-info-glow: rgba(91, 75, 240, 0.4);
+  --rs-success-gradient: linear-gradient(135deg, rgba(25, 185, 133, 0.24), rgba(14, 165, 233, 0.1));
+  --rs-success-edge: rgba(25, 185, 133, 0.4);
+  --rs-success-solid: #0e9f6e;
+  --rs-success-glow: rgba(14, 159, 110, 0.4);
+  --rs-warning-gradient: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(244, 63, 94, 0.1));
+  --rs-warning-edge: rgba(245, 158, 11, 0.45);
+  --rs-warning-solid: #f59e0b;
+  --rs-warning-glow: rgba(245, 158, 11, 0.4);
+  --rs-danger-gradient: linear-gradient(135deg, rgba(244, 63, 94, 0.2), rgba(217, 70, 239, 0.08));
+  --rs-danger-edge: rgba(244, 63, 94, 0.4);
+  --rs-danger-solid: #e11d48;
+  --rs-danger-glow: rgba(225, 29, 72, 0.4);
+
+  /* One colour per settings section: icon colour and soft background. */
+  --rs-estado: #0a7a57;
+  --rs-estado-tint: rgba(25, 185, 133, 0.15);
+  --rs-conexion: #4a3de0;
+  --rs-conexion-tint: rgba(109, 94, 252, 0.14);
+  --rs-contenido: #a21caf;
+  --rs-contenido-tint: rgba(217, 70, 239, 0.13);
+  --rs-reproduccion: #9a5b00;
+  --rs-reproduccion-tint: rgba(245, 158, 11, 0.17);
+  --rs-dispositivo: #0369a1;
+  --rs-dispositivo-tint: rgba(14, 165, 233, 0.14);
+  --rs-seguridad: #c01540;
+  --rs-seguridad-tint: rgba(244, 63, 94, 0.12);
+}
+
+.dark,
+[data-theme="dark"] {
+  --background: #0a0a12;
+  --foreground: #f4f3ff;
+  --surface: #13131f;
+  --surface-foreground: #f4f3ff;
+  --surface-secondary: #1d1d2e;
+  --surface-secondary-foreground: #f4f3ff;
+  --surface-tertiary: #26263a;
+  --surface-tertiary-foreground: #f4f3ff;
+  --overlay: #13131f;
+  --overlay-foreground: #f4f3ff;
+  --muted: #a09fbf;
+  --default: #1d1d2e;
+  --default-foreground: #f4f3ff;
+  --field-background: #0f0f1a;
+  --field-foreground: #f4f3ff;
+  --field-placeholder: #a09fbf;
+  --accent: #5b4bf0;
+  --accent-foreground: #ffffff;
+  --focus: #8b7cff;
+  --success: #34d399;
+  --success-foreground: #16152b;
+  --warning: #fbbf24;
+  --warning-foreground: #16152b;
+  --danger: #c81d47;
+  --danger-foreground: #ffffff;
+  --segment: #2a2a40;
+  --segment-foreground: #f4f3ff;
+  --border: #2a2a40;
+  --separator: #1f1f33;
+
+  --rs-vivid: #8b7cff;
+  --rs-vivid-text: #b0a6ff;
+  --rs-vivid-tint: rgba(139, 124, 255, 0.18);
+  --rs-brand-gradient: linear-gradient(135deg, #6d5efc, #b04dff 55%, #ff6b8b);
+  --rs-save-gradient: linear-gradient(135deg, #5b4bf0, #9b3fe6);
+  --rs-island-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --rs-island-glass: rgba(24, 24, 40, 0.92);
+
+  --rs-info-gradient: linear-gradient(135deg, rgba(139, 124, 255, 0.28), rgba(217, 70, 239, 0.12));
+  --rs-info-edge: rgba(139, 124, 255, 0.5);
+  --rs-info-solid: #6d5efc;
+  --rs-info-glow: rgba(109, 94, 252, 0.5);
+  --rs-success-gradient: linear-gradient(135deg, rgba(52, 211, 153, 0.26), rgba(56, 189, 248, 0.1));
+  --rs-success-edge: rgba(52, 211, 153, 0.45);
+  --rs-success-solid: #10b981;
+  --rs-success-glow: rgba(16, 185, 129, 0.45);
+  --rs-warning-gradient: linear-gradient(135deg, rgba(251, 191, 36, 0.26), rgba(251, 90, 119, 0.1));
+  --rs-warning-edge: rgba(251, 191, 36, 0.45);
+  --rs-warning-solid: #fbbf24;
+  --rs-warning-glow: rgba(251, 191, 36, 0.4);
+  --rs-danger-gradient: linear-gradient(135deg, rgba(251, 90, 119, 0.28), rgba(217, 70, 239, 0.1));
+  --rs-danger-edge: rgba(251, 90, 119, 0.5);
+  --rs-danger-solid: #e11d48;
+  --rs-danger-glow: rgba(225, 29, 72, 0.5);
+
+  --rs-estado: #34d399;
+  --rs-estado-tint: rgba(52, 211, 153, 0.16);
+  --rs-conexion: #a99dff;
+  --rs-conexion-tint: rgba(139, 124, 255, 0.2);
+  --rs-contenido: #f0abfc;
+  --rs-contenido-tint: rgba(217, 70, 239, 0.2);
+  --rs-reproduccion: #fbbf24;
+  --rs-reproduccion-tint: rgba(251, 191, 36, 0.16);
+  --rs-dispositivo: #38bdf8;
+  --rs-dispositivo-tint: rgba(56, 189, 248, 0.16);
+  --rs-seguridad: #fb7a92;
+  --rs-seguridad-tint: rgba(251, 90, 119, 0.18);
+}
+
+:root {
+  --radius: 0.625rem;
+}
