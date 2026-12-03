@@ -18,6 +18,8 @@ data class Draft(
     val transitionMs: Long = 600,
     val imageSeconds: Long = 10,
     val autostart: Boolean = false,
+    /** Lock the tablet into this app (needs the app to be the device owner, see core/Kiosk.kt). */
+    val kioskLock: Boolean = false,
     val pin: String = "",
 )
 
@@ -35,6 +37,7 @@ enum class DraftKey(val section: Section) {
     TRANSITION_MS(Section.REPRODUCCION),
     IMAGE_SECONDS(Section.REPRODUCCION),
     AUTOSTART(Section.DISPOSITIVO),
+    KIOSK_LOCK(Section.DISPOSITIVO),
     PIN(Section.SEGURIDAD),
 }
 
@@ -53,6 +56,7 @@ fun changedKeys(saved: Draft, draft: Draft): List<DraftKey> = buildList {
     if (saved.transitionMs != draft.transitionMs) add(DraftKey.TRANSITION_MS)
     if (saved.imageSeconds != draft.imageSeconds) add(DraftKey.IMAGE_SECONDS)
     if (saved.autostart != draft.autostart) add(DraftKey.AUTOSTART)
+    if (saved.kioskLock != draft.kioskLock) add(DraftKey.KIOSK_LOCK)
     if (saved.pin != draft.pin) add(DraftKey.PIN)
 }
 

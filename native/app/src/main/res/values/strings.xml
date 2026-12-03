@@ -42,6 +42,19 @@
 
     <!-- 2. Conexión -->
     <string name="cat_connection">Conexión</string>
+    <string name="kiosk_title">Bloqueo de kiosko</string>
+    <string name="kiosk_lock">Bloquear la tablet en esta app</string>
+    <string name="kiosk_lock_help">Quita Inicio, Recientes y las barras del sistema. Para salir: Atrás y el PIN.</string>
+    <string name="kiosk_no_pin">Sin PIN no hay forma de salir con Atrás: define uno en Seguridad.</string>
+    <string name="kiosk_state_owner">Listo</string>
+    <string name="kiosk_state_not_owner">Sin configurar</string>
+    <string name="kiosk_setup">Para activarlo, conecta la tablet por USB (con la depuración USB encendida y sin cuentas añadidas) y ejecuta este comando una sola vez desde un ordenador:</string>
+    <string name="kiosk_release">Dejar de ser kiosko</string>
+    <string name="kiosk_release_title">¿Dejar de ser kiosko?</string>
+    <string name="kiosk_release_body">La tablet se desbloquea y la app deja de ser su propietaria. Para volver a bloquearla habrá que ejecutar el comando otra vez.</string>
+    <string name="kiosk_exit_title">Salir de la app</string>
+    <string name="kiosk_exit_help">Escribe el PIN para desbloquear la tablet.</string>
+    <string name="kiosk_exit_action">Salir</string>
     <string name="pair_title">Vincular con el panel</string>
     <string name="pair_help">Solo escribe la dirección del servidor. Esta pantalla muestra un código y lo confirmas en el panel; no hace falta escribir el token.</string>
     <string name="pair_button">Vincular con el panel</string>

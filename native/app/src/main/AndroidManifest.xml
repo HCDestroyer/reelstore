@@ -39,6 +39,17 @@
 
         <activity android:name=".ui.SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
+        <!-- Device owner of a dedicated tablet: allows the kiosk lock (see core/Kiosk.kt). -->
+        <receiver
+            android:name=".KioskAdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Opens the player after boot when "start on boot" is on. -->
         <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true">
             <intent-filter>

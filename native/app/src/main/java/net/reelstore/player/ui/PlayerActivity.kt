@@ -85,7 +85,8 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
         loop = LoopController(this, slots, lifecycleScope, app.store, this, { app.settings.serverUrl }, { app.settings.token }, { app.settings.sound })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { /* a signage screen is not left with Back */ }
+            // A signage screen is not left with Back; only in kiosk lock does Back offer the way out (with the PIN).
+            override fun handleOnBackPressed() { if (Kiosk.locked(this@PlayerActivity)) askExit() }
         })
 
         lifecycleScope.launch {
@@ -106,6 +107,7 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
         super.onResume()
         hideSystemBars()
         applySettings()
+        Kiosk.sync(this, app.settings.kioskLock)
         app.sync.start() // restarts only if the connection settings changed
         recompute(app.sync.state.value)
     }
@@ -337,15 +339,31 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
             startActivity(Intent(this, SettingsActivity::class.java))
             return
         }
-        // The lock after wrong tries is kept on the device, so restarting the app does not skip it.
+        PinDialog(this, getString(R.string.pin_title), getString(R.string.pin_help), getString(R.string.pin_open), pinGate(pin),
+            onUse = { startActivity(Intent(this, SettingsActivity::class.java)) },
+            onCancel = {},
+        ).show()
+    }
+
+    /** The lock after wrong tries is kept on the device, so restarting the app does not skip it. */
+    private fun pinGate(pin: String): PinGate {
         val prefs = getSharedPreferences("reelstore_pin_guard", MODE_PRIVATE)
-        val gate = PinGate(
+        return PinGate(
             pin,
             load = { PinGuard(prefs.getInt("failures", 0), prefs.getLong("lockedUntil", 0)) },
             save = { g -> prefs.edit().putInt("failures", g.failures).putLong("lockedUntil", g.lockedUntil).apply() },
         )
-        PinDialog(this, getString(R.string.pin_title), getString(R.string.pin_help), getString(R.string.pin_open), gate,
-            onUse = { startActivity(Intent(this, SettingsActivity::class.java)) },
+    }
+
+    /** Back in kiosk lock: with the PIN the tablet is released and the app closes; without a PIN set nothing happens. */
+    private fun askExit() {
+        val pin = app.settings.pin
+        if (pin.isEmpty()) return
+        PinDialog(this, getString(R.string.kiosk_exit_title), getString(R.string.kiosk_exit_help), getString(R.string.kiosk_exit_action), pinGate(pin),
+            onUse = {
+                Kiosk.release(this)
+                finish()
+            },
             onCancel = {},
         ).show()
     }

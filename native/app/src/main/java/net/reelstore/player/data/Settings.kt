@@ -27,6 +27,7 @@ class Settings(context: Context) {
     val pollSeconds: Long get() = number(POLL_SECONDS, 60, 10, 3600)
     val pin: String get() = (prefs.getString(PIN, "") ?: "").trim()
     val autostart: Boolean get() = prefs.getBoolean(AUTOSTART, false)
+    val kioskLock: Boolean get() = prefs.getBoolean(KIOSK_LOCK, false)
 
     val configured: Boolean get() = serverUrl.isNotEmpty()
 
@@ -43,7 +44,7 @@ class Settings(context: Context) {
         serverUrl = serverUrl, token = token, orientation = orientation, carouselIds = carouselIds,
         acceptPriority = acceptPriority, pollSeconds = pollSeconds, showControls = showControls, sound = sound,
         showDots = showDots, transitionMode = transitionMode, transitionMs = transitionMs, imageSeconds = imageSeconds,
-        autostart = autostart, pin = pin,
+        autostart = autostart, kioskLock = kioskLock, pin = pin,
     )
 
     /** Saves what the person confirmed in the settings screen, all at once. */
@@ -62,6 +63,7 @@ class Settings(context: Context) {
             .putString(TRANSITION_MS, d.transitionMs.toString())
             .putString(IMAGE_SECONDS, d.imageSeconds.toString())
             .putBoolean(AUTOSTART, d.autostart)
+            .putBoolean(KIOSK_LOCK, d.kioskLock)
             .putString(PIN, d.pin.trim())
             .apply()
     }
@@ -85,5 +87,6 @@ class Settings(context: Context) {
         const val POLL_SECONDS = "pollSeconds"
         const val PIN = "pin"
         const val AUTOSTART = "autostart"
+        const val KIOSK_LOCK = "kioskLock"
     }
 }

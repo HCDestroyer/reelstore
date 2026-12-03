@@ -324,6 +324,7 @@ class SettingsActivity : AppCompatActivity() {
         if (!canSave) return
         hideKeyboard()
         app.settings.apply(draft)
+        Kiosk.sync(this, app.settings.kioskLock)
         saved = app.settings.toDraft()
         draft = saved
         invalid.clear()
@@ -666,7 +667,51 @@ class SettingsActivity : AppCompatActivity() {
             }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(12) })
         }
         add(rs.card(box))
+        add(rs.card(kioskCard()), 16)
         if (draft.autostart && Kiosk.overlayRequired() && !granted) add(rs.alert(Kind.WARNING, getString(R.string.overlay), getString(R.string.overlay_warning)), 16)
+    }
+
+    /** The kiosk lock: needs the app to be the device owner, which is set once from a computer (shown here with the command). */
+    private fun kioskCard(): View {
+        val owner = Kiosk.isOwner(this)
+        val state = net.reelstore.player.core.kioskState(owner, draft.kioskLock)
+        val box = rs.lin()
+        val head = rs.lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(rs.text(getString(R.string.kiosk_title), 16f, true), rs.lp(0, rs.wrap, 1f))
+        head.addView(rs.chip(getString(if (owner) R.string.kiosk_state_owner else R.string.kiosk_state_not_owner), if (owner) Kind.SUCCESS else Kind.WARNING))
+        box.addView(head)
+        if (!owner) {
+            box.addView(rs.muted(getString(R.string.kiosk_setup), 13f), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(8) })
+            box.addView(
+                rs.text(Kiosk.ownerCommand(this), 12f).apply {
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    setTextIsSelectable(true)
+                    background = rs.shape(rs.c(R.color.rs_surface_secondary), 14f)
+                    setPadding(rs.dp(12), rs.dp(10), rs.dp(12), rs.dp(10))
+                },
+                rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(10) },
+            )
+            return box
+        }
+        box.addView(switchRow(getString(R.string.kiosk_lock), getString(R.string.kiosk_lock_help), DraftKey.KIOSK_LOCK, draft.kioskLock) { draft = draft.copy(kioskLock = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
+        if (state == net.reelstore.player.core.KioskState.LOCKED && draft.pin.isEmpty()) {
+            box.addView(rs.alert(Kind.WARNING, getString(R.string.kiosk_title), getString(R.string.kiosk_no_pin)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
+        }
+        box.addView(rs.button(getString(R.string.kiosk_release), ButtonStyle.SECONDARY) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.kiosk_release_title)
+                .setMessage(R.string.kiosk_release_body)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.kiosk_release) { _, _ ->
+                    Kiosk.giveUp(this)
+                    draft = draft.copy(kioskLock = false)
+                    saved = saved.copy(kioskLock = false)
+                    app.settings.apply(app.settings.toDraft().copy(kioskLock = false))
+                    render()
+                }
+                .show()
+        }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(16) })
+        return box
     }
 
     private fun pageSeguridad() {
@@ -721,6 +766,7 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle(R.string.reset_settings)
             .setMessage(R.string.reset_settings_confirm)
             .setPositiveButton(R.string.reset_settings) { _, _ ->
+                Kiosk.sync(this, false)
                 app.settings.reset()
                 app.sync.start()
                 saved = app.settings.toDraft()
