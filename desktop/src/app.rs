@@ -27,7 +27,6 @@ enum Glyph {
     Close,
     Minimize,
     Leave,
-    Enter,
 }
 
 /// One macOS-style round window button (red close, yellow minimise, green leave full screen); the symbol shows while the pointer is
@@ -38,7 +37,7 @@ fn traffic_light(ui: &mut egui::Ui, glyph: Glyph, label: &str, show_symbol: bool
     let color = match glyph {
         Glyph::Close => Color32::from_rgb(255, 95, 87),
         Glyph::Minimize => Color32::from_rgb(254, 188, 46),
-        Glyph::Leave | Glyph::Enter => Color32::from_rgb(40, 200, 64),
+        Glyph::Leave => Color32::from_rgb(40, 200, 64),
     };
     let p = ui.painter();
     let c = rect.center();
@@ -60,12 +59,6 @@ fn traffic_light(ui: &mut egui::Ui, glyph: Glyph, label: &str, show_symbol: bool
                 let tri = |pts: [(f32, f32); 3]| egui::Shape::convex_polygon(pts.iter().map(|(x, y)| c + Vec2::new(*x, *y)).collect(), ink, egui::Stroke::NONE);
                 p.add(tri([(0.5, -0.5), (4.0, -0.5), (0.5, -4.0)]));
                 p.add(tri([(-0.5, 0.5), (-4.0, 0.5), (-0.5, 4.0)]));
-            }
-            Glyph::Enter => {
-                // Two triangles pointing away from each other: "go full screen".
-                let tri = |pts: [(f32, f32); 3]| egui::Shape::convex_polygon(pts.iter().map(|(x, y)| c + Vec2::new(*x, *y)).collect(), ink, egui::Stroke::NONE);
-                p.add(tri([(4.0, -4.0), (0.8, -4.0), (4.0, -0.8)]));
-                p.add(tri([(-4.0, 4.0), (-0.8, 4.0), (-4.0, 0.8)]));
             }
         }
     }
@@ -411,14 +404,18 @@ impl PlayerApp {
         }
     }
 
-    /// The window's buttons appear in the top-left corner, macOS style (in full screen, which has no title bar; in a normal window only the one that goes to full screen), when the pointer reaches the top
+    /// In full screen (no title bar) the window's buttons appear in the top-left corner, macOS style, when the pointer reaches the top
     /// edge: close (behind the PIN when there is one), minimise, and back to a normal window. They are on the left because five clicks in
     /// the top-right corner open the settings. They show whenever the window has no title bar, whatever the system reports.
     fn window_bar(&mut self, ui: &mut egui::Ui, now: u64) {
         if matches!(self.screen, Screen::Pin(..)) {
             return;
         }
-        let bare = self.undecorated || self.force_bar;
+        // A normal window already has the system's buttons (right, Windows style): showing a second set there only confuses. These are
+        // for the window without a title bar.
+        if !(self.undecorated || self.force_bar) {
+            return;
+        }
         let ctx = ui.ctx().clone();
         let (pos, moved) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.delta() != Vec2::ZERO));
         if moved && pos.is_some_and(|p| p.y <= WINDOW_BAR_REACH) {
@@ -435,9 +432,8 @@ impl PlayerApp {
             egui::Frame::NONE.fill(Color32::from_black_alpha(120)).corner_radius(egui::CornerRadius::same(16)).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
-                    // Without a title bar: close, minimise, back to a window. In a normal window (which has its own bar): just "go full screen".
-                    let buttons: &[(Glyph, &str)] = if bare { &[(Glyph::Close, i18n::WINDOW_CLOSE), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Leave, i18n::WINDOW_LEAVE_FULLSCREEN)] } else { &[(Glyph::Enter, i18n::FULLSCREEN_ENTER)] };
-                    for &(glyph, label) in buttons {
+                    let buttons = [(Glyph::Close, i18n::WINDOW_CLOSE), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Leave, i18n::WINDOW_LEAVE_FULLSCREEN)];
+                    for (glyph, label) in buttons {
                         if traffic_light(ui, glyph, label, over_group).clicked() {
                             chosen = Some(glyph);
                         }
@@ -450,7 +446,6 @@ impl PlayerApp {
         }
         match chosen {
             Some(Glyph::Leave) => self.set_fullscreen(&ctx, false, now),
-            Some(Glyph::Enter) => self.set_fullscreen(&ctx, true, now),
             Some(Glyph::Minimize) => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
             Some(Glyph::Close) => self.request_quit(&ctx),
             None => {}
