@@ -1,6 +1,7 @@
 //! The player window: a full-screen black surface where the loop's layers are drawn with OpenGL, with egui on top for the
 //! screensaver, the optional controls and (later) the settings.
 use crate::core::urls::{resolve_url, with_token};
+use crate::core::pin::PinGuard;
 use crate::i18n;
 use crate::player::director::{Director, SaverMessage};
 use crate::player::gl::Quad;
@@ -8,7 +9,10 @@ use crate::player::looper::{Controller, Event, Source};
 use crate::player::mpv::Api;
 use crate::player::slot::{self, Layer, SharedSlot};
 use crate::player::transition::Xform;
-use crate::settings::Settings;
+use crate::settings::{guard_path, load_guard, save_guard, Settings};
+use crate::ui::pin_dialog::{PinDialog, PinOutcome};
+use crate::ui::settings::{Env, Outcome, SettingsUi};
+use crate::ui::theme::Theme;
 use crate::sync::{now_ms, SyncEngine};
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
 use eframe::egui_glow;
@@ -29,6 +33,15 @@ pub struct Launch {
     pub server: Option<String>,
     pub token: Option<String>,
     pub hwdec: Option<String>,
+    /// Start in the settings screen (for looking at it and for tests); a PIN is not asked.
+    pub open_settings: bool,
+}
+
+/// What the window shows: the player (almost always), the PIN pad in front of the settings, or the settings.
+enum Screen {
+    Player,
+    Pin(PinDialog),
+    Settings(Box<SettingsUi>),
 }
 
 pub struct PlayerApp {
@@ -50,6 +63,23 @@ pub struct PlayerApp {
     last_pointer_move: u64,
     debug: bool,
     last_debug: u64,
+    screen: Screen,
+    corner_clicks: Vec<u64>,
+    settings_path: PathBuf,
+    dark: Option<bool>,
+    pin_guard_saved: PinGuard,
+}
+
+/// The settings screen as the developer aids ask for it (see `SettingsUi::with_section` / `with_demo_change`).
+fn dev_settings_screen(saved: Settings) -> SettingsUi {
+    let mut ui = SettingsUi::new(saved);
+    if let Ok(name) = std::env::var("REELSTORE_SECTION") {
+        ui = ui.with_section(&name);
+    }
+    if std::env::var_os("REELSTORE_DEMO_DIRTY").is_some() {
+        ui = ui.with_demo_change();
+    }
+    ui
 }
 
 impl PlayerApp {
@@ -98,6 +128,7 @@ impl PlayerApp {
             cc.egui_ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR)
         };
 
+        let engine_settings_for_screen = engine.settings();
         Ok(Self {
             settings,
             engine,
@@ -117,6 +148,11 @@ impl PlayerApp {
             last_pointer_move: 0,
             debug: std::env::var_os("REELSTORE_DEBUG").is_some(),
             last_debug: 0,
+            screen: if launch.open_settings { Screen::Settings(Box::new(dev_settings_screen(engine_settings_for_screen))) } else { Screen::Player },
+            corner_clicks: Vec::new(),
+            pin_guard_saved: load_guard(&guard_path(&launch.settings_path)),
+            settings_path: launch.settings_path,
+            dark: None,
         })
     }
 
@@ -162,6 +198,128 @@ impl PlayerApp {
         }
     }
 
+    fn open_settings(&mut self) {
+        let saved = self.engine.settings();
+        self.screen = if saved.pin.is_empty() {
+            Screen::Settings(Box::new(SettingsUi::new(saved)))
+        } else {
+            Screen::Pin(PinDialog::unlock(saved.pin.clone(), load_guard(&guard_path(&self.settings_path))))
+        };
+    }
+
+    /// Five clicks in the top-right corner within three seconds (or F10) open the settings.
+    fn corner_gesture(&mut self, ctx: &egui::Context, now: u64) -> bool {
+        let screen = ctx.content_rect();
+        let side = (screen.width() * 0.18).max(96.0);
+        let hit = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| p.x > screen.right() - side && p.y < screen.top() + side));
+        if hit {
+            self.corner_clicks.push(now);
+            self.corner_clicks.retain(|t| now.saturating_sub(*t) <= 3000);
+            if self.corner_clicks.len() >= 5 {
+                self.corner_clicks.clear();
+                return true;
+            }
+        }
+        ctx.input(|i| i.key_pressed(egui::Key::F10))
+    }
+
+    /// Makes what the person saved real: the sync engine, the sound, full screen, start at login.
+    fn apply_settings(&mut self, ctx: &egui::Context, new: Settings, now: u64) {
+        let old = self.engine.settings();
+        if new.autostart != old.autostart {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Err(e) = crate::autostart::set(new.autostart, &exe) {
+                    eprintln!("autostart: {e}");
+                }
+            }
+        }
+        if new.fullscreen != old.fullscreen {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(new.fullscreen));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!new.fullscreen));
+        }
+        if let Err(e) = new.save(&self.settings_path) {
+            eprintln!("settings: {e}");
+        }
+        self.engine.apply_settings(new.clone());
+        self.settings = new;
+        self.controller.apply_sound();
+        self.recompose(now, true);
+    }
+
+    fn settings_outcome(&mut self, ctx: &egui::Context, outcome: Outcome, now: u64) {
+        match outcome {
+            Outcome::None => {}
+            Outcome::Close => self.screen = Screen::Player,
+            Outcome::Save(new) => {
+                self.apply_settings(ctx, new.clone(), now);
+                if let Screen::Settings(ui) = &mut self.screen {
+                    ui.applied(new, now);
+                }
+            }
+            Outcome::Linked { server_url, token } => {
+                let new = Settings { server_url, token, ..self.engine.settings() };
+                self.apply_settings(ctx, new.clone(), now);
+                if let Screen::Settings(ui) = &mut self.screen {
+                    ui.linked(new);
+                }
+            }
+            Outcome::SyncNow => self.engine.sync_now(),
+            Outcome::ClearContent => {
+                self.engine.store().clear();
+                self.engine.content_cleared();
+                self.recompose(now, true);
+            }
+            Outcome::ResetSettings => {
+                let fresh = Settings::default();
+                self.apply_settings(ctx, fresh.clone(), now);
+                self.screen = Screen::Settings(Box::new(SettingsUi::new(fresh)));
+            }
+            Outcome::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        }
+    }
+
+    fn draw_overlays(&mut self, ui: &mut egui::Ui, rect: Rect, now: u64) {
+        let t = Theme::of(ui.ctx());
+        // Position dots at the foot of the screen.
+        let (index, count) = self.position;
+        if self.settings.show_dots && count > 1 && !self.idle {
+            let gap = 18.0;
+            let start = rect.center().x - (count as f32 - 1.0) * gap / 2.0;
+            for i in 0..count.min(60) {
+                let center = Pos2::new(start + i as f32 * gap, rect.bottom() - 22.0);
+                ui.painter().circle_filled(center, if i == index { 5.0 } else { 4.0 }, if i == index { Color32::WHITE } else { Color32::from_white_alpha(90) });
+            }
+        }
+        // Optional controls: previous / pause (the logo when paused) / next, for a few seconds after a click.
+        if self.settings.show_controls && now < self.controls_until {
+            let paused = self.controller.is_paused();
+            #[allow(deprecated)]
+            let id = egui::Id::new("controls");
+            egui::Area::new(id).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -40.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+                ui.horizontal(|ui| {
+                    let round = |ui: &mut egui::Ui, content: &str, label: &str| ui.add_sized(Vec2::splat(64.0), egui::Button::new(egui::RichText::new(content).size(24.0).color(crate::ui::theme::c(t.b.vivid_text))).fill(Color32::from_black_alpha(150)).corner_radius(egui::CornerRadius::same(32))).on_hover_text(label);
+                    if round(ui, "⏮", i18n::PREVIOUS).clicked() {
+                        self.controller.previous(now);
+                        self.controls_until = now + 4000;
+                    }
+                    let clicked = if paused {
+                        ui.add_sized(Vec2::splat(64.0), egui::Button::image(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(38.0))).fill(Color32::from_black_alpha(150)).corner_radius(egui::CornerRadius::same(32))).on_hover_text(i18n::PLAY).clicked()
+                    } else {
+                        round(ui, "⏸", i18n::PAUSE).clicked()
+                    };
+                    if clicked {
+                        self.controller.toggle_pause(now);
+                        self.controls_until = now + 4000;
+                    }
+                    if round(ui, "⏭", i18n::NEXT).clicked() {
+                        self.controller.next(now);
+                        self.controls_until = now + 4000;
+                    }
+                });
+            });
+        }
+    }
+
     fn draw_screensaver(&self, ui: &egui::Ui, rect: Rect, now_s: f32) {
         // It drifts slowly (also against burn-in on OLED panels): never a frozen screen.
         let t = (now_s / 90.0) * std::f32::consts::TAU;
@@ -193,10 +351,13 @@ impl eframe::App for PlayerApp {
             self.last_debug = now;
             let st = self.engine.state();
             eprintln!(
-                "[debug] idle={} saver={:?} sync={:?} manifest={} ready={} err={:?} front={:?} slot0=[{}] slot1=[{}] renderer_err={:?}",
+                "[debug] idle={} saver={:?} sync={:?} socket={} last_sync_ms_ago={} version={} manifest={} ready={} err={:?} front={:?} slot0=[{}] slot1=[{}] renderer_err={:?}",
                 self.idle,
                 self.saver,
                 st.status,
+                st.socket_up,
+                now.saturating_sub(st.last_sync_at),
+                st.manifest.as_ref().map(|m| m.version.chars().take(6).collect::<String>()).unwrap_or_default(),
                 st.manifest.is_some(),
                 st.ready.len(),
                 st.last_error,
@@ -207,6 +368,28 @@ impl eframe::App for PlayerApp {
             );
         }
 
+        // Light or dark like the system (the settings only; the player itself is always black).
+        let dark = ctx.system_theme().map(|t| t == egui::Theme::Dark).unwrap_or(false);
+        if self.dark != Some(dark) {
+            self.dark = Some(dark);
+            crate::ui::theme::apply(ctx, dark);
+            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        }
+        if matches!(self.screen, Screen::Player) && self.corner_gesture(ctx, now) {
+            self.open_settings();
+        }
+        // The PIN lock is kept on disk whenever it changes.
+        let guard = match &self.screen {
+            Screen::Pin(d) => Some(d.guard()),
+            _ => None,
+        };
+        if let Some(g) = guard {
+            if g != self.pin_guard_saved {
+                save_guard(&guard_path(&self.settings_path), &g);
+                self.pin_guard_saved = g;
+            }
+        }
+
         // The pointer hides itself after a few seconds; a click shows the controls (when they are on).
         let pointer = ctx.input(|i| (i.pointer.delta() != Vec2::ZERO, i.pointer.any_click()));
         if pointer.0 {
@@ -215,7 +398,7 @@ impl eframe::App for PlayerApp {
         if pointer.1 && self.settings.show_controls {
             self.controls_until = now + 4000;
         }
-        if now.saturating_sub(self.last_pointer_move) > 3000 {
+        if now.saturating_sub(self.last_pointer_move) > 3000 && matches!(self.screen, Screen::Player) {
             ctx.set_cursor_icon(egui::CursorIcon::None);
         }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Q)) {
@@ -229,6 +412,26 @@ impl eframe::App for PlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now = now_ms();
         let rect = ui.ctx().content_rect();
+        // The settings take the whole window (the player keeps running underneath).
+        if let Screen::Settings(_) = &self.screen {
+            let state = self.engine.state();
+            let priority = self.director.priority_info(state.manifest.as_ref(), &self.settings);
+            let stored = self.engine.store().stored().len();
+            let env = Env { state: &state, priority: &priority, stored_files: stored, stored_bytes: self.engine.store().total_bytes(), version: env!("CARGO_PKG_VERSION"), now };
+            let outcome = match &mut self.screen {
+                Screen::Settings(s) => s.show(ui, &env),
+                _ => Outcome::None,
+            };
+            if let Screen::Settings(s) = &self.screen {
+                if let Some(g) = s.pin_guard() {
+                    let _ = g; // the guard of a "choose a PIN" pad is not persisted
+                }
+            }
+            let ctx = ui.ctx().clone();
+            self.settings_outcome(&ctx, outcome, now);
+            return;
+        }
+
         let draws: Vec<(usize, Xform)> = self.controller.draws(now).into_iter().map(|d| (d.slot, d.xform)).collect();
         let slots = self.slots.clone();
         let renderer = self.renderer.clone();
@@ -253,6 +456,24 @@ impl eframe::App for PlayerApp {
         }
         if let Some(e) = self.renderer.lock().unwrap().error.clone() {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, e, egui::FontId::monospace(16.0), Color32::LIGHT_RED);
+        }
+        self.draw_overlays(ui, rect, now);
+
+        // The PIN pad in front of the settings.
+        let mut unlocked = false;
+        let mut cancelled = false;
+        if let Screen::Pin(dialog) = &mut self.screen {
+            let t = Theme::of(ui.ctx());
+            match dialog.show(ui.ctx(), &t, now) {
+                PinOutcome::Unlocked => unlocked = true,
+                PinOutcome::Cancelled => cancelled = true,
+                _ => {}
+            }
+        }
+        if unlocked {
+            self.screen = Screen::Settings(Box::new(SettingsUi::new(self.engine.settings())));
+        } else if cancelled {
+            self.screen = Screen::Player;
         }
     }
 

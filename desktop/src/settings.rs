@@ -21,6 +21,8 @@ pub struct Settings {
     pub transition_ms: u64,
     pub image_seconds: u64,
     pub autostart: bool,
+    /// Full screen without window frame (a kiosk); off = a normal window, for trying it out.
+    pub fullscreen: bool,
     /// libmpv's `hwdec`: `auto-safe` uses the GPU's video decoder when it is safe; `no` decodes on the CPU (always works).
     pub hwdec: String,
     pub pin: String,
@@ -42,6 +44,7 @@ impl Default for Settings {
             transition_ms: 600,
             image_seconds: 10,
             autostart: false,
+            fullscreen: true,
             hwdec: "auto-safe".into(),
             pin: String::new(),
         }
@@ -94,6 +97,7 @@ impl Settings {
             transition_ms: num(&v, "transitionMs", d.transition_ms, 100, 5000),
             image_seconds: num(&v, "imageSeconds", d.image_seconds, 1, 3600),
             autostart: flag(&v, "autostart", d.autostart),
+            fullscreen: flag(&v, "fullscreen", d.fullscreen),
             hwdec: hwdec_of(&text(&v, "hwdec", &d.hwdec)),
             pin: text(&v, "pin", "").trim().to_string(),
         }
@@ -114,6 +118,7 @@ impl Settings {
             "transitionMs": self.transition_ms,
             "imageSeconds": self.image_seconds,
             "autostart": self.autostart,
+            "fullscreen": self.fullscreen,
             "hwdec": self.hwdec,
             "pin": self.pin,
         }))
@@ -138,6 +143,21 @@ impl Settings {
     }
 }
 
+/// The PIN lock after wrong tries is kept on disk next to the settings, so restarting the app does not skip it.
+pub fn guard_path(settings_path: &Path) -> std::path::PathBuf {
+    settings_path.with_file_name("pin_guard.json")
+}
+
+pub fn load_guard(path: &Path) -> crate::core::pin::PinGuard {
+    let Ok(text) = fs::read_to_string(path) else { return Default::default() };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else { return Default::default() };
+    crate::core::pin::PinGuard { failures: v.get("failures").and_then(Value::as_u64).unwrap_or(0) as u32, locked_until: v.get("lockedUntil").and_then(Value::as_u64).unwrap_or(0) }
+}
+
+pub fn save_guard(path: &Path, guard: &crate::core::pin::PinGuard) {
+    let _ = fs::write(path, json!({ "failures": guard.failures, "lockedUntil": guard.locked_until }).to_string());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +175,17 @@ mod tests {
         let s = Settings::from_json(r#"{"serverUrl":" host:80800 ","pollSeconds":1,"orientation":"sideways","imageSeconds":99999,"token":"  t  "}"#);
         assert_eq!(s.server_url, "");
         assert_eq!((s.poll_seconds, s.image_seconds, s.token.as_str(), s.orientation.as_str()), (10, 3600, "t", "landscape"));
+    }
+
+    #[test]
+    fn the_pin_lock_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("reelstore-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = guard_path(&dir.join("settings.json"));
+        assert_eq!(load_guard(&path), Default::default());
+        save_guard(&path, &crate::core::pin::PinGuard { failures: 2, locked_until: 123 });
+        assert_eq!(load_guard(&path), crate::core::pin::PinGuard { failures: 2, locked_until: 123 });
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

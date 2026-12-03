@@ -11,3 +11,10 @@ pub mod store;
 pub mod sync;
 pub mod app;
 pub mod i18n;
+pub mod autostart;
+pub mod ui;
+
+/// Colours generated from `design/tokens.json` (the same source as the panel and the Android apps). Never edit by hand.
+#[path = "../../design/generated/tokens.rs"]
+#[allow(dead_code)]
+pub mod tokens;

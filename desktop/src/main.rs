@@ -15,14 +15,17 @@ fn main() -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default().with_title("ReelStore").with_app_id("net.reelstore.player");
     viewport = match arg("--window").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
         Some((w, h)) => viewport.with_inner_size([w, h]),
-        None => viewport.with_fullscreen(true).with_decorations(false),
+        None => {
+            let fullscreen = reelstore::settings::Settings::load(&settings_path).fullscreen;
+            viewport.with_fullscreen(fullscreen).with_decorations(!fullscreen).with_inner_size([1280.0, 720.0])
+        }
     };
     let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
     eframe::run_native(
         "ReelStore",
         options,
         Box::new(move |cc| {
-            let launch = Launch { settings_path, data_dir, server: launch_args.0, token: launch_args.1, hwdec: arg("--hwdec") };
+            let launch = Launch { settings_path, data_dir, server: launch_args.0, token: launch_args.1, hwdec: arg("--hwdec"), open_settings: std::env::args().any(|a| a == "--open-settings") };
             match PlayerApp::new(cc, launch) {
                 Ok(app) => Ok(Box::new(app)),
                 Err(e) => Err(e.into()),

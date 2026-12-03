@@ -202,9 +202,14 @@ impl Mpv {
         // Never run helper programs or read config from the machine: this is a signage player, not a general media player.
         for (k, v) in [
             ("config", "no"),
+            // Signage needs smooth playback on modest machines, not the best scaler: libmpv's `fast` profile (bilinear scaling, no
+            // dithering). It is also the path that draws correctly on software OpenGL, where the default scalers gave a black picture.
+            ("profile", "fast"),
             ("ytdl", "no"),
             ("load-scripts", "no"),
-            ("terminal", "no"),
+            // `REELSTORE_MPV_LOG=1` prints libmpv's own messages (what it decided, what failed): the first thing to look at when a
+            // screen shows black.
+            ("terminal", if std::env::var_os("REELSTORE_MPV_LOG").is_some() { "yes" } else { "no" }),
             ("input-default-bindings", "no"),
             ("input-vo-keyboard", "no"),
             ("osc", "no"),
@@ -217,7 +222,7 @@ impl Mpv {
             ("audio-display", "no"),
             ("network-timeout", "15"),
             ("load-unsafe-playlists", "no"),
-            ("msg-level", "all=warn"),
+            ("msg-level", if std::env::var_os("REELSTORE_MPV_LOG").is_some() { "all=v" } else { "all=warn" }),
         ] {
             if !v.is_empty() {
                 mpv.option(k, v)?;

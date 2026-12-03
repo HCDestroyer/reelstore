@@ -240,6 +240,10 @@ impl Layer {
                     self.error = Some(e);
                 } else if fresh || resized {
                     self.rendered = true;
+                    // Wait for libmpv's drawing to be done before the frame is sampled: on software OpenGL (and possibly some drivers)
+                    // the picture is otherwise read half-drawn, which showed as black video for several seconds. Only once per new
+                    // video frame (25-30 times a second), never for pictures.
+                    unsafe { gl.finish() };
                 }
             }
         }

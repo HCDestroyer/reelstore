@@ -65,8 +65,12 @@ async function waitFor(what, ms, test) {
 }
 
 // ---------------------------------------------------------------------------------------------- main
+const logs = [];
 function start(cmd, args, options = {}) {
   const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], ...options });
+  const keep = (d) => String(d).split("\n").filter((l) => l && !/libcuda|Loading failed|cuda\]|drmprime/.test(l)).forEach((l) => logs.push(l));
+  child.stdout.on("data", keep);
+  child.stderr.on("data", keep);
   children.push(child);
   return child;
 }
@@ -88,7 +92,7 @@ async function main() {
 
   start("Xvfb", [DISPLAY, "-screen", "0", `${W}x${H}x24`]);
   await sleep(1200);
-  const launch = (server) => start(BIN, ["--hwdec", "no", "--window", `${W}x${H}`, "--server", server, "--token", "player-secret", "--data-dir", join(work, "player"), "--settings", join(work, "player", "settings.json")], { env: { ...process.env, DISPLAY } });
+  const launch = (server) => start(BIN, ["--hwdec", "no", "--window", `${W}x${H}`, "--server", server, "--token", "player-secret", "--data-dir", join(work, "player"), "--settings", join(work, "player", "settings.json")], { env: { ...process.env, DISPLAY, REELSTORE_DEBUG: "1" } });
   let player = launch(base);
 
   // 1. The video plays the right way up (the red box is in the TOP-left, as in the file) and fills the screen.
@@ -117,11 +121,58 @@ async function main() {
   check(partial, "the change of item is a fade (a frame caught half-way)");
 
   // 4. A change in the panel is pushed: a new picture appears without restarting anything by hand.
-  await send("PUT", `carousels/${carousel.id}`, { name: "Demo", orientation: "any", items: [{ mediaId: video.id }, { mediaId: (await upload("blue.png", blue())).id, durationMs: 5000 }] });
+  const putAnswer = await send("PUT", `carousels/${carousel.id}`, { name: "Demo", orientation: "any", items: [{ mediaId: video.id }, { mediaId: (await upload("blue.png", blue())).id, durationMs: 5000 }] });
   const f4 = await waitFor("the pushed picture", 40000, (f) => isBlue(px(f, 640, 360)));
   check(!!f4, "a change made in the panel reaches the screen by itself");
+  if (!f4) {
+    const now = await (await fetch(`${base}/api/admin/carousels`, { headers: admin })).json();
+    console.log("carousel on the server:", JSON.stringify(now[0].items.map((i) => i.media?.name ?? i.mediaId)), "| the PUT answered:", JSON.stringify(putAnswer).slice(0, 160));
+    console.log(logs.filter((l) => l.startsWith("[debug]")).slice(-4).map((l) => l.replace(/ slot0=.*/, "")).join("\n"));
+  }
 
-  // 5. With no server at all the screen still plays what it stored.
+  // 5. Five clicks in the top-right corner open the settings; with a PIN set they ask for it first, and a wrong PIN is refused.
+  const hasXdotool = have("xdotool", ["version"]);
+  const hasXtest = spawnSync("python3", ["-c", "import Xlib"], { stdio: "ignore" }).status === 0;
+  if (hasXdotool || hasXtest) {
+    const env = { ...process.env, DISPLAY };
+    const helper = join(__dirname, "xtest.py");
+    // xdotool when there is one, else the XTest helper next to this file (pip install python-xlib).
+    const click = (x, y) => (hasXdotool ? spawnSync("xdotool", ["mousemove", String(x), String(y), "click", "1"], { env }) : spawnSync("python3", [helper, "click", String(x), String(y)], { env }));
+    // No window manager here, so the window is given the keyboard focus by hand (a real desktop does it by itself).
+    const focus = () => (hasXdotool ? spawnSync("xdotool", ["search", "--name", "^ReelStore$", "windowfocus"], { env }) : spawnSync("python3", [helper, "focus", "ReelStore"], { env }));
+    const type = (text) => {
+      focus();
+      return hasXdotool ? spawnSync("xdotool", ["type", "--delay", "60", text], { env }) : spawnSync("python3", [helper, "type", text], { env });
+    };
+    const key = (k) => (hasXdotool ? spawnSync("xdotool", ["key", k], { env }) : spawnSync("python3", [helper, "key", k], { env }));
+    const lavender = ([r, g, b]) => r > 225 && g > 220 && b > 240 && r < 252; // the settings page background (#F4F3FB)
+    const corner = async () => { for (let i = 0; i < 5; i++) { click(W - 40, 30); await sleep(150); } };
+    // No PIN yet: straight to the settings.
+    await corner();
+    const open1 = await waitFor("the settings", 8000, (f) => lavender(px(f, 900, 600)));
+    check(!!open1, "five clicks in the corner open the settings");
+    // Set a PIN from the file and look again: now the gesture asks for it.
+    key("Escape");
+    player.kill();
+    await sleep(500);
+    const settingsFile = join(work, "player", "settings.json");
+    require("node:fs").writeFileSync(settingsFile, JSON.stringify({ pin: "4821" })); // address and token come from the command line
+    player = launch(base);
+    await waitFor("the player again", 25000, (f) => isRed(px(f, 20, 15)) || isGreen(px(f, 300, 20)) || isBlue(px(f, 640, 360)));
+    await corner();
+    await sleep(900); // the PIN pad is up (its card is white on the dim player)
+    type("1111\n");
+    await sleep(600);
+    const stillLocked = grab();
+    check(!lavender(px(stillLocked, 900, 600)), "a wrong PIN does not open the settings");
+    type("4821\n");
+    const open2 = await waitFor("the settings after the PIN", 8000, (f) => lavender(px(f, 900, 600)));
+    check(!!open2, "the right PIN opens the settings");
+  } else {
+    console.log("skipped: neither xdotool nor python-xlib is installed (the corner gesture and the PIN)");
+  }
+
+  // 6. With no server at all the screen still plays what it stored.
   player.kill();
   await app.close();
   await sleep(800);
@@ -136,6 +187,7 @@ main()
     failures += 1;
   })
   .finally(() => {
+    if (failures > 0) console.log("--- last lines of the player's output ---\n" + logs.slice(-25).join("\n"));
     for (const c of children) c.kill();
     try {
       rmSync(work, { recursive: true, force: true });
