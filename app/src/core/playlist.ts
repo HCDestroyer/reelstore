@@ -56,13 +56,16 @@ export function relocate(next: readonly PlayItem[], current: PlayItem | undefine
 }
 
 /**
- * Index of what plays after `current`. If `current` is no longer in the list (an update removed it), the item that
- * took its place plays next, so nothing is skipped and nothing repeats.
+ * Index of what plays after `current`: the slot after it; or, when an update moved it (an item inserted before it changes the
+ * slot key of everything after) the slot after the same media, so it does not play again; and if it is gone altogether, the
+ * item that took its place, so nothing is skipped and nothing repeats.
  */
 export function indexAfter(list: readonly PlayItem[], current: PlayItem, currentIndex: number): number {
   if (list.length === 0) return 0;
   const hit = list.findIndex((i) => i.key === current.key);
   if (hit >= 0) return nextIndex(hit, list.length);
+  const moved = list.findIndex((i) => contentKey(i) === contentKey(current));
+  if (moved >= 0) return nextIndex(moved, list.length);
   return Math.min(Math.max(currentIndex, 0), list.length - 1);
 }
 

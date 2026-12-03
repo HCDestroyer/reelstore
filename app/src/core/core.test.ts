@@ -85,6 +85,18 @@ describe("navigation", () => {
     expect(indexAfter([], list[0]!, 0)).toBe(0);
   });
 
+  it("after an insertion before the item on screen it continues after the SAME media, not with it again", () => {
+    const before = buildPlaylist(manifest, options);
+    const current = before[1]!; // a2
+    const inserted = buildPlaylist(
+      { ...manifest, carousels: [{ ...manifest.carousels[0]!, items: [item("z", "9"), ...manifest.carousels[0]!.items] }, ...manifest.carousels.slice(1)] },
+      options,
+    );
+    const at = inserted.findIndex((i) => i.id === "a2");
+    expect(inserted[at]!.key).not.toBe(current.key); // its slot key changed with the insertion
+    expect(indexAfter(inserted, current, 1)).toBe((at + 1) % inserted.length);
+  });
+
   it("a media shared by two carousels is wanted once", () => {
     expect(wantedItems(manifest).map((i) => i.id)).toEqual(["a1", "a2", "b1"]);
   });
