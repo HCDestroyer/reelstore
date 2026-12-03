@@ -206,4 +206,5 @@
     <string name="prio_failed_chip">No se pudo iniciar</string>
     <string name="prio_failed_title">La transmisión «%1$s» no arrancó</string>
     <string name="prio_failed_body">Motivo: %1$s. Se reintenta en %2$d s.</string>
+    <string name="overlay_unavailable">Este equipo no tiene la pantalla de este permiso. El inicio automático puede funcionar igual.</string>
 </resources>

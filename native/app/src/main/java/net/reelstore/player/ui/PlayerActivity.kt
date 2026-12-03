@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -245,11 +246,7 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
             layoutParams = LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()).apply { marginStart = (8 * dp).toInt(); marginEnd = (8 * dp).toInt() }
             setOnClickListener { action(); showControls() }
         }
-        pauseButton = button(R.drawable.ic_pause, R.string.player_pause) {
-            val paused = loop.togglePause()
-            pauseButton.setImageResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause)
-            pauseButton.contentDescription = getString(if (paused) R.string.player_play else R.string.player_pause)
-        }
+        pauseButton = button(R.drawable.ic_pause, R.string.player_pause) { togglePause() }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
@@ -257,6 +254,65 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
             addView(pauseButton)
             addView(button(R.drawable.ic_next, R.string.player_next) { loop.next() })
         }
+    }
+
+    // Remote control: Menu, or holding OK, opens the settings (the corner taps need a touch screen). With "show controls" on,
+    // the directional buttons and the media keys drive the player; with it off the remote does nothing else (a clean screen).
+    private fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode)) {
+            event.startTracking()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode)) {
+            openSettings()
+            return true
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val controls = app.settings.showControls
+        when {
+            keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS -> {
+                openSettings()
+                return true
+            }
+            isOk(keyCode) && event.isTracking && !event.isCanceled -> {
+                if (controls) {
+                    showControls()
+                    togglePause()
+                }
+                return true
+            }
+            controls && (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) -> {
+                showControls()
+                loop.next()
+                return true
+            }
+            controls && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -> {
+                showControls()
+                loop.previous()
+                return true
+            }
+            controls && (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) -> {
+                showControls()
+                togglePause()
+                return true
+            }
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun togglePause() {
+        val paused = loop.togglePause()
+        pauseButton.setImageResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause)
+        pauseButton.contentDescription = getString(if (paused) R.string.player_play else R.string.player_pause)
     }
 
     private fun openSettings() {

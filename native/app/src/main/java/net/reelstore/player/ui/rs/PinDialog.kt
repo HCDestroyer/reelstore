@@ -76,13 +76,16 @@ class PinDialog(
             when {
                 keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> add(('0' + (keyCode - KeyEvent.KEYCODE_0)).toString())
                 keyCode == KeyEvent.KEYCODE_DEL -> back()
-                keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> submit()
+                // With a remote the OK button clicks the focused key; a keyboard's Enter (nothing focused) submits.
+                keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> if (currentFocus != null) return@setOnKeyListener false else submit()
                 keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BACK -> close()
                 else -> return@setOnKeyListener false
             }
             true
         }
         refresh()
+        // With a remote there is no touch: start on a key so the pad can be driven with the directional buttons.
+        if (rs.isTv) keys.getOrNull(4)?.requestFocus()
         if (gate != null && isLocked(guard, System.currentTimeMillis())) {
             status = PinStatus.LOCKED
             refresh()
@@ -184,6 +187,7 @@ class PinDialog(
             isFocusable = true
             contentDescription = label ?: context.getString(R.string.pin_backspace)
             setOnClickListener { onClick() }
+            rs.focusable(this, 24f)
             if (label != null) addView(rs.text(label, 24f, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(rs.match, rs.match))
             if (iconRes != null) addView(rs.icon(iconRes, 24, rs.c(R.color.rs_foreground)), FrameLayout.LayoutParams(rs.dp(24), rs.dp(24), Gravity.CENTER))
         }

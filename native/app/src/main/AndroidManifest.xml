@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Android TV: optional, so the same APK installs on phones and tablets too. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:name=".ReelStoreApp"
@@ -19,6 +21,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
+        android:banner="@drawable/tv_banner"
         android:theme="@style/AppTheme">
 
         <activity
@@ -29,6 +32,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- The Android TV home screen lists apps that declare this category. -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 

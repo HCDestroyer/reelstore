@@ -38,6 +38,24 @@ class Rs(val ctx: Context) {
     fun dpf(v: Float): Float = v * density
     fun c(@ColorRes id: Int): Int = ContextCompat.getColor(ctx, id)
 
+    /** A TV (or a box driven by a remote): no touch, so focus must be visible and spacing leaves room for overscan. */
+    val isTv: Boolean
+        get() = (ctx.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            ctx.packageManager.hasSystemFeature("android.software.leanback")
+
+    /**
+     * Makes a control reachable with the remote's directional pad: it can take focus and shows a ring in the focus colour
+     * (not on touch, where nothing is focused).
+     */
+    fun <V : View> focusable(view: V, radiusDp: Float): V {
+        view.isFocusable = true
+        view.foreground = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), shape(0, radiusDp, c(R.color.rs_focus), 3))
+            addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
+        }
+        return view
+    }
+
     fun shape(fill: Int, radiusDp: Float, stroke: Int = 0, strokeDp: Int = 0): GradientDrawable =
         GradientDrawable().apply {
             setColor(fill)
@@ -233,7 +251,7 @@ class Rs(val ctx: Context) {
             isFocusable = true
             contentDescription = label
             setOnClickListener { onClick() }
-        }
+        }.also { focusable(it, 24f) }
     }
 
     fun field(value: String, inputType: Int = InputType.TYPE_CLASS_TEXT, hint: String? = null, onChange: (String) -> Unit): EditText =

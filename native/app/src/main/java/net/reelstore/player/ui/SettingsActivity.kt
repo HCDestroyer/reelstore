@@ -114,7 +114,10 @@ class SettingsActivity : AppCompatActivity() {
         // bars cover, the screen keeps clear of it (top for the status bar, bottom for the navigation buttons, sides for a notch).
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            // A TV may crop the edges of the picture (overscan): keep 5% clear on every side.
+            val tvX = if (rs.isTv) (resources.displayMetrics.widthPixels * 0.05f).toInt() else 0
+            val tvY = if (rs.isTv) (resources.displayMetrics.heightPixels * 0.05f).toInt() else 0
+            v.setPadding(bars.left + tvX, bars.top + tvY, bars.right + tvX, bars.bottom + tvY)
             WindowInsetsCompat.CONSUMED
         }
 
@@ -246,6 +249,7 @@ class SettingsActivity : AppCompatActivity() {
                 isFocusable = true
                 contentDescription = rs.sectionLabel(s)
                 setOnClickListener { goTo(s) }
+                rs.focusable(this, 16f)
             }
             row.addView(rs.badge(s, 28))
             row.addView(rs.text(rs.sectionLabel(s), 14f, active).apply { setPadding(rs.dp(12), 0, 0, 0) }, rs.lp(0, rs.wrap, 1f))
@@ -268,6 +272,7 @@ class SettingsActivity : AppCompatActivity() {
                 isFocusable = true
                 contentDescription = rs.sectionLabel(s)
                 setOnClickListener { goTo(s) }
+                rs.focusable(this, 24f)
             }
             cell.addView(rs.badge(s, 32), FrameLayout.LayoutParams(rs.dp(32), rs.dp(32), Gravity.CENTER))
             if (s in dirty) cell.addView(rs.shapeView(rs.c(R.color.rs_vivid), 8), FrameLayout.LayoutParams(rs.dp(8), rs.dp(8), Gravity.TOP or Gravity.END).apply { setMargins(0, rs.dp(8), rs.dp(8), 0) })
@@ -437,6 +442,7 @@ class SettingsActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             contentDescription = "$label: $current"
+            rs.focusable(this, 15f)
             addView(rs.text(current, 16f), rs.lp(0, rs.wrap, 1f))
             addView(rs.icon(R.drawable.ic_rs_chevron_down, 18, rs.c(R.color.rs_muted)), rs.lp(rs.dp(18), rs.dp(18)))
             setOnClickListener {
@@ -617,7 +623,11 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(overlay, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
         box.addView(rs.muted(getString(R.string.overlay_help)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
         if (Kiosk.overlayRequired() && !granted) {
-            box.addView(rs.button(getString(R.string.overlay_grant), ButtonStyle.SECONDARY) { startActivity(Kiosk.overlayIntent(this)) }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(12) })
+            box.addView(rs.button(getString(R.string.overlay_grant), ButtonStyle.SECONDARY) {
+                // Some TVs have no screen for this permission: say so instead of crashing.
+                val intent = Kiosk.overlayIntent(this)
+                if (intent.resolveActivity(packageManager) != null) startActivity(intent) else Toast.makeText(this, R.string.overlay_unavailable, Toast.LENGTH_LONG).show()
+            }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(12) })
         }
         add(rs.card(box))
         if (draft.autostart && Kiosk.overlayRequired() && !granted) add(rs.alert(Kind.WARNING, getString(R.string.overlay), getString(R.string.overlay_warning)), 16)
