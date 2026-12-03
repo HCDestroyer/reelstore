@@ -6,6 +6,7 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -132,6 +133,8 @@ class SettingsActivity : AppCompatActivity() {
                 imeVisible = visible
                 applyKeyboardLayout()
             }
+            // The keyboard resizes the page after the field got focus (and again while it animates): check on every layout.
+            if (imeVisible) (currentFocus as? EditText)?.let { keepInView(it) }
         }
 
         pageHost = rs.lin()
@@ -157,18 +160,25 @@ class SettingsActivity : AppCompatActivity() {
         navSide = FrameLayout(this)
         navBottom = FrameLayout(this)
         actionSlot = FrameLayout(this)
+        // The islands cast a shadow outside their own bounds: no parent may clip it (it showed as a cut-off edge).
+        root.clipChildren = false
+        root.clipToPadding = false
+        listOf(navSide, navBottom, actionSlot).forEach { it.clipChildren = false; it.clipToPadding = false }
 
         if (wide) {
             val row = rs.lin(false)
+            row.clipChildren = false
+            row.clipToPadding = false
             row.addView(navSide, rs.lp(rs.dp(264), rs.match).apply { setMargins(rs.dp(16), rs.dp(16), 0, rs.dp(16)) })
             val content = FrameLayout(this)
+            content.clipChildren = false
             content.addView(column, FrameLayout.LayoutParams(rs.match, rs.match))
             content.addView(actionSlot, FrameLayout.LayoutParams(rs.wrap, rs.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = rs.dp(24) })
             row.addView(content, rs.lp(0, rs.match, 1f))
             root.addView(row, FrameLayout.LayoutParams(rs.match, rs.match))
         } else {
             root.addView(column, FrameLayout.LayoutParams(rs.match, rs.match))
-            val bottom = rs.lin().apply { gravity = Gravity.BOTTOM }
+            val bottom = rs.lin().apply { gravity = Gravity.BOTTOM; clipChildren = false; clipToPadding = false }
             bottom.addView(actionSlot, rs.lp(rs.match, rs.wrap).apply { setMargins(rs.dp(16), 0, rs.dp(16), rs.dp(12)) })
             bottom.addView(navBottom, rs.lp(rs.match, rs.dp(64)).apply { setMargins(rs.dp(16), 0, rs.dp(16), rs.dp(12)) })
             root.addView(bottom, FrameLayout.LayoutParams(rs.match, rs.wrap, Gravity.BOTTOM))
@@ -187,18 +197,27 @@ class SettingsActivity : AppCompatActivity() {
         val tvTyping = imeVisible && rs.isTv
         navSide.visibility = if (tvTyping) View.GONE else View.VISIBLE
         actionSlot.visibility = if (tvTyping) View.GONE else View.VISIBLE
-        scroll.setPadding(0, 0, 0, rs.dp(if (imeVisible) 96 else if (wide) 120 else 200))
+        scroll.setPadding(0, 0, 0, rs.dp(if (imeVisible) (if (rs.isTv) 24 else 96) else if (wide) 120 else 200))
         if (imeVisible) currentFocus?.let { scrollAboveIsland(it) }
     }
 
     private fun scrollAboveIsland(view: View) {
-        scroll.postDelayed({
-            val r = android.graphics.Rect()
-            view.getDrawingRect(r)
-            scroll.offsetDescendantRectToMyCoords(view, r)
-            val visibleBottom = scroll.scrollY + scroll.height - scroll.paddingBottom
-            if (r.bottom + rs.dp(12) > visibleBottom) scroll.smoothScrollTo(0, r.bottom + rs.dp(12) - (scroll.height - scroll.paddingBottom))
-        }, 200)
+        // Once now and again after the keyboard has finished resizing the page.
+        listOf(0L, 150L, 450L).forEach { delay -> scroll.postDelayed({ if (imeVisible) keepInView(view) }, delay) }
+    }
+
+    /** Scrolls (up or down) just enough that the whole field is inside the visible part of the page, above the keyboard. */
+    private fun keepInView(view: View) {
+        val r = android.graphics.Rect()
+        view.getDrawingRect(r)
+        scroll.offsetDescendantRectToMyCoords(view, r)
+        val margin = rs.dp(16)
+        val top = scroll.scrollY
+        val bottom = top + scroll.height - scroll.paddingBottom
+        when {
+            r.bottom + margin > bottom -> scroll.scrollTo(0, r.bottom + margin - (scroll.height - scroll.paddingBottom))
+            r.top - margin < top -> scroll.scrollTo(0, maxOf(0, r.top - margin))
+        }
     }
 
     private fun render() {

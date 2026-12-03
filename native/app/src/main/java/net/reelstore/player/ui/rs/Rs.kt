@@ -271,7 +271,8 @@ class Rs(val ctx: Context) {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             setOnEditorActionListener { v, actionId, _ ->
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                    v.clearFocus()
+                    // With a remote the focus must stay where the person was (they continue with the directional pad).
+                    if (!isTv) v.clearFocus()
                     (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
                     true
                 } else {
