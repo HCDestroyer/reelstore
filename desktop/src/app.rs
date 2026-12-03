@@ -24,37 +24,42 @@ const WINDOW_BAR_REACH: f32 = 56.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Glyph {
-    Restore,
-    Minimize,
     Close,
+    Minimize,
+    Leave,
 }
 
-/// One round window button, drawn with strokes (no font symbols), the close one turning red under the pointer.
-fn bar_button(ui: &mut egui::Ui, glyph: Glyph, label: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 34.0), egui::Sense::click());
+/// One macOS-style round window button (red close, yellow minimise, green leave full screen); the symbol shows while the pointer is
+/// over the group, as on a Mac.
+fn traffic_light(ui: &mut egui::Ui, glyph: Glyph, label: &str, show_symbol: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), egui::Sense::click());
     let response = response.on_hover_text(label);
-    if response.hovered() {
-        let fill = if glyph == Glyph::Close { Color32::from_rgb(196, 43, 28) } else { Color32::from_white_alpha(45) };
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(8), fill);
-    }
+    let color = match glyph {
+        Glyph::Close => Color32::from_rgb(255, 95, 87),
+        Glyph::Minimize => Color32::from_rgb(254, 188, 46),
+        Glyph::Leave => Color32::from_rgb(40, 200, 64),
+    };
     let p = ui.painter();
-    let stroke = egui::Stroke::new(1.6, Color32::WHITE);
     let c = rect.center();
-    match glyph {
-        Glyph::Minimize => {
-            p.line_segment([c + Vec2::new(-6.0, 3.0), c + Vec2::new(6.0, 3.0)], stroke);
-        }
-        Glyph::Close => {
-            p.line_segment([c + Vec2::new(-5.5, -5.5), c + Vec2::new(5.5, 5.5)], stroke);
-            p.line_segment([c + Vec2::new(-5.5, 5.5), c + Vec2::new(5.5, -5.5)], stroke);
-        }
-        Glyph::Restore => {
-            // Two overlapping squares: "back to a window".
-            p.rect_stroke(Rect::from_min_size(c + Vec2::new(-6.0, -2.0), Vec2::splat(8.0)), egui::CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
-            p.line_segment([c + Vec2::new(-2.0, -6.0), c + Vec2::new(6.0, -6.0)], stroke);
-            p.line_segment([c + Vec2::new(6.0, -6.0), c + Vec2::new(6.0, 2.0)], stroke);
-            p.line_segment([c + Vec2::new(-2.0, -6.0), c + Vec2::new(-2.0, -2.0)], stroke);
-            p.line_segment([c + Vec2::new(2.0, 2.0), c + Vec2::new(6.0, 2.0)], stroke);
+    p.circle_filled(c, 7.0, if response.is_pointer_button_down_on() { color.gamma_multiply(0.75) } else { color });
+    p.circle_stroke(c, 7.0, egui::Stroke::new(0.8, Color32::from_black_alpha(60)));
+    if show_symbol {
+        let ink = Color32::from_black_alpha(190);
+        let stroke = egui::Stroke::new(1.5, ink);
+        match glyph {
+            Glyph::Close => {
+                p.line_segment([c + Vec2::new(-2.6, -2.6), c + Vec2::new(2.6, 2.6)], stroke);
+                p.line_segment([c + Vec2::new(-2.6, 2.6), c + Vec2::new(2.6, -2.6)], stroke);
+            }
+            Glyph::Minimize => {
+                p.line_segment([c + Vec2::new(-3.0, 0.0), c + Vec2::new(3.0, 0.0)], stroke);
+            }
+            Glyph::Leave => {
+                // Two triangles pointing at each other: "back to a window".
+                let tri = |pts: [(f32, f32); 3]| egui::Shape::convex_polygon(pts.iter().map(|(x, y)| c + Vec2::new(*x, *y)).collect(), ink, egui::Stroke::NONE);
+                p.add(tri([(0.5, -0.5), (4.0, -0.5), (0.5, -4.0)]));
+                p.add(tri([(-0.5, 0.5), (-4.0, 0.5), (-0.5, 4.0)]));
+            }
         }
     }
     response
@@ -76,6 +81,8 @@ pub struct Launch {
     pub hwdec: Option<String>,
     /// Start in the settings screen (for looking at it and for tests); a PIN is not asked.
     pub open_settings: bool,
+    /// The window was created full screen and without borders (the saved setting, unless `--window` was given).
+    pub start_fullscreen: bool,
 }
 
 /// What the window shows: the player (almost always), the PIN pad in front of the settings, or the settings.
@@ -122,6 +129,13 @@ pub struct PlayerApp {
     bar_until: u64,
     /// Developer aid (`REELSTORE_BAR=1`): behave as if in full screen, for looking at the bar without a window manager.
     force_bar: bool,
+    /// The window has no title bar (full screen): the player's own buttons are needed.
+    undecorated: bool,
+    /// Full screen was asked for; the system may not have honoured it (see `keep_fullscreen`).
+    fs_wanted: bool,
+    fs_deadline: u64,
+    fs_tries: u8,
+    fs_manual: bool,
 }
 
 /// The settings screen as the developer aids ask for it (see `SettingsUi::with_section` / `with_demo_change`).
@@ -210,6 +224,11 @@ impl PlayerApp {
             quit_allowed: false,
             bar_until: 0,
             force_bar: std::env::var_os("REELSTORE_BAR").is_some(),
+            undecorated: launch.start_fullscreen,
+            fs_wanted: launch.start_fullscreen,
+            fs_deadline: if launch.start_fullscreen { now_ms() + 2500 } else { 0 },
+            fs_tries: 0,
+            fs_manual: false,
         })
     }
 
@@ -291,28 +310,61 @@ impl PlayerApp {
         ctx.input(|i| i.key_pressed(egui::Key::F10))
     }
 
-    /// Full screen on or off for now (F11, the window buttons). It is not saved: the setting only says how the app STARTS.
-    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!on));
+    /// Full screen on or off for now (F11, the window buttons, the setting when it is saved). Only the setting is remembered: it says how the app STARTS.
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool, now: u64) {
+        self.fs_wanted = on;
+        self.undecorated = on;
+        self.fs_tries = 0;
+        if on {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+            self.fs_deadline = now + 1500;
+        } else {
+            self.fs_deadline = 0;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
+            if self.fs_manual {
+                // We had covered the screen by hand: give the window back a normal size and place.
+                self.fs_manual = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(1280.0, 720.0)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(80.0, 60.0)));
+            }
+        }
     }
 
-    fn is_fullscreen(&self, ctx: &egui::Context) -> bool {
-        ctx.input(|i| i.viewport().fullscreen).unwrap_or(self.settings.fullscreen)
+    /// Some systems do not honour the full-screen request (the window stayed small and borderless on Windows): ask again once, and if the
+    /// window still does not report being full screen, cover the monitor by hand (no borders, top-left, monitor size).
+    fn keep_fullscreen(&mut self, ctx: &egui::Context, now: u64) {
+        if !self.fs_wanted || self.fs_deadline == 0 || now < self.fs_deadline {
+            return;
+        }
+        if ctx.input(|i| i.viewport().fullscreen) == Some(true) {
+            self.fs_deadline = 0;
+            return;
+        }
+        if self.fs_tries == 0 {
+            self.fs_tries = 1;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            self.fs_deadline = now + 1500;
+            return;
+        }
+        self.fs_deadline = 0;
+        if let Some(size) = ctx.input(|i| i.viewport().monitor_size) {
+            self.fs_manual = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::ZERO));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        }
     }
 
-    /// In full screen the window has no title bar, so its buttons appear in the top-left corner when the pointer goes to the top
-    /// edge: leave full screen (a normal window with the system's own bar: move, resize, maximise), minimise, close (behind the
-    /// PIN when there is one). They are on the left because five clicks in the top-right corner open the settings.
+    /// Without a title bar (full screen) the window's buttons appear in the top-left corner, macOS style, when the pointer reaches the top
+    /// edge: close (behind the PIN when there is one), minimise, and back to a normal window. They are on the left because five clicks in
+    /// the top-right corner open the settings. They show whenever the window has no title bar, whatever the system reports.
     fn window_bar(&mut self, ui: &mut egui::Ui, now: u64) {
-        if matches!(self.screen, Screen::Pin(..)) {
+        if matches!(self.screen, Screen::Pin(..)) || !(self.undecorated || self.force_bar) {
             return;
         }
         let ctx = ui.ctx().clone();
-        let fullscreen = self.is_fullscreen(&ctx) || self.force_bar;
-        if !fullscreen {
-            return;
-        }
         let (pos, moved) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.delta() != Vec2::ZERO));
         if moved && pos.is_some_and(|p| p.y <= WINDOW_BAR_REACH) {
             self.bar_until = now + 3000;
@@ -320,29 +372,27 @@ impl PlayerApp {
         if now >= self.bar_until {
             return;
         }
+        let over_group = pos.is_some_and(|p| p.x <= 120.0 && p.y <= 52.0);
         let mut chosen = None;
-        let mut hovered = false;
         #[allow(deprecated)]
         let id = egui::Id::new("window-bar");
         egui::Area::new(id).anchor(egui::Align2::LEFT_TOP, Vec2::new(12.0, 12.0)).order(egui::Order::Foreground).show(&ctx, |ui| {
-            egui::Frame::NONE.fill(Color32::from_black_alpha(170)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
+            egui::Frame::NONE.fill(Color32::from_black_alpha(120)).corner_radius(egui::CornerRadius::same(16)).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-                    for (glyph, label) in [(Glyph::Restore, i18n::WINDOW_LEAVE_FULLSCREEN), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Close, i18n::WINDOW_CLOSE)] {
-                        let r = bar_button(ui, glyph, label);
-                        hovered |= r.hovered();
-                        if r.clicked() {
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
+                    for (glyph, label) in [(Glyph::Close, i18n::WINDOW_CLOSE), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Leave, i18n::WINDOW_LEAVE_FULLSCREEN)] {
+                        if traffic_light(ui, glyph, label, over_group).clicked() {
                             chosen = Some(glyph);
                         }
                     }
                 });
             });
         });
-        if hovered {
+        if over_group {
             self.bar_until = now + 3000;
         }
         match chosen {
-            Some(Glyph::Restore) => self.set_fullscreen(&ctx, false),
+            Some(Glyph::Leave) => self.set_fullscreen(&ctx, false, now),
             Some(Glyph::Minimize) => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
             Some(Glyph::Close) => self.request_quit(&ctx),
             None => {}
@@ -360,8 +410,7 @@ impl PlayerApp {
             }
         }
         if new.fullscreen != old.fullscreen {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(new.fullscreen));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!new.fullscreen));
+            self.set_fullscreen(ctx, new.fullscreen, now);
         }
         if let Err(e) = new.save(&self.settings_path) {
             eprintln!("settings: {e}");
@@ -473,6 +522,7 @@ impl eframe::App for PlayerApp {
             s.0.lock().unwrap().poll();
         }
         self.settings = self.engine.settings();
+        self.keep_fullscreen(ctx, now);
         self.recompose(now, false);
         let events = self.controller.tick(now);
         self.handle_events(events, now);
@@ -509,8 +559,8 @@ impl eframe::App for PlayerApp {
         }
         // F11 switches between full screen and a normal window for this run (consumed: the UI may run more than once per frame).
         if matches!(self.screen, Screen::Player) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
-            let on = !self.is_fullscreen(ctx);
-            self.set_fullscreen(ctx, on);
+            let on = !self.undecorated;
+            self.set_fullscreen(ctx, on, now);
         }
         // The PIN lock is kept on disk whenever it changes.
         let guard = match &self.screen {

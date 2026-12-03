@@ -189,11 +189,13 @@ async function main() {
     require("node:fs").writeFileSync(settingsFile, JSON.stringify({}));
     player = start(BIN, ["--hwdec", "no", "--window", `${W}x${H}`, "--server", base, "--token", "player-secret", "--data-dir", join(work, "player"), "--settings", settingsFile], { env: { ...process.env, DISPLAY, REELSTORE_BAR: "1" } });
     await waitFor("the player for the window buttons", 25000, (f) => isRed(px(f, 20, 15)) || isGreen(px(f, 300, 20)) || isBlue(px(f, 640, 360)));
-    const whiteNear = (f, x, y) => { for (let dx = -8; dx <= 8; dx++) for (let dy = -8; dy <= 8; dy++) { const [r, g, b] = px(f, x + dx, y + dy); if (r > 150 && g > 150 && b > 150) return true; } return false; };
+    const near = (f, x, y, test) => { for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) if (test(px(f, x + dx, y + dy))) return true; return false; };
+    const redDot = ([r, g, b]) => r > 200 && g < 130 && b < 130;
+    const greenDot = ([r, g, b]) => g > 150 && r < 90 && b < 110;
     click(300, 20);
-    const bar = await waitFor("the window buttons", 6000, (f) => whiteNear(f, 124, 37) && whiteNear(f, 80, 37));
-    check(!!bar, "the window buttons appear when the pointer reaches the top edge");
-    click(124, 33);
+    const bar = await waitFor("the window buttons", 6000, (f) => near(f, 31, 39, redDot) && near(f, 83, 39, greenDot));
+    check(!!bar, "the window buttons (red close, yellow minimise, green back to a window) appear when the pointer reaches the top edge");
+    click(31, 39);
     await sleep(2500);
     check(player.exitCode !== null, "the Close button closes the app");
   } else {

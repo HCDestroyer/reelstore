@@ -388,8 +388,11 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - **Window behaviour**: the app opens as a **normal window** (system title bar: move, resize, maximise, close); the setting `fullscreen` ("Iniciar en pantalla completa", Dispositivo, default off) only says how it
   STARTS. Full screen has no title bar, so the player draws its own buttons (leave full screen, minimise, close) in the top-left when the pointer reaches the top edge (`window_bar` in `app.rs`;
   top-left because the top-right corner is the settings gesture; close goes through `request_quit`, so behind the PIN). F11 and those buttons switch for this run only and never save.
-  `REELSTORE_BAR=1` forces the bar (Xvfb has no window manager, so real full screen cannot be tested there; `display.e2e.cjs` checks the bar and its Close button).
-  **Not verified on Windows**: that leaving full screen restores the title bar there.
+  The buttons are macOS-style traffic lights (red close, yellow minimise, green back to a window); they show whenever the window has NO title bar (`undecorated`, tracked by us, not what the system reports).
+  Some systems ignore the full-screen request (on Windows the window stayed small and borderless), so `keep_fullscreen` asks again once and then covers the monitor by hand (`fs_manual`).
+  A Windows release build uses `windows_subsystem = "windows"` (no console beside it; the logs are only seen in debug builds).
+  `REELSTORE_BAR=1` forces the bar (Xvfb has no window manager; `display.e2e.cjs` checks the bar and its Close button).
+  **Not verified on Windows**: that leaving full screen restores the title bar there, and the manual cover.
 - Tests: `cd desktop && cargo test` (core + contract fixtures, the sync engine against the real Node server, libmpv without a window, the loop with fake layers);
   `node e2e/display.e2e.cjs` runs the player on Xvfb (software OpenGL) and checks what is DRAWN from outside (ffmpeg `x11grab`): video and picture the right way
   up, a picture never cropped, the fade, a change pushed from the panel, the corner gesture + PIN, closing behind the PIN, an offline boot. It was flaky only
