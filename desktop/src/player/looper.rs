@@ -41,7 +41,8 @@ pub trait Slot {
     fn clear(&mut self);
     fn set_playing(&mut self, playing: bool);
     fn set_sound(&mut self, sound: bool);
-    fn item(&self) -> Option<&PlayItem>;
+    /// What the layer holds (a copy: the layers live behind a lock shared with the drawing code).
+    fn item(&self) -> Option<PlayItem>;
     /// Loaded and showing a picture (a paused video may never draw its first frame, so "ready" means it knows its size).
     fn is_ready(&self) -> bool;
     fn failed(&self) -> bool;
@@ -136,7 +137,7 @@ impl<S: Slot> Controller<S> {
         &mut self.slots
     }
 
-    pub fn front_item(&self) -> Option<&PlayItem> {
+    pub fn front_item(&self) -> Option<PlayItem> {
         self.front.and_then(|f| self.slots[f].item())
     }
 
@@ -164,7 +165,7 @@ impl<S: Slot> Controller<S> {
     }
 
     fn pending_key(&self) -> Option<String> {
-        self.pending.and_then(|p| self.slots[p].item()).map(|i| i.key.clone())
+        self.pending.and_then(|p| self.slots[p].item()).map(|i| i.key)
     }
 
     /// Loads into the hidden layer the first playable item from `from`. `immediate` = show it as soon as it is ready.
@@ -178,7 +179,7 @@ impl<S: Slot> Controller<S> {
             return;
         };
         let target = list[idx].clone();
-        let shown_key = self.front_item().map(|i| i.key.clone());
+        let shown_key = self.front_item().map(|i| i.key);
         if shown_key.as_deref() == Some(target.key.as_str()) && !immediate {
             self.pending = None; // the same single item: it just starts over, in place
             return;
@@ -209,7 +210,7 @@ impl<S: Slot> Controller<S> {
             }
             return std::mem::take(&mut self.events);
         }
-        let current = self.front_item().cloned();
+        let current = self.front_item();
         if current.is_none() && !takeover && self.pending.is_some() {
             // Still loading the first item: do not start over on every sync progress message.
             let list = self.list.clone();
@@ -297,7 +298,7 @@ impl<S: Slot> Controller<S> {
             }
         }
         let shown = self.front;
-        let shown_item = shown.and_then(|s| self.slots[s].item().cloned());
+        let shown_item = shown.and_then(|s| self.slots[s].item());
         // 1. What is on screen: has it run its time, ended or broken?
         let mut due = false;
         if let (Some(s), Some(item)) = (shown, shown_item.as_ref()) {
@@ -334,7 +335,7 @@ impl<S: Slot> Controller<S> {
         }
         // 2. The next layer: ready, failed or taking too long.
         let waiting = self.pending;
-        let waiting_item = waiting.and_then(|w| self.slots[w].item().cloned());
+        let waiting_item = waiting.and_then(|w| self.slots[w].item());
         let free = !self.transitioning();
         if let (Some(w), Some(item), true) = (waiting, waiting_item.as_ref(), free) {
             // The priority is an order from the server and its source may take a while to start: it gets a longer window.

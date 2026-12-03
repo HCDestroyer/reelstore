@@ -9,3 +9,5 @@ pub mod pair;
 pub mod settings;
 pub mod store;
 pub mod sync;
+pub mod app;
+pub mod i18n;

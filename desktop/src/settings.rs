@@ -21,6 +21,8 @@ pub struct Settings {
     pub transition_ms: u64,
     pub image_seconds: u64,
     pub autostart: bool,
+    /// libmpv's `hwdec`: `auto-safe` uses the GPU's video decoder when it is safe; `no` decodes on the CPU (always works).
+    pub hwdec: String,
     pub pin: String,
 }
 
@@ -40,6 +42,7 @@ impl Default for Settings {
             transition_ms: 600,
             image_seconds: 10,
             autostart: false,
+            hwdec: "auto-safe".into(),
             pin: String::new(),
         }
     }
@@ -53,6 +56,12 @@ fn flag(v: &Value, key: &str, default: bool) -> bool {
 }
 fn num(v: &Value, key: &str, default: u64, min: u64, max: u64) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(default).clamp(min, max)
+}
+
+/// Only values libmpv understands for `hwdec` are kept (letters, digits, `-`, `,`): anything else falls back to the default.
+fn hwdec_of(value: &str) -> String {
+    let ok = !value.is_empty() && value.len() <= 40 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ',');
+    if ok { value.to_string() } else { "auto-safe".into() }
 }
 
 impl Settings {
@@ -85,6 +94,7 @@ impl Settings {
             transition_ms: num(&v, "transitionMs", d.transition_ms, 100, 5000),
             image_seconds: num(&v, "imageSeconds", d.image_seconds, 1, 3600),
             autostart: flag(&v, "autostart", d.autostart),
+            hwdec: hwdec_of(&text(&v, "hwdec", &d.hwdec)),
             pin: text(&v, "pin", "").trim().to_string(),
         }
     }
@@ -104,6 +114,7 @@ impl Settings {
             "transitionMs": self.transition_ms,
             "imageSeconds": self.image_seconds,
             "autostart": self.autostart,
+            "hwdec": self.hwdec,
             "pin": self.pin,
         }))
         .unwrap()

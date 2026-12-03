@@ -1,0 +1,32 @@
+use eframe::egui;
+use reelstore::app::{Launch, PlayerApp};
+use std::path::PathBuf;
+
+fn arg(name: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+}
+
+fn main() -> eframe::Result {
+    let dirs = directories::ProjectDirs::from("net", "reelstore", "ReelStore");
+    let data_dir = arg("--data-dir").map(PathBuf::from).or_else(|| dirs.as_ref().map(|d| d.data_dir().to_path_buf())).unwrap_or_else(|| PathBuf::from("reelstore-data"));
+    let settings_path = arg("--settings").map(PathBuf::from).or_else(|| dirs.as_ref().map(|d| d.config_dir().join("settings.json"))).unwrap_or_else(|| data_dir.join("settings.json"));
+    let launch_args = (arg("--server"), arg("--token"));
+    let mut viewport = egui::ViewportBuilder::default().with_title("ReelStore").with_app_id("net.reelstore.player");
+    viewport = match arg("--window").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
+        Some((w, h)) => viewport.with_inner_size([w, h]),
+        None => viewport.with_fullscreen(true).with_decorations(false),
+    };
+    let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
+    eframe::run_native(
+        "ReelStore",
+        options,
+        Box::new(move |cc| {
+            let launch = Launch { settings_path, data_dir, server: launch_args.0, token: launch_args.1, hwdec: arg("--hwdec") };
+            match PlayerApp::new(cc, launch) {
+                Ok(app) => Ok(Box::new(app)),
+                Err(e) => Err(e.into()),
+            }
+        }),
+    )
+}

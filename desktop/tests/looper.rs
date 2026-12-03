@@ -46,8 +46,8 @@ impl Slot for Fake {
         self.playing = playing;
     }
     fn set_sound(&mut self, _: bool) {}
-    fn item(&self) -> Option<&PlayItem> {
-        self.item.as_ref()
+    fn item(&self) -> Option<PlayItem> {
+        self.item.clone()
     }
     fn is_ready(&self) -> bool {
         self.ready
