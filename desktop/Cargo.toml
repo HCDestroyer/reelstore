@@ -1,0 +1,16 @@
+[package]
+name = "reelstore-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "ReelStore player for Windows and Linux (libmpv + egui)"
+license = "UNLICENSED"
+publish = false
+
+[lib]
+name = "reelstore"
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+url = "2"
