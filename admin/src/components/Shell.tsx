@@ -227,7 +227,7 @@ export function Shell() {
           {TABS.map((r) =>
             link(
               r,
-              `flex flex-col items-center gap-0.5 rounded-3xl py-1 text-[11px] font-medium ${current === r ? activeRing : "text-[var(--muted)]"}`,
+              `flex flex-col items-center gap-0.5 mx-0.5 rounded-2xl py-1.5 text-[11px] font-medium ${current === r ? activeRing : "text-[var(--muted)]"}`,
               undefined,
               30,
             ),
@@ -236,7 +236,7 @@ export function Shell() {
             type="button"
             onClick={more.open}
             aria-label={t.nav.more}
-            className={`flex cursor-pointer flex-col items-center gap-0.5 rounded-3xl py-1 text-[11px] font-medium ${MORE.includes(current) ? activeRing : "text-[var(--muted)]"}`}
+            className={`flex cursor-pointer flex-col items-center gap-0.5 mx-0.5 rounded-2xl py-1.5 text-[11px] font-medium ${MORE.includes(current) ? activeRing : "text-[var(--muted)]"}`}
           >
             <HueBadge hue="conexion" icon={Menu} size={30} />
             {t.nav.more}
