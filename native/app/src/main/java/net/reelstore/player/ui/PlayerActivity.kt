@@ -58,6 +58,8 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
     private var lastPriority: PriorityStream? = null
     private var priorityBlockedUntil = 0L
     private var priorityOnAir = false
+    private var priorityAskedAt = 0L
+    private var priorityStartMs = 0L
     private var priorityError: String? = null
     private var cornerTaps = ArrayList<Long>()
 
@@ -159,9 +161,15 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
         val normal = buildPlaylist(state.manifest, options)
         val priority = if (s.acceptPriority) activePriority(state.manifest, priorityBlockedUntil, now) else null
         val priorityItem = priority?.let { priorityPlayItem(it, s.transitionMode, s.transitionMs) }
-        val takeover = takeoverChange(lastPriority, priority)
+        val previous = lastPriority
+        val takeover = takeoverChange(previous, priority)
         lastPriority = priority
         if (priority == null) priorityOnAir = false
+        // The clock starts when a priority is first asked for, to know how long it takes to reach the screen.
+        if (priority != null && previous?.stream?.id != priority.stream.id) {
+            priorityAskedAt = now
+            priorityStartMs = 0
+        }
         publishPriority(state, priority, now)
         loop.update(effectivePlaylist(normal, priorityItem), takeover)
         saver.message = saverMessage(state, normal.isEmpty())
@@ -174,7 +182,7 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
             !app.settings.acceptPriority -> PriorityInfo(PriorityPhase.DISABLED)
             server == null -> PriorityInfo(PriorityPhase.NONE)
             active == null -> PriorityInfo(PriorityPhase.FAILED, server.stream.name, priorityError, priorityBlockedUntil)
-            priorityOnAir -> PriorityInfo(PriorityPhase.ON_AIR, server.stream.name)
+            priorityOnAir -> PriorityInfo(PriorityPhase.ON_AIR, server.stream.name, startMs = priorityStartMs)
             else -> PriorityInfo(PriorityPhase.STARTING, server.stream.name)
         }
         app.setPriority(info)
@@ -198,6 +206,7 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
     override fun onPriorityOnAir() {
         priorityOnAir = true
         priorityError = null
+        if (priorityStartMs == 0L && priorityAskedAt != 0L) priorityStartMs = System.currentTimeMillis() - priorityAskedAt
         publishPriority(app.sync.state.value, lastPriority, System.currentTimeMillis())
     }
 

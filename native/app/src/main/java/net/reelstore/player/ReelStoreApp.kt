@@ -10,7 +10,7 @@ import net.reelstore.player.sync.SyncEngine
 enum class PriorityPhase { NONE, DISABLED, STARTING, ON_AIR, FAILED }
 
 /** What the priority stream is doing on this screen, so the settings can say it (nothing is shown otherwise). */
-data class PriorityInfo(val phase: PriorityPhase = PriorityPhase.NONE, val name: String? = null, val detail: String? = null, val retryAt: Long = 0)
+data class PriorityInfo(val phase: PriorityPhase = PriorityPhase.NONE, val name: String? = null, val detail: String? = null, val retryAt: Long = 0, /** How long the stream took to reach the screen once it was asked for. */ val startMs: Long = 0)
 
 /** Process-wide singletons: the settings, the stored content and the sync, shared by the player and the settings screen. */
 class ReelStoreApp : Application() {

@@ -46,6 +46,13 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
                 ),
             ),
         )
+        // Start sooner: the defaults wait for 2.5 s of picture before playing, which is a long time when a screen has to change
+        // over (a priority stream). A little less than the defaults at the start, the same safety margin once it is running.
+        .setLoadControl(
+            androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10_000, 30_000, 800, 2_500)
+                .build(),
+        )
         .build()
     private var loading: Job? = null
 

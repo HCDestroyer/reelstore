@@ -492,7 +492,7 @@ class SettingsActivity : AppCompatActivity() {
             net.reelstore.player.PriorityPhase.NONE -> getString(R.string.prio_none) to null
             net.reelstore.player.PriorityPhase.DISABLED -> getString(R.string.prio_disabled) to null
             net.reelstore.player.PriorityPhase.STARTING -> getString(R.string.prio_starting, prio.name ?: "") to Kind.INFO
-            net.reelstore.player.PriorityPhase.ON_AIR -> getString(R.string.prio_on_air, prio.name ?: "") to Kind.SUCCESS
+            net.reelstore.player.PriorityPhase.ON_AIR -> (getString(R.string.prio_on_air, prio.name ?: "") + if (prio.startMs > 0) getString(R.string.prio_took, prio.startMs / 1000.0) else "") to Kind.SUCCESS
             net.reelstore.player.PriorityPhase.FAILED -> getString(R.string.prio_failed_chip) to Kind.DANGER
         }
         row(getString(R.string.prio_title), rs.chip(prioLabel, prioKind))
