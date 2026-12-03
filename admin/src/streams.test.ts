@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { briefPreviewUrl, isHlsAddress, isMaskedUrl, maskUrl, openableByScreen, previewUrl, streamProtocol, validateStreamForm, viaFor } from "./streams";
+import { blockedByMixedContent, briefPreviewUrl, explainHlsError, isHlsAddress, isMaskedUrl, maskUrl, openableByScreen, previewUrl, streamProtocol, validateStreamForm, viaFor } from "./streams";
 import type { Stream } from "./types";
 
 describe("stream addresses", () => {
@@ -74,5 +74,26 @@ describe("previewing a stream in the panel", () => {
   it("recognises HLS addresses", () => {
     expect(isHlsAddress("/live/s1/index.m3u8?token=t")).toBe(true);
     expect(isHlsAddress("http://x/video.mp4")).toBe(false);
+  });
+});
+
+describe("blockedByMixedContent", () => {
+  it("an http address on an https page is blocked by the browser", () => {
+    expect(blockedByMixedContent("https:", "http://cam.local:8888/a/index.m3u8")).toBe(true);
+    expect(blockedByMixedContent("https:", "HTTP://cam.local/a.m3u8")).toBe(true);
+  });
+  it("everything else is fine", () => {
+    expect(blockedByMixedContent("http:", "http://cam.local/a.m3u8")).toBe(false);
+    expect(blockedByMixedContent("https:", "https://cam.local/a.m3u8")).toBe(false);
+    expect(blockedByMixedContent("https:", "/live/abc/index.m3u8?token=x")).toBe(false);
+  });
+});
+
+describe("explainHlsError", () => {
+  it("explains a playlist that cannot be loaded", () => {
+    expect(explainHlsError("networkError", "manifestLoadError")).toContain("CORS");
+  });
+  it("keeps other errors as they are", () => {
+    expect(explainHlsError("mediaError", "bufferStalledError")).toBe("mediaError: bufferStalledError");
   });
 });

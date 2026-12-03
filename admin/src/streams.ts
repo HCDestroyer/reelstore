@@ -91,3 +91,20 @@ export const isHlsAddress = (url: string): boolean => {
     return false;
   }
 };
+
+/**
+ * A browser refuses to load an http address from a page served over https ("mixed content"): the panel of a server behind
+ * https cannot preview a direct http stream, and hls.js only says "manifestLoadError". True when that is the situation.
+ */
+export function blockedByMixedContent(pageProtocol: string, url: string): boolean {
+  return pageProtocol === "https:" && /^http:\/\//i.test(url);
+}
+
+/** hls.js reports failures as a type and a detail; the ones people hit most get an explanation of the usual cause. */
+export function explainHlsError(type: string, details: string): string {
+  if (details === "manifestLoadError" || details === "manifestLoadTimeOut") {
+    return "no se pudo leer la lista de la transmisión: el navegador no alcanza esa dirección o el origen no permite CORS (una app o VLC sí pueden abrirla). «Convertir en el servidor» lo evita";
+  }
+  if (details === "manifestParsingError") return "la lista de la transmisión no es HLS válida";
+  return `${type}: ${details}`;
+}

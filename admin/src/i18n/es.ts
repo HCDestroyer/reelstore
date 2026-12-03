@@ -321,6 +321,7 @@ export const t = {
     live: "En vivo",
     connecting: "Conectando con la transmisión…",
     liveError: "No se pudo reproducir la transmisión: {detail}",
+    mixedContent: "el panel está en https y esta transmisión es http: el navegador la bloquea. Usa «Convertir en el servidor» en la transmisión (o una dirección https) para verla aquí; las pantallas la reproducen igual",
     noPreview: "Vista previa no disponible para esta transmisión.",
     previous: "Anterior",
     next: "Siguiente",

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type Hls from "hls.js";
-import { isHlsAddress } from "../streams";
+import { t } from "../i18n/es";
+import { blockedByMixedContent, explainHlsError, isHlsAddress } from "../streams";
 
 export type LiveState = "connecting" | "playing" | "error";
 
@@ -26,6 +27,10 @@ export function LiveVideo({ src, className, controls = false, onState }: Props) 
     const set = (state: LiveState, detail?: string) => {
       if (!destroyed) report.current?.(state, detail);
     };
+    if (blockedByMixedContent(location.protocol, src)) {
+      set("error", t.preview.mixedContent);
+      return;
+    }
     set("connecting");
     const onPlaying = () => set("playing");
     const onCanPlay = () => void el.play().catch(() => {});
@@ -45,7 +50,7 @@ export function LiveVideo({ src, className, controls = false, onState }: Props) 
       if (HlsClass.isSupported()) {
         hls = new HlsClass({ lowLatencyMode: true, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 3 });
         hls.on(HlsClass.Events.ERROR, (_event, data) => {
-          if (data.fatal) set("error", `${data.type}: ${data.details}`);
+          if (data.fatal) set("error", explainHlsError(data.type, data.details));
         });
         hls.loadSource(src);
         hls.attachMedia(el);
