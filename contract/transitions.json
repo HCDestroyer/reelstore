@@ -1,0 +1,11 @@
+{
+  "description": "How a change between two items looks, identical on every front. `in` is the screen that arrives (on top), `out` the one that leaves (underneath); both run together for the transition's durationMs with the same easing. Distances are fractions of the screen size.",
+  "easing": { "name": "ease-in-out", "cubicBezier": [0.42, 0, 0.58, 1] },
+  "types": {
+    "none": { "in": [], "out": [] },
+    "fade": { "in": { "opacity": [0, 1] }, "out": { "opacity": [1, 0] } },
+    "slide-left": { "in": { "translateX": [1, 0] }, "out": { "translateX": [0, -1] } },
+    "slide-up": { "in": { "translateY": [1, 0] }, "out": { "translateY": [0, -1] } },
+    "zoom": { "in": { "opacity": [0, 1], "scale": [1.15, 1] }, "out": { "opacity": [1, 0] } }
+  }
+}

@@ -27,3 +27,28 @@ describe("shared contract: manifest validation", () => {
   it("accepts the valid example", () => expect(() => parseManifest(file.valid)).not.toThrow());
   for (const c of file.invalid) it(`rejects: ${c.name}`, () => expect(() => parseManifest(c.manifest)).toThrow());
 });
+
+describe("shared contract: transitions", () => {
+  const spec = load("transitions.json");
+  // Reads a CSS keyframe pair back into the contract's numbers (percentages become fractions of the screen).
+  const num = (v: string, fn: string) => {
+    const m = new RegExp(`${fn}\\((-?[\\d.]+)(%?)\\)`).exec(v);
+    return m ? Number(m[1]) / (m[2] ? 100 : 1) : null;
+  };
+  const read = (frames: Keyframe[]) => {
+    const out: Record<string, number[]> = {};
+    for (const key of ["opacity", "translateX", "translateY", "scale"]) {
+      const values = frames.map((f) => (key === "opacity" ? (f.opacity as number | undefined) : num(String(f.transform ?? ""), key)) ?? null);
+      if (values.length > 0 && values.every((v) => v !== null)) out[key] = values as number[];
+    }
+    return out;
+  };
+  for (const type of Object.keys(spec.types)) {
+    it(`${type} matches the spec`, async () => {
+      const { transitionFrames } = await import("./transitions");
+      const frames = transitionFrames(type as never);
+      expect(read(frames.in)).toEqual(Array.isArray(spec.types[type].in) ? {} : spec.types[type].in);
+      expect(read(frames.out)).toEqual(Array.isArray(spec.types[type].out) ? {} : spec.types[type].out);
+    });
+  }
+});

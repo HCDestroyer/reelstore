@@ -305,24 +305,40 @@ class LoopController(
             // Now the layer underneath is free: load what comes after this item.
             prepareNext(nextIndex(frontIndex, list.size))
         }
-        animateIn(incoming.root, item.transition.type, item.transition.durationMs, finish)
+        animateTransition(incoming.root, outgoing?.root, item.transition.type, item.transition.durationMs, finish)
     }
 
-    private fun animateIn(view: android.view.View, type: String, ms: Long, done: () -> Unit) {
+    /**
+     * Same look as the web player and contract/transitions.json: the arriving layer and the leaving one animate together,
+     * with ease-in-out; slides move by one screen, the zoom arrives from 1.15.
+     */
+    private fun animateTransition(incoming: android.view.View, outgoing: android.view.View?, type: String, ms: Long, done: () -> Unit) {
         if (type == "none" || ms <= 0) {
             done()
             return
         }
-        val w = view.width.toFloat().takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels.toFloat()
-        val h = view.height.toFloat().takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels.toFloat()
-        val a = view.animate().setDuration(ms).setInterpolator(android.view.animation.DecelerateInterpolator())
+        val w = incoming.width.toFloat().takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels.toFloat()
+        val h = incoming.height.toFloat().takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels.toFloat()
+        val easing = android.view.animation.PathInterpolator(0.42f, 0f, 0.58f, 1f)
+        val inAnim = incoming.animate().setDuration(ms).setInterpolator(easing)
+        val outAnim = outgoing?.animate()?.setDuration(ms)?.setInterpolator(easing)
         when (type) {
-            "slide-left" -> { view.translationX = w; a.translationX(0f) }
-            "slide-up" -> { view.translationY = h; a.translationY(0f) }
-            "zoom" -> { view.alpha = 0f; view.scaleX = 0.85f; view.scaleY = 0.85f; a.alpha(1f).scaleX(1f).scaleY(1f) }
-            else -> { view.alpha = 0f; a.alpha(1f) }
+            "slide-left" -> {
+                incoming.translationX = w; inAnim.translationX(0f); outAnim?.translationX(-w)
+            }
+            "slide-up" -> {
+                incoming.translationY = h; inAnim.translationY(0f); outAnim?.translationY(-h)
+            }
+            "zoom" -> {
+                incoming.alpha = 0f; incoming.scaleX = 1.15f; incoming.scaleY = 1.15f
+                inAnim.alpha(1f).scaleX(1f).scaleY(1f); outAnim?.alpha(0f)
+            }
+            else -> {
+                incoming.alpha = 0f; inAnim.alpha(1f); outAnim?.alpha(0f)
+            }
         }
-        a.withEndAction(done).start()
+        outAnim?.start()
+        inAnim.withEndAction(done).start()
     }
 
     companion object {
