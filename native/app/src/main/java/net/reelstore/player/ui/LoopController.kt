@@ -235,14 +235,14 @@ class LoopController(
                 waitingItem.isStream -> STREAM_READY_MS
                 else -> FILE_READY_MS
             }
-            val broken = waiting.failed || (!waiting.ready && now - pendingSince > limit)
+            val broken = waiting.failed || (!waiting.isReady && now - pendingSince > limit)
             if (broken) {
                 if (waitingItem.isStream) markDead(waitingItem)
-                if (waitingItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed(waiting.error ?: "no first frame in ${limit / 1000} s")
+                if (waitingItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed(waiting.error ?: "no first frame in ${limit / 1000} s (${waiting.status()})")
                 val skipped = pendingIndex
                 discardPending()
                 prepareNext(nextIndex(skipped, list.size), immediate = shown == null)
-            } else if (waiting.ready && (due || shown == null)) {
+            } else if (waiting.isReady && (due || shown == null)) {
                 swap(waiting, waitingItem)
                 return
             }
@@ -257,7 +257,7 @@ class LoopController(
         if (pending == null && !transitioning) forceAdvance = false
 
         // 3. A broken item that nothing replaced: after a few seconds stop showing it (the host shows the screensaver).
-        if (shown != null && frontFailedAt > 0 && now - frontFailedAt > BROKEN_AFTER_MS && pending?.ready != true) {
+        if (shown != null && frontFailedAt > 0 && now - frontFailedAt > BROKEN_AFTER_MS && pending?.isReady != true) {
             shown.clear()
             front = null
             frontFailedAt = 0

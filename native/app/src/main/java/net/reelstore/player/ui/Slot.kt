@@ -53,6 +53,26 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         private set
     var ready = false
         private set
+    /**
+     * Whether the item can be put on screen. A video is ready when its first frame was drawn, or when the player is ready
+     * and knows the picture size: ExoPlayer may draw nothing while it is paused (the hidden layer waits paused), and waiting
+     * for that frame would leave a perfectly good stream waiting for ever.
+     */
+    val isReady: Boolean
+        get() = ready || (item?.isImage == false && !failed && player.playbackState == Player.STATE_READY && player.videoSize.width > 0)
+
+    /** What the player is doing, for the failure message when an item never gets ready. */
+    fun status(): String {
+        val state = when (player.playbackState) {
+            Player.STATE_IDLE -> "IDLE"
+            Player.STATE_BUFFERING -> "BUFFERING"
+            Player.STATE_READY -> "READY"
+            Player.STATE_ENDED -> "ENDED"
+            else -> "?"
+        }
+        return "state=$state size=${player.videoSize.width}x${player.videoSize.height} loading=${player.isLoading} tracks=${player.currentTracks.groups.size}"
+    }
+
     var failed = false
         private set
     /** What the player said when it could not open the item (shown in Estado for the priority stream). */
