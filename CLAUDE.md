@@ -321,6 +321,18 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - **Settings order is a rule**: Estado, Conexión, Contenido, Reproducción, Dispositivo, Seguridad, then the "Zona de riesgo"
   (clear stored content, reset, about) last; destructive actions always confirm and say what is lost. The WebView app's page
   follows the same order (`app/src/pages/SettingsPage.tsx`, checked by the smoke e2e).
+- **Live streams on ExoPlayer** (`ui/Slot.kt`): HLS is read with our own `HlsMediaSource` whose extractor ignores the SCTE-35 stream (a direct TV channel crashed
+  ExoPlayer with `IllegalStateException` in `SampleQueue.sampleMetadata`; media3 is 1.7.1). `DefaultDataSource` must stay (it reads stored `file://` videos), with longer
+  HTTP timeouts. A video layer is **ready** when the player is READY and knows the picture size (a paused ExoPlayer may never draw the first frame). Going to the
+  background pauses the players and coming back restarts live streams at the live edge (the time away must not count as a stall). The priority stream gets 25 s
+  to start; **Estado shows its state** (none / starting / on air with the time it took / failed with the reason and where it was thrown): never a silent failure.
+  If a source still cannot be played directly, "Convert on the server" (ffmpeg keeps only video and audio) is the fallback.
+- **Settings screen** (`ui/SettingsActivity.kt`): system bars are shown there and the content is laid out between them (the player is immersive: `ui/SystemBars.kt`);
+  header fixed; the keyboard hides the navigation island and the field scrolls above the save island; dialogs share the `RsDialog` theme; a view can only have one
+  parent (keep the result of an action as data and rebuild the view on every render: a reused view crashed the app).
+- **Android TV**: leanback launcher and banner, remote keys in the player (Menu or long OK opens the settings; with "show controls" the D-pad and media keys drive it),
+  focus rings (`Rs.focusable`), overscan margins, orientation not locked.
+- **Version code**: every APK (CI branch builds and releases) uses minutes since 1970, so any build installs over the previous one (run numbers are per workflow).
 - Strings are Spanish in `res/values/strings.xml`; code and comments in English.
 - **Not verified**: it compiles and its unit tests pass (also in CI: `native.yml`, `release.yml` attaches
   `reelstore-native-<tag>-debug.apk`), but it has **never been run on a device or emulator**. Say so when reporting.
