@@ -31,7 +31,18 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
     val root: View = LayoutInflater.from(context).inflate(R.layout.slot, parent, false).also { parent.addView(it) }
     private val image: ImageView = root.findViewById(R.id.image)
     private val videoView: PlayerView = root.findViewById(R.id.video)
-    private val player: ExoPlayer = ExoPlayer.Builder(context).build()
+    // A converted live stream can take a while to answer its first request (the server starts ffmpeg and waits for the first
+    // segment), so the connection gets longer than ExoPlayer's 8 s default.
+    private val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(
+            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                    .setConnectTimeoutMs(15_000)
+                    .setReadTimeoutMs(30_000)
+                    .setAllowCrossProtocolRedirects(true),
+            ),
+        )
+        .build()
     private var loading: Job? = null
 
     var item: PlayItem? = null
@@ -39,6 +50,9 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
     var ready = false
         private set
     var failed = false
+        private set
+    /** What the player said when it could not open the item (shown in Estado for the priority stream). */
+    var error: String? = null
         private set
     var ended = false
         private set
@@ -53,7 +67,10 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (item != null) failed = true
+                if (item != null) {
+                    failed = true
+                    this@Slot.error = "${error.errorCodeName}: ${error.cause?.message ?: error.message ?: ""}"
+                }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -129,6 +146,7 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         item = null
         ready = false
         failed = false
+        error = null
         ended = false
         bufferingSince = 0
         player.stop()

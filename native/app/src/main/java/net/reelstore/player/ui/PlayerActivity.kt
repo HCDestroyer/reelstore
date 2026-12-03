@@ -22,6 +22,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import net.reelstore.player.R
 import net.reelstore.player.ReelStoreApp
+import net.reelstore.player.PriorityInfo
+import net.reelstore.player.PriorityPhase
 import net.reelstore.player.core.PRIORITY_RETRY_MS
 import net.reelstore.player.core.PinGuard
 import net.reelstore.player.ui.rs.PinDialog
@@ -53,6 +55,8 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
     private var lastPriority: PriorityStream? = null
     private var priorityBlockedUntil = 0L
+    private var priorityOnAir = false
+    private var priorityError: String? = null
     private var cornerTaps = ArrayList<Long>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -149,8 +153,23 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
         val priorityItem = priority?.let { priorityPlayItem(it, s.transitionMode, s.transitionMs) }
         val takeover = takeoverChange(lastPriority, priority)
         lastPriority = priority
+        if (priority == null) priorityOnAir = false
+        publishPriority(state, priority, now)
         loop.update(effectivePlaylist(normal, priorityItem), takeover)
         saver.message = saverMessage(state, normal.isEmpty())
+    }
+
+    /** Tells the settings what the priority stream is doing, so a stream that does not appear is never a silent failure. */
+    private fun publishPriority(state: SyncState, active: net.reelstore.player.core.PriorityStream?, now: Long) {
+        val server = state.manifest?.priority
+        val info = when {
+            !app.settings.acceptPriority -> PriorityInfo(PriorityPhase.DISABLED)
+            server == null -> PriorityInfo(PriorityPhase.NONE)
+            active == null -> PriorityInfo(PriorityPhase.FAILED, server.stream.name, priorityError, priorityBlockedUntil)
+            priorityOnAir -> PriorityInfo(PriorityPhase.ON_AIR, server.stream.name)
+            else -> PriorityInfo(PriorityPhase.STARTING, server.stream.name)
+        }
+        app.setPriority(info)
     }
 
     private fun saverMessage(state: SyncState, nothingPlayable: Boolean): String {
@@ -168,7 +187,15 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
     override fun onPosition(index: Int, count: Int) = dots.set(index, count)
 
-    override fun onPriorityFailed() {
+    override fun onPriorityOnAir() {
+        priorityOnAir = true
+        priorityError = null
+        publishPriority(app.sync.state.value, lastPriority, System.currentTimeMillis())
+    }
+
+    override fun onPriorityFailed(reason: String) {
+        priorityOnAir = false
+        priorityError = reason
         priorityBlockedUntil = System.currentTimeMillis() + PRIORITY_RETRY_MS
         handler.post { recompute(app.sync.state.value) }
         handler.postDelayed({ recompute(app.sync.state.value) }, PRIORITY_RETRY_MS + 500)

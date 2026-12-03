@@ -25,7 +25,10 @@ interface LoopHost {
     fun onIdle(idle: Boolean)
     fun onPosition(index: Int, count: Int)
     /** The priority stream could not be shown in time; the host stops obeying it for a while. */
-    fun onPriorityFailed()
+    fun onPriorityFailed(reason: String)
+
+    /** The priority stream is now on screen. */
+    fun onPriorityOnAir()
 }
 
 /**
@@ -205,12 +208,12 @@ class LoopController(
             if (shown.failed && frontFailedAt == 0L) {
                 frontFailedAt = now
                 if (shownItem.isStream) markDead(shownItem)
-                if (shownItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed()
+                if (shownItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed(shown.error ?: "error")
             }
             if (shownItem.isStream && shown.bufferingSince > 0 && now - shown.bufferingSince > STALL_MS && frontFailedAt == 0L) {
                 frontFailedAt = now
                 markDead(shownItem)
-                if (shownItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed()
+                if (shownItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed("stalled")
             }
             if (!paused) {
                 due = when {
@@ -226,11 +229,16 @@ class LoopController(
         val waiting = pending
         val waitingItem = waiting?.item
         if (waiting != null && waitingItem != null && !transitioning) {
-            val limit = if (waitingItem.isStream) STREAM_READY_MS else FILE_READY_MS
+            // The priority is an order from the server and its source may take a while to start: it gets a longer window.
+            val limit = when {
+                waitingItem.carouselId == PRIORITY_CAROUSEL -> PRIORITY_READY_MS
+                waitingItem.isStream -> STREAM_READY_MS
+                else -> FILE_READY_MS
+            }
             val broken = waiting.failed || (!waiting.ready && now - pendingSince > limit)
             if (broken) {
                 if (waitingItem.isStream) markDead(waitingItem)
-                if (waitingItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed()
+                if (waitingItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed(waiting.error ?: "no first frame in ${limit / 1000} s")
                 val skipped = pendingIndex
                 discardPending()
                 prepareNext(nextIndex(skipped, list.size), immediate = shown == null)
@@ -294,6 +302,7 @@ class LoopController(
         frontStartedAt = System.currentTimeMillis()
         paused = false
         host.onPosition(frontIndex, list.size)
+        if (item.carouselId == PRIORITY_CAROUSEL) host.onPriorityOnAir()
         if (idle) {
             idle = false
             host.onIdle(false)
@@ -345,6 +354,7 @@ class LoopController(
         const val TICK_MS = 250L
         const val STREAM_READY_MS = 8_000L
         const val FILE_READY_MS = 8_000L
+        const val PRIORITY_READY_MS = 25_000L
         const val STALL_MS = 12_000L
         const val BROKEN_AFTER_MS = 4_000L
         const val DEAD_STREAM_MS = 60_000L

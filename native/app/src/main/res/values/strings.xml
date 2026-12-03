@@ -198,4 +198,12 @@
     <string name="sync_now">Sincronizar ahora</string>
     <string name="status_next_try">Próximo intento</string>
     <string name="status_next_try_value">en %1$d s</string>
+    <string name="prio_title">Transmisión prioritaria</string>
+    <string name="prio_none">Ninguna activa</string>
+    <string name="prio_disabled">Desactivada en esta pantalla</string>
+    <string name="prio_starting">Iniciando «%1$s»…</string>
+    <string name="prio_on_air">En pantalla: %1$s</string>
+    <string name="prio_failed_chip">No se pudo iniciar</string>
+    <string name="prio_failed_title">La transmisión «%1$s» no arrancó</string>
+    <string name="prio_failed_body">Motivo: %1$s. Se reintenta en %2$d s.</string>
 </resources>

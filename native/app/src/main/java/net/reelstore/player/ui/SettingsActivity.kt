@@ -97,6 +97,9 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             app.sync.state.collect { if (section == Section.ESTADO) renderPage() }
         }
+        lifecycleScope.launch {
+            app.priority.collect { if (section == Section.ESTADO) renderPage() }
+        }
     }
 
     override fun onResume() {
@@ -478,7 +481,20 @@ class SettingsActivity : AppCompatActivity() {
         val retryIn = ((state.nextRetryAt - System.currentTimeMillis() + 999) / 1000).toInt()
         if (state.status == SyncStatus.OFFLINE && retryIn > 0) row(getString(R.string.status_next_try), rs.text(getString(R.string.status_next_try_value, retryIn), 14f))
         row(getString(R.string.status_stored), rs.text(getString(R.string.status_stored_value, state.ready.size, Formatter.formatShortFileSize(this, app.store.totalBytes())), 14f))
+        val prio = app.priority.value
+        val (prioLabel, prioKind) = when (prio.phase) {
+            net.reelstore.player.PriorityPhase.NONE -> getString(R.string.prio_none) to null
+            net.reelstore.player.PriorityPhase.DISABLED -> getString(R.string.prio_disabled) to null
+            net.reelstore.player.PriorityPhase.STARTING -> getString(R.string.prio_starting, prio.name ?: "") to Kind.INFO
+            net.reelstore.player.PriorityPhase.ON_AIR -> getString(R.string.prio_on_air, prio.name ?: "") to Kind.SUCCESS
+            net.reelstore.player.PriorityPhase.FAILED -> getString(R.string.prio_failed_chip) to Kind.DANGER
+        }
+        row(getString(R.string.prio_title), rs.chip(prioLabel, prioKind))
         add(rs.card(rows))
+        if (prio.phase == net.reelstore.player.PriorityPhase.FAILED) {
+            val retry = ((prio.retryAt - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
+            add(rs.alert(Kind.WARNING, getString(R.string.prio_failed_title, prio.name ?: ""), getString(R.string.prio_failed_body, prio.detail ?: "?", retry)), 12)
+        }
         add(rs.button(getString(R.string.sync_now), ButtonStyle.SECONDARY, R.drawable.ic_rs_rotate) { app.sync.syncNow() }, 12)
         state.lastError?.let { add(rs.alert(Kind.DANGER, getString(R.string.status_last_error), it), 16) }
     }
