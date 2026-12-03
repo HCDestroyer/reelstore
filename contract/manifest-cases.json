@@ -1,0 +1,281 @@
+{
+ "description": "Every one of these must be rejected by every player front.",
+ "valid": {
+  "version": "v1",
+  "orientation": "landscape",
+  "carousels": [
+   {
+    "id": "c1",
+    "name": "C",
+    "transition": {
+     "type": "fade",
+     "durationMs": 500
+    },
+    "items": [
+     {
+      "id": "1",
+      "type": "image",
+      "url": "/media/1",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10
+     }
+    ]
+   }
+  ]
+ },
+ "invalid": [
+  {
+   "name": "not an object",
+   "manifest": "nope"
+  },
+  {
+   "name": "missing version",
+   "manifest": {
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown orientation",
+   "manifest": {
+    "version": "v1",
+    "orientation": "diagonal",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "sha256 not hex",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "xyz",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "url outside the server",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "http://evil/x.png",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "size zero",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown transition",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "spin",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown item type",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "audio",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "stream with a file address",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       },
+       {
+        "id": "x",
+        "type": "stream",
+        "name": "x",
+        "protocol": "hls",
+        "via": "direct",
+        "url": "file:///etc/passwd"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "stream with unknown protocol",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       },
+       {
+        "id": "x",
+        "type": "stream",
+        "name": "x",
+        "protocol": "gopher",
+        "via": "direct",
+        "url": "http://h/x.m3u8"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

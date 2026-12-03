@@ -1,0 +1,286 @@
+{
+ "description": "Shared by every player front (app/ TypeScript, native/ Kotlin, any future one): same manifest and options must give this playlist.",
+ "cases": [
+  {
+   "name": "server transitions and image default",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       },
+       {
+        "id": "2",
+        "type": "image",
+        "url": "/media/2",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "size": 10,
+        "durationMs": 2000,
+        "transition": {
+         "type": "zoom",
+         "durationMs": 300
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "transitionMode": "server",
+    "forcedTransitionMs": 600,
+    "imageMs": 8000,
+    "ready": null
+   },
+   "expected": [
+    {
+     "key": "c1/0/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "durationMs": 8000,
+     "transition": {
+      "type": "fade",
+      "durationMs": 500
+     }
+    },
+    {
+     "key": "c1/1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "durationMs": 2000,
+     "transition": {
+      "type": "zoom",
+      "durationMs": 300
+     }
+    }
+   ]
+  },
+  {
+   "name": "forced transition overrides the server",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "transitionMode": "slide-up",
+    "forcedTransitionMs": 700,
+    "imageMs": 8000,
+    "ready": null
+   },
+   "expected": [
+    {
+     "key": "c1/0/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "durationMs": 8000,
+     "transition": {
+      "type": "slide-up",
+      "durationMs": 700
+     }
+    }
+   ]
+  },
+  {
+   "name": "forced none has zero duration",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "transitionMode": "none",
+    "forcedTransitionMs": 700,
+    "imageMs": 8000,
+    "ready": null
+   },
+   "expected": [
+    {
+     "key": "c1/0/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "durationMs": 8000,
+     "transition": {
+      "type": "none",
+      "durationMs": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "files not stored yet are skipped, streams never are",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       },
+       {
+        "id": "2",
+        "type": "image",
+        "url": "/media/2",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "size": 10
+       },
+       {
+        "id": "cam",
+        "type": "stream",
+        "name": "cam",
+        "protocol": "hls",
+        "via": "direct",
+        "url": "http://h/cam.m3u8"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "transitionMode": "server",
+    "forcedTransitionMs": 600,
+    "imageMs": 5000,
+    "ready": [
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   },
+   "expected": [
+    {
+     "key": "c1/1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "durationMs": 5000,
+     "transition": {
+      "type": "fade",
+      "durationMs": 500
+     }
+    },
+    {
+     "key": "c1/2/stream:cam",
+     "durationMs": 5000,
+     "transition": {
+      "type": "fade",
+      "durationMs": 500
+     }
+    }
+   ]
+  },
+  {
+   "name": "the same media twice keeps two distinct slots",
+   "manifest": {
+    "version": "v1",
+    "orientation": "landscape",
+    "carousels": [
+     {
+      "id": "c1",
+      "name": "C",
+      "transition": {
+       "type": "fade",
+       "durationMs": 500
+      },
+      "items": [
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       },
+       {
+        "id": "1",
+        "type": "image",
+        "url": "/media/1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 10
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "transitionMode": "server",
+    "forcedTransitionMs": 600,
+    "imageMs": 5000,
+    "ready": null
+   },
+   "expected": [
+    {
+     "key": "c1/0/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "durationMs": 5000,
+     "transition": {
+      "type": "fade",
+      "durationMs": 500
+     }
+    },
+    {
+     "key": "c1/1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "durationMs": 5000,
+     "transition": {
+      "type": "fade",
+      "durationMs": 500
+     }
+    }
+   ]
+  },
+  {
+   "name": "no manifest, no playlist",
+   "manifest": null,
+   "options": {
+    "transitionMode": "server",
+    "forcedTransitionMs": 600,
+    "imageMs": 5000,
+    "ready": null
+   },
+   "expected": []
+  }
+ ]
+}
