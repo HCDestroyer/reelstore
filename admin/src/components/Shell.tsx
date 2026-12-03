@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import { useEffect, useSyncExternalStore, type ComponentType } from "react";
 import { Button, Chip, Drawer, useOverlayState } from "@heroui/react";
 import { Film, GalleryHorizontal, LayoutDashboard, LogOut, MonitorPlay, Menu, Radio, UserCog, UserRound, Users } from "lucide-react";
@@ -145,7 +146,7 @@ export function Shell() {
       <aside className="sticky top-4 hidden h-[calc(100dvh-2rem)] w-64 shrink-0 lg:block">
       <Island className="flex h-full flex-col gap-4 bg-[var(--surface)] p-3.5">
         <p className="px-2 pt-1 text-lg font-bold tracking-tight">
-          <span className="bg-clip-text text-transparent" style={{ backgroundImage: "var(--rs-brand-gradient)" }}>{t.brand}</span>
+          <Brand size={32} />
         </p>
         <nav aria-label="Principal" className="flex flex-1 flex-col gap-4 overflow-y-auto">
           {SECTIONS.map((section) => {
@@ -194,7 +195,7 @@ export function Shell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] lg:hidden">
-          <p className="flex-1 text-lg font-bold tracking-tight"><span className="bg-clip-text text-transparent" style={{ backgroundImage: "var(--rs-brand-gradient)" }}>{t.brand}</span></p>
+          <p className="flex-1 text-lg font-bold tracking-tight"><Brand size={28} /></p>
           <span className="max-w-32 truncate text-sm text-[var(--muted)]">{user?.name}</span>
           <ThemeToggle />
         </header>

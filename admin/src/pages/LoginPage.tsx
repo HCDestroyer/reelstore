@@ -1,3 +1,4 @@
+import { Brand } from "../components/Brand";
 import { useState, type FormEvent } from "react";
 import { Button, Card, Input, Label, TextField } from "@heroui/react";
 import { LogIn } from "lucide-react";
@@ -38,7 +39,7 @@ export function LoginPage() {
         <Card.Content>
           <form onSubmit={submit} className="flex flex-col gap-4">
             <div>
-              <p className="text-sm font-semibold text-[var(--accent)]">{t.brand}</p>
+              <p className="mb-2 text-base font-bold tracking-tight"><Brand size={44} /></p>
               <h1 className="text-2xl font-bold tracking-tight">{t.login.title}</h1>
               <p className="text-sm text-[var(--muted)]">{t.login.subtitle}</p>
             </div>

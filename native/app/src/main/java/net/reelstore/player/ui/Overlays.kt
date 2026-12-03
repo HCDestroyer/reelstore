@@ -2,10 +2,13 @@ package net.reelstore.player.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
+import net.reelstore.player.R
 import android.view.View
 import android.view.animation.LinearInterpolator
 
@@ -31,6 +34,9 @@ class ScreensaverView(context: Context) : View(context) {
         textSize = 16 * d
         textAlign = Paint.Align.CENTER
     }
+    private val logo = BitmapFactory.decodeResource(resources, R.drawable.logo_symbol)
+    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val logoBox = RectF()
     private var phase = 0f
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 90_000
@@ -60,6 +66,11 @@ class ScreensaverView(context: Context) : View(context) {
         val t = (phase * 2 * Math.PI).toFloat()
         val cx = width / 2f + Math.sin(t.toDouble()).toFloat() * width * 0.12f
         val cy = height / 2f + Math.sin(2.0 * t).toFloat() * height * 0.10f
+        if (logo != null) {
+            val size = 104 * d
+            logoBox.set(cx - size / 2, cy - 52 * d - size, cx + size / 2, cy - 52 * d)
+            canvas.drawBitmap(logo, null, logoBox, logoPaint)
+        }
         canvas.drawText("ReelStore", cx, cy, title)
         canvas.drawText(message, cx, cy + 32 * d, sub)
     }

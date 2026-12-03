@@ -189,6 +189,16 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `reelstore install-ffmpeg`, `doctor` and `config` (`FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS`) cover it. Server tests use
   `test/fake-ffmpeg.mjs` for determinism and `live.real.test.js` (skipped without ffmpeg) for real RTMP/SRT/HLS sources.
 
+## Logo and brand assets
+
+- One source: the shapes in `design/brand/build.py` (an "R" made of a ribbon: film strip, a screen with a play button, a magenta leg; redrawn from the approved concept).
+  `python3 design/brand/build.py` (needs `pip install fonttools`, Playwright, Inter) writes `design/brand/*.svg` (symbol, small symbol without film perforations,
+  mono, horizontal light/dark with the name as outlines), the launcher icons of `native/` **and** `app/android/` (foreground 108 dp with the symbol inside the 66 dp safe circle,
+  legacy square and round tiles on `#F4F3FB`), the Android TV banner, the native screensaver bitmap, the panel favicon, `ic_launcher_monochrome.xml` (themed icons) and
+  `design/brand/preview.png`. Generated files are committed; never edit them by hand, change the script and rerun.
+- Below 40 px use the small symbol (the perforations become specks). Panel: `components/Brand.tsx` (sidebar, phone header, login), `admin/public/*.svg`.
+- Not done: the WebView player's screensaver (`app/src/player/Screensaver.tsx`) still uses an icon, and nothing was seen on a real launcher.
+
 ## Linking a screen with a code
 
 - `server/src/pairing.js`: a screen with only the server address asks `POST /api/v1/pair` (no credentials; `{ name }`) and gets `{ id, secret, code, expiresAt }`,

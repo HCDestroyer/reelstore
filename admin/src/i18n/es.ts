@@ -135,8 +135,8 @@ export const t = {
     playersHint: "{landscape} horizontales · {portrait} verticales",
     uptime: "Servidor encendido",
     connect: "Conectar una pantalla",
-    connectHelp: "En la app, escribe esta dirección y este token en Ajustes. Con este token la pantalla puede reproducir cualquier playlist; para limitarla, crea un token propio en «Pantallas».",
-    connectHelpUser: "En la app, escribe esta dirección y el token que crees en «Pantallas» para cada pantalla.",
+    connectHelp: "En la app, escribe esta dirección y elige «Vincular con el panel»; después confirma el código en «Pantallas» → «Vincular pantalla». O escribe este token a mano: da acceso a cualquier playlist; para limitarla, vincula la pantalla o crea un token propio.",
+    connectHelpUser: "En la app, escribe esta dirección y elige «Vincular con el panel»; después confirma el código en «Pantallas» → «Vincular pantalla».",
     address: "Dirección",
     token: "Token del reproductor",
     show: "Mostrar",
@@ -517,7 +517,7 @@ export const t = {
     playlist: "Crea una playlist",
     playlistHelp: "Ordena lo que se reproduce y cómo cambia.",
     screen: "Conecta una pantalla",
-    screenHelp: "Crea un token y escríbelo en los ajustes de la app.",
+    screenHelp: "En la pantalla, «Vincular con el panel»; aquí, «Pantallas» → «Vincular pantalla».",
   },
 };
 
