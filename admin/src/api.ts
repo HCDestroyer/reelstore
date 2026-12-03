@@ -54,6 +54,10 @@ export const api = {
   listTokens: () => call<DeviceToken[]>("tokens"),
   createToken: (draft: TokenDraft) => call<DeviceToken>("tokens", { method: "POST", body: JSON.stringify(draft) }),
   updateToken: (id: string, draft: TokenDraft) => call<DeviceToken>(`tokens/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
+  /** Which screen shows this code (name and address), to check before linking it. */
+  pairingInfo: (code: string) => call<{ name: string; address: string }>(`pairing/${code}`),
+  /** Makes the token for the screen that shows `code`; the screen collects it by itself. */
+  linkScreen: (draft: TokenDraft & { code: string }) => call<DeviceToken>("pairing", { method: "POST", body: JSON.stringify(draft) }),
   deleteToken: (id: string) => call<void>(`tokens/${id}`, { method: "DELETE" }),
 
   me: () => call<User>("me"),

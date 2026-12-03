@@ -34,7 +34,7 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
  *
  * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }
  */
-export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
+export function createAdmin({ pairing, db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
   const ownerName = (id) => db.user(id)?.name ?? "—";
   const publicUser = (u) => ({
     id: u.id,
@@ -549,6 +549,35 @@ export function createAdmin({ db, auth, commit, sockets, playerToken, maxUploadB
         db.removeToken(token.id);
         await commit(); // also disconnects the screens that were using it
         return noContent();
+      }
+    }
+
+    // ---- linking a screen by the code it shows (see pairing.js)
+    if (collection === "pairing") {
+      const locked = pairing.locked(actor.id);
+      if (locked) throw new HttpError(429, `too many wrong codes, try again in ${locked} s`);
+      // Look the code up: which screen is it? (so the person can check before linking)
+      if (id && method === "GET") {
+        const entry = pairing.find(actor.id, id);
+        if (!entry) throw new HttpError(404, "code not found or expired");
+        return sendJson(res, 200, { name: entry.name, address: entry.address });
+      }
+      if (!id && method === "POST") {
+        const body = await readJson(req);
+        const entry = pairing.find(actor.id, body?.code);
+        if (!entry) throw new HttpError(404, "code not found or expired");
+        const usable = new Set(db.carousels.filter((c) => canSee(actor, c)).map((c) => c.id));
+        const token = {
+          id: Db.newId(),
+          token: Db.newToken(),
+          createdAt: new Date().toISOString(),
+          ownerId: actor.id,
+          ...parseToken({ name: body?.name || entry.name || "Pantalla", carouselIds: body?.carouselIds ?? null }, usable),
+        };
+        db.tokens.push(token);
+        await commit();
+        pairing.complete(entry, token.token);
+        return sendJson(res, 201, tokenView(token));
       }
     }
 

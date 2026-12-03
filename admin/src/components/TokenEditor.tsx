@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Checkbox, CheckboxGroup, Chip, Input, Label, Switch, TextField, toast, type UseOverlayStateReturn } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
+import { formatCode, isCompleteCode, digitsOf } from "../pairing";
 import type { Carousel, DeviceToken } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
 import { useUnsavedGuard } from "./UnsavedGuard";
@@ -10,23 +11,52 @@ interface Props {
   state: UseOverlayStateReturn;
   /** Token being edited, or undefined to create one. */
   token?: DeviceToken;
+  /** Create the token by linking the screen that shows a code, instead of copying a token by hand. */
+  link?: boolean;
   carousels: readonly Carousel[];
   onSaved: (token: DeviceToken, created: boolean) => void;
 }
 
-export function TokenEditor({ state, token, carousels, onSaved }: Props) {
+export function TokenEditor({ state, token, link, carousels, onSaved }: Props) {
   // Mounted only while open, so every open starts from fresh fields.
-  return state.isOpen ? <EditorBody key={token?.id ?? "new"} state={state} token={token} carousels={carousels} onSaved={onSaved} /> : null;
+  return state.isOpen ? <EditorBody key={token?.id ?? (link ? "link" : "new")} state={state} token={token} link={link} carousels={carousels} onSaved={onSaved} /> : null;
 }
 
-function EditorBody({ state, token, carousels, onSaved }: Props) {
+type Lookup = { state: "idle" } | { state: "searching" } | { state: "found"; name: string; address: string } | { state: "missing" } | { state: "locked" };
+
+function EditorBody({ state, token, link, carousels, onSaved }: Props) {
+  const [code, setCode] = useState("");
+  const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
   const [name, setName] = useState(token?.name ?? "");
   const [all, setAll] = useState(token ? token.carouselIds === null : true);
   const [ids, setIds] = useState<string[]>(token?.carouselIds ?? []);
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
   const nameBad = name.trim() === "";
+
+  // The code is checked as soon as it is complete, so the person sees which screen it is before linking.
+  useEffect(() => {
+    if (!link) return;
+    if (!isCompleteCode(code)) {
+      setLookup({ state: "idle" });
+      return;
+    }
+    let live = true;
+    setLookup({ state: "searching" });
+    api
+      .pairingInfo(digitsOf(code))
+      .then((info) => {
+        if (!live) return;
+        setLookup({ state: "found", ...info });
+        setName((n) => n || info.name);
+      })
+      .catch((e) => live && setLookup({ state: e instanceof ApiError && e.status === 429 ? "locked" : "missing" }));
+    return () => {
+      live = false;
+    };
+  }, [code, link]);
   const dirty =
+    code !== "" ||
     name !== (token?.name ?? "") ||
     all !== (token ? token.carouselIds === null : true) ||
     (!all && JSON.stringify([...ids].sort()) !== JSON.stringify([...(token?.carouselIds ?? [])].sort()));
@@ -34,12 +64,12 @@ function EditorBody({ state, token, carousels, onSaved }: Props) {
 
   const save = async () => {
     setSubmitted(true);
-    if (nameBad) return;
+    if (nameBad || (link && lookup.state !== "found")) return;
     setPending(true);
     try {
       const draft = { name: name.trim(), carouselIds: all ? null : ids };
-      const saved = token ? await api.updateToken(token.id, draft) : await api.createToken(draft);
-      toast.success(t.screens.saved);
+      const saved = link ? await api.linkScreen({ ...draft, code: digitsOf(code) }) : token ? await api.updateToken(token.id, draft) : await api.createToken(draft);
+      toast.success(link ? t.tokenEditor.linked : t.screens.saved);
       onSaved(saved, !token);
       state.close();
     } catch (e) {
@@ -53,15 +83,33 @@ function EditorBody({ state, token, carousels, onSaved }: Props) {
     <>
     <ResponsiveOverlay
       state={guard.state}
-      title={token ? t.tokenEditor.editTitle : t.tokenEditor.newTitle}
+      title={link ? t.tokenEditor.linkTitle : token ? t.tokenEditor.editTitle : t.tokenEditor.newTitle}
       footer={
         <>
           <Button variant="tertiary" onPress={guard.state.close}>{t.tokenEditor.cancel}</Button>
-          <Button variant="primary" onPress={() => void save()} isPending={pending}>{t.tokenEditor.save}</Button>
+          <Button variant="primary" onPress={() => void save()} isPending={pending}>{link ? t.tokenEditor.link : t.tokenEditor.save}</Button>
         </>
       }
     >
       <div className="flex flex-col gap-5">
+        {link ? (
+          <div className="flex flex-col gap-2">
+            <TextField value={formatCode(code)} onChange={(v) => { setCode(digitsOf(v)); setSubmitted(false); }} isInvalid={lookup.state === "missing" || lookup.state === "locked" || (submitted && lookup.state !== "found")} autoFocus>
+              <Label>{t.tokenEditor.code}</Label>
+              <Input inputMode="numeric" autoComplete="off" placeholder={t.tokenEditor.codePlaceholder} className="font-mono text-2xl tracking-widest tabular" />
+            </TextField>
+            <p className="text-xs text-[var(--muted)]">{t.tokenEditor.codeHelp}</p>
+            <div aria-live="polite" className="min-h-5 text-sm">
+              {lookup.state === "searching" ? <span className="text-[var(--muted)]">{t.tokenEditor.codeSearching}</span> : null}
+              {lookup.state === "found" ? (
+                <Chip color="success">{lookup.name ? fmt(t.tokenEditor.codeFound, { name: lookup.name, address: lookup.address }) : fmt(t.tokenEditor.codeFoundNoName, { address: lookup.address })}</Chip>
+              ) : null}
+              {lookup.state === "missing" ? <span className="text-[var(--danger)]">{t.tokenEditor.codeNotFound}</span> : null}
+              {lookup.state === "locked" ? <span className="text-[var(--danger)]">{t.tokenEditor.codeLocked}</span> : null}
+              {submitted && lookup.state === "idle" ? <span className="text-[var(--danger)]">{t.tokenEditor.codeRequired}</span> : null}
+            </div>
+          </div>
+        ) : null}
         <TextField value={name} onChange={(v) => { setName(v); setSubmitted(false); }} isInvalid={submitted && nameBad} autoFocus>
           <Label>{t.tokenEditor.name}</Label>
           <Input placeholder={t.tokenEditor.namePlaceholder} />

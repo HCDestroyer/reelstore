@@ -10,8 +10,9 @@ import { canViewMedia, canViewStream, makeActor } from "./access.js";
 import { createAdmin } from "./admin.js";
 import { createAuth, LoginError, sameSecret } from "./auth.js";
 import { Db } from "./db.js";
-import { HttpError, sendJson } from "./http.js";
+import { HttpError, readJson, sendJson } from "./http.js";
 import { createLive, LiveError } from "./live.js";
+import { createPairing } from "./pairing.js";
 import { appliesTo } from "./priority.js";
 import { createPriorityWatcher } from "./priority-watch.js";
 import { createProbe } from "./probe.js";
@@ -219,7 +220,8 @@ export async function createApp({
   }
 
   const version = await readVersion();
-  const adminApi = createAdmin({ db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
+  const pairing = createPairing();
+  const adminApi = createAdmin({ pairing, db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -301,6 +303,22 @@ export async function createApp({
     if (path === "/") return void res.writeHead(302, { Location: "/admin/" }).end();
     if (path === "/admin") return void res.writeHead(302, { Location: "/admin/" }).end();
     if (path.startsWith("/admin/") && (req.method === "GET" || req.method === "HEAD")) return servePanel(req, res, path);
+
+    // ---- linking a screen with a code (no credentials yet: that is the point)
+    if (path === "/api/v1/pair" && req.method === "POST") {
+      let body = {};
+      try {
+        body = await readJson(req);
+      } catch {
+        body = {};
+      }
+      const started = pairing.start({ name: body?.name, address: clientAddress(req) });
+      if (!started) throw new HttpError(429, "too many screens waiting to be linked");
+      return sendJson(res, 201, started);
+    }
+    if (path.startsWith("/api/v1/pair/") && req.method === "GET") {
+      return sendJson(res, 200, pairing.status(decodeURIComponent(path.slice("/api/v1/pair/".length)), bearer(req)));
+    }
 
     // ---- player API
     if (path === "/api/v1/manifest" && req.method === "GET") {

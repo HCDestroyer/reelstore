@@ -79,7 +79,7 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   const errors = [];
   const watch = (p) => {
     p.on("pageerror", (e) => errors.push(e.message));
-    p.on("console", (m) => m.type() === "error" && !/401|403|409|429|400/.test(m.text()) && errors.push(m.text()));
+    p.on("console", (m) => m.type() === "error" && !/401|403|404|409|429|400/.test(m.text()) && errors.push(m.text()));
   };
   watch(page);
 
@@ -405,6 +405,21 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   check(true, "each screen offers its connection data in one tap");
   const manifestNames = async (t) => ((await (await fetch(`${base}/api/v1/manifest?orientation=landscape`, { headers: { Authorization: `Bearer ${t}` } })).json()).carousels ?? []).map((c) => c.name);
   check(JSON.stringify(await manifestNames(token.token)) === '["Escaparate"]', "the screen with that token gets its playlist");
+
+  // A screen shows a code; typing it in the panel links the screen without anyone copying a token.
+  const pair = await (await fetch(`${base}/api/v1/pair`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Android TV sala" }) })).json();
+  await page.getByRole("button", { name: "Vincular pantalla" }).click();
+  await page.getByRole("dialog").getByLabel("Código de la pantalla").fill("000000");
+  await page.getByRole("dialog").getByText("No encontramos ese código").waitFor({ timeout: 5000 });
+  check(true, "a wrong code says so");
+  await page.getByRole("dialog").getByLabel("Código de la pantalla").fill(pair.code);
+  await page.getByRole("dialog").getByText(/Pantalla encontrada: Android TV sala/).waitFor({ timeout: 5000 });
+  check((await page.getByRole("dialog").getByLabel("Nombre").inputValue()) === "Android TV sala", "the screen's own name is proposed");
+  await page.getByRole("dialog").getByRole("button", { name: "Vincular", exact: true }).click();
+  await page.getByText("Pantalla vinculada").first().waitFor({ timeout: 5000 });
+  const polled = await (await fetch(`${base}/api/v1/pair/${pair.id}`, { headers: { Authorization: `Bearer ${pair.secret}` } })).json();
+  check(polled.status === "linked" && (await manifestNames(polled.token)).length >= 0, "the screen collects its token after being linked");
+  check((await api("tokens")).body.some((x) => x.name === "Android TV sala"), "the linked screen appears among the tokens");
 
   // ------------------------------------------------------ 8. A normal user: separation and sharing
   const anaContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
-import { ChevronDown, Copy, Eye, EyeOff, Gamepad2, MonitorPlay, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Eye, EyeOff, Gamepad2, Link2, MonitorPlay, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { TokenEditor } from "../components/TokenEditor";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
@@ -79,6 +79,7 @@ export function ScreensPage() {
   // Who is connected right now; refreshed on its own so the "Conectada" chips follow reality.
   const status = useAsync(api.status, 5000);
   const editor = useOverlayState();
+  const linker = useOverlayState();
   const deleteDialog = useOverlayState();
   const [editing, setEditing] = useState<DeviceToken | undefined>();
   const [toDelete, setToDelete] = useState<DeviceToken | null>(null);
@@ -116,16 +117,22 @@ export function ScreensPage() {
         title={t.screens.title}
         subtitle={t.screens.subtitle}
         actions={
-          <Button
-            variant="primary"
-            onPress={() => {
-              setEditing(undefined);
-              editor.open();
-            }}
-          >
-            <Plus size={18} aria-hidden />
-            {t.screens.new}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onPress={linker.open}>
+              <Link2 size={18} aria-hidden />
+              {t.screens.link}
+            </Button>
+            <Button
+              variant="secondary"
+              onPress={() => {
+                setEditing(undefined);
+                editor.open();
+              }}
+            >
+              <Plus size={18} aria-hidden />
+              {t.screens.new}
+            </Button>
+          </div>
         }
       />
 
@@ -208,6 +215,16 @@ export function ScreensPage() {
       </div>
 
       <ControlsHelp />
+
+      <TokenEditor
+        state={linker}
+        link
+        carousels={carousels.data ?? []}
+        onSaved={(saved) => {
+          setJustCreated(saved.id);
+          void tokens.reload();
+        }}
+      />
 
       <TokenEditor
         state={editor}
