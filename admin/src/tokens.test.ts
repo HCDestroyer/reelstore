@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignment, connectedCount, toggleId } from "./tokens";
+import { assignment, connectedCount, connectionText, sortScreens, toggleId } from "./tokens";
 import type { Carousel } from "./types";
 
 const carousel = (id: string, name: string): Carousel => ({
@@ -38,5 +38,22 @@ describe("token assignment", () => {
     const players = [{ tokenId: "t1" }, { tokenId: null }, { tokenId: "t1" }, { tokenId: "t2" }];
     expect(connectedCount("t1", players)).toBe(2);
     expect(connectedCount("zzz", players)).toBe(0);
+  });
+});
+
+describe("sortScreens", () => {
+  const tokens = [{ id: "a", name: "Terraza" }, { id: "b", name: "Entrada" }, { id: "c", name: "Barra" }];
+  it("connected screens come first, then by name", () => {
+    expect(sortScreens(tokens, [{ tokenId: "a" }]).map((x) => x.id)).toEqual(["a", "c", "b"]);
+  });
+  it("does not change the input", () => {
+    sortScreens(tokens, []);
+    expect(tokens.map((x) => x.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("connectionText", () => {
+  it("is the address and the token, one per line, without a trailing slash", () => {
+    expect(connectionText("http://h:8080/", "rs_x")).toBe("http://h:8080\nrs_x");
   });
 });

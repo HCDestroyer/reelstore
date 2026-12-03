@@ -31,3 +31,16 @@ export function toggleId(ids: readonly string[], id: string): string[] {
 export function connectedCount(tokenId: string, players: readonly { tokenId: string | null }[]): number {
   return players.filter((p) => p.tokenId === tokenId).length;
 }
+
+/** Screens that are connected first, then alphabetical, so what needs attention is not buried. */
+export function sortScreens<T extends Pick<DeviceToken, "id" | "name">>(tokens: readonly T[], players: readonly { tokenId: string | null }[]): T[] {
+  return [...tokens].sort((a, b) => {
+    const online = Number(connectedCount(b.id, players) > 0) - Number(connectedCount(a.id, players) > 0);
+    return online !== 0 ? online : a.name.localeCompare(b.name, "es");
+  });
+}
+
+/** What someone types into a screen's settings: the server address and the token, one per line, ready to copy. */
+export function connectionText(origin: string, token: string): string {
+  return `${origin.replace(/\/+$/, "")}\n${token}`;
+}

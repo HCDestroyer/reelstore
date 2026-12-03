@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button, Spinner } from "@heroui/react";
+import { Button, Skeleton } from "@heroui/react";
 import { fmt, t } from "../i18n/es";
 import { RsAlert } from "./rs/RsAlert";
 
@@ -15,10 +15,17 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
-export function Loading() {
+/** Placeholder cards while a list loads: the page keeps its shape instead of flashing a spinner. */
+export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="grid place-items-center py-16" role="status" aria-label={t.common.loading}>
-      <Spinner />
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" role="status" aria-label={t.common.loading}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex flex-col gap-3 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <Skeleton className="h-5 w-1/3 rounded-lg" />
+          <Skeleton className="h-4 w-2/3 rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-xl" />
+        </div>
+      ))}
     </div>
   );
 }

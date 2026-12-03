@@ -8,7 +8,7 @@ import { formatDuration } from "../format";
 import { useAsync } from "../hooks/useAsync";
 import { fmt, t } from "../i18n/es";
 import { useSession } from "../store/session";
-import { assignment, connectedCount } from "../tokens";
+import { assignment, connectedCount, connectionText, sortScreens } from "../tokens";
 import type { DeviceToken } from "../types";
 
 function TokenValue({ value, startShown }: { value: string; startShown: boolean }) {
@@ -61,8 +61,18 @@ export function ScreensPage() {
     }
   };
 
-  const list = tokens.data ?? [];
   const players = status.data?.players ?? [];
+  // Connected screens first, so what is working is not mixed with what needs attention.
+  const list = sortScreens(tokens.data ?? [], players);
+
+  const copyConnection = async (token: DeviceToken) => {
+    try {
+      await navigator.clipboard.writeText(connectionText(location.origin, token.token));
+      toast.success(t.screens.connectionCopied);
+    } catch {
+      // Clipboard needs https or localhost; the token stays selectable on screen as a fallback.
+    }
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -127,7 +137,11 @@ export function ScreensPage() {
                   {justCreated === token.id ? <p className="text-xs text-[var(--muted)]">{t.screens.createdHint}</p> : null}
                 </div>
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button size="sm" variant="tertiary" onPress={() => void copyConnection(token)}>
+                    <Copy size={16} aria-hidden />
+                    {t.screens.copyConnection}
+                  </Button>
                   <Button
                     size="sm"
                     variant="secondary"

@@ -199,7 +199,10 @@ export function Shell() {
           <ThemeToggle />
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 lg:px-6 lg:pb-10">
-          <Page route={current} />
+          {/* A short fade/slide when the page changes (switched off for people who prefer less motion). */}
+          <div key={current} className="page-in">
+            <Page route={current} />
+          </div>
         </main>
       </div>
 

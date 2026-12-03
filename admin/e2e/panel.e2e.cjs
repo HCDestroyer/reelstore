@@ -98,6 +98,9 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   await page.getByRole("button", { name: "Mostrar" }).click();
   await page.getByText("player-e2e").waitFor();
   check(true, "an administrator sees the shared player token");
+  await page.getByRole("region", { name: "Primeros pasos" }).waitFor({ timeout: 5000 });
+  check((await page.getByRole("region", { name: "Primeros pasos" }).getByRole("link").count()) === 3, "an empty server shows the three first steps");
+  await page.screenshot({ path: join(work, "status-empty.png") });
 
   // ------------------------------------------------- 2. Menu: grouped, with the account at the bottom
   const sidebar = page.locator("aside");
@@ -228,6 +231,12 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   await page.screenshot({ path: join(work, "preview.png") });
   await page.keyboard.press("Escape");
   await page.getByRole("heading", { name: "Vista previa: Escaparate" }).waitFor({ state: "hidden" });
+
+  // The playlist editor also asks before throwing away edits (and keeps them on "Seguir editando").
+  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("alertdialog").getByText("Hay cambios sin guardar").waitFor({ timeout: 3000 });
+  await page.getByRole("alertdialog").getByRole("button", { name: "Seguir editando" }).click();
+  check((await page.getByRole("dialog").getByLabel("Nombre").first().inputValue()) !== "", "the playlist editor keeps its edits when asked to keep editing");
 
   await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
   await page.getByText("Playlist guardada").first().waitFor();
@@ -370,6 +379,21 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   // ----------------------------------------------------------- 7. Screens: a token with chosen playlists
   await sidebar.getByRole("link", { name: "Pantallas", exact: true }).click();
   await page.getByRole("button", { name: "Nuevo token" }).click();
+  // Closing an untouched editor is immediate; closing one with edits asks first (and "keep editing" keeps them).
+  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 });
+  check(true, "closing an untouched editor does not ask");
+  await page.getByRole("button", { name: "Nuevo token" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("Borrador");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("alertdialog").getByText("Hay cambios sin guardar").waitFor({ timeout: 3000 });
+  await page.getByRole("alertdialog").getByRole("button", { name: "Seguir editando" }).click();
+  check((await page.getByRole("dialog").getByLabel("Nombre").inputValue()) === "Borrador", "'keep editing' keeps what was typed");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Descartar cambios" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 });
+  check((await api("tokens")).body.length === 0, "discarding the changes creates nothing");
+  await page.getByRole("button", { name: "Nuevo token" }).click();
   await page.getByRole("dialog").getByLabel("Nombre").fill("Entrada");
   await page.locator("[data-slot=switch]", { hasText: "Todas las playlists" }).locator("[data-slot=switch-control]").click();
   await page.getByRole("dialog").getByText("Escaparate").click();
@@ -377,6 +401,8 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   await page.getByText("Token guardado").first().waitFor();
   const token = (await api("tokens")).body[0];
   check(token.name === "Entrada" && JSON.stringify(token.carouselIds) === JSON.stringify([pl.id]), "a screen token is saved with its playlist");
+  await page.getByRole("button", { name: "Copiar datos de conexión" }).first().waitFor({ timeout: 5000 });
+  check(true, "each screen offers its connection data in one tap");
   const manifestNames = async (t) => ((await (await fetch(`${base}/api/v1/manifest?orientation=landscape`, { headers: { Authorization: `Bearer ${t}` } })).json()).carousels ?? []).map((c) => c.name);
   check(JSON.stringify(await manifestNames(token.token)) === '["Escaparate"]', "the screen with that token gets its playlist");
 

@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
 import type { Carousel, DeviceToken } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
+import { useUnsavedGuard } from "./UnsavedGuard";
 
 interface Props {
   state: UseOverlayStateReturn;
@@ -25,6 +26,11 @@ function EditorBody({ state, token, carousels, onSaved }: Props) {
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
   const nameBad = name.trim() === "";
+  const dirty =
+    name !== (token?.name ?? "") ||
+    all !== (token ? token.carouselIds === null : true) ||
+    (!all && JSON.stringify([...ids].sort()) !== JSON.stringify([...(token?.carouselIds ?? [])].sort()));
+  const guard = useUnsavedGuard(state, dirty);
 
   const save = async () => {
     setSubmitted(true);
@@ -44,12 +50,13 @@ function EditorBody({ state, token, carousels, onSaved }: Props) {
   };
 
   return (
+    <>
     <ResponsiveOverlay
-      state={state}
+      state={guard.state}
       title={token ? t.tokenEditor.editTitle : t.tokenEditor.newTitle}
       footer={
         <>
-          <Button variant="tertiary" onPress={state.close}>{t.tokenEditor.cancel}</Button>
+          <Button variant="tertiary" onPress={guard.state.close}>{t.tokenEditor.cancel}</Button>
           <Button variant="primary" onPress={() => void save()} isPending={pending}>{t.tokenEditor.save}</Button>
         </>
       }
@@ -101,5 +108,7 @@ function EditorBody({ state, token, carousels, onSaved }: Props) {
         )}
       </div>
     </ResponsiveOverlay>
+    {guard.dialog}
+    </>
   );
 }

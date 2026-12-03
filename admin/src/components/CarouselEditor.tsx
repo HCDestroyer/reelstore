@@ -10,6 +10,7 @@ import { CAROUSEL_ORIENTATIONS, type Carousel, type CarouselOrientation, type Ca
 import { MediaPicker } from "./MediaPicker";
 import { PlaylistPreview, type PreviewItem } from "./PlaylistPreview";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
+import { useUnsavedGuard } from "./UnsavedGuard";
 import { SelectField } from "./SelectField";
 import { ShareGroups } from "./ShareGroups";
 import { StreamPicker } from "./StreamPicker";
@@ -37,13 +38,19 @@ export function CarouselEditor(props: Props) {
 const toBrief = (m: Media): MediaBrief => ({ id: m.id, name: m.name, filename: m.filename, type: m.type, size: m.size });
 
 function EditorBody({ state, carousel, media, streams, categories, groups, onSaved }: Props) {
-  const [form, setForm] = useState<CarouselForm>(() => (carousel ? formFrom(carousel) : emptyForm()));
+  // The starting form is built once: its items carry generated keys, so a second copy would never compare equal.
+  const [start] = useState<CarouselForm>(() => (carousel ? formFrom(carousel) : emptyForm()));
+  const initial = useMemo(() => JSON.stringify(start), [start]);
+  const [form, setForm] = useState<CarouselForm>(start);
   const [showLibrary, setShowLibrary] = useState(false);
   const [pickerTab, setPickerTab] = useState<"files" | "streams">("files");
   const sessionToken = useSession((s) => s.token);
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
   const preview = useOverlayState();
+  // Closing with edits asks first; items get a new key when added, so compare what the person can change.
+  const dirty = JSON.stringify(form) !== initial;
+  const guard = useUnsavedGuard(state, dirty);
 
   // What to show for each item: the library entry, or what the server told about files that are not in this library.
   const briefs = useMemo(() => {
@@ -98,7 +105,7 @@ function EditorBody({ state, carousel, media, streams, categories, groups, onSav
   return (
     <>
       <ResponsiveOverlay
-        state={state}
+        state={guard.state}
         size="lg"
         title={carousel ? (memberOnly ? t.editor.viewTitle : t.editor.editTitle) : t.editor.newTitle}
         footer={
@@ -107,7 +114,7 @@ function EditorBody({ state, carousel, media, streams, categories, groups, onSav
               <Eye size={16} aria-hidden />
               {t.editor.preview}
             </Button>
-            <Button variant="tertiary" onPress={state.close}>{t.editor.cancel}</Button>
+            <Button variant="tertiary" onPress={guard.state.close}>{t.editor.cancel}</Button>
             <Button variant="primary" onPress={() => void save()} isPending={pending}>{t.editor.save}</Button>
           </>
         }
@@ -230,6 +237,7 @@ function EditorBody({ state, carousel, media, streams, categories, groups, onSav
         </div>
       </ResponsiveOverlay>
 
+      {guard.dialog}
       <PlaylistPreview state={preview} name={form.name.trim() || t.editor.newTitle} orientation={form.orientation} items={previewItems} />
     </>
   );

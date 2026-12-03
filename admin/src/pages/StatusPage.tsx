@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Button, Card, Chip, toast } from "@heroui/react";
-import { Copy, Eye, EyeOff, Film, GalleryHorizontal, MonitorPlay } from "lucide-react";
+import { ArrowRight, Check, Copy, Eye, EyeOff, Film, GalleryHorizontal, MonitorPlay } from "lucide-react";
 import { api } from "../api";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { formatBytes, formatDuration } from "../format";
 import { useAsync } from "../hooks/useAsync";
 import { fmt, t } from "../i18n/es";
+import { nextStep, setupComplete, setupSteps } from "../status";
 
 function Kpi({ icon, label, value, hint }: { icon: React.ReactNode; label: string; value: string; hint: string }) {
   return (
@@ -52,6 +53,44 @@ function CopyRow({ label, value, secret = false }: { label: string; value: strin
   );
 }
 
+/** The first steps, until a screen is playing something: what is done, and a button to the next one. */
+function SetupCard({ status }: { status: Parameters<typeof setupSteps>[0] }) {
+  const steps = setupSteps(status);
+  if (setupComplete(steps)) return null;
+  const next = nextStep(steps);
+  const text = { media: [t.setup.media, t.setup.mediaHelp], playlist: [t.setup.playlist, t.setup.playlistHelp], screen: [t.setup.screen, t.setup.screenHelp] } as const;
+  return (
+    <section className="flex flex-col gap-4 rounded-3xl border border-[var(--rs-vivid)] bg-[var(--surface)] p-5" aria-label={t.setup.title}>
+      <div>
+        <h2 className="text-base font-semibold">{t.setup.title}</h2>
+        <p className="text-xs text-[var(--muted)]">{t.setup.subtitle}</p>
+      </div>
+      <ol className="flex flex-col gap-2">
+        {steps.map((step, i) => (
+          <li key={step.id}>
+            <a
+              href={step.hash}
+              className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 ${step.id === next?.id ? "bg-[var(--rs-vivid-tint)] shadow-[inset_0_0_0_1px_var(--rs-vivid)]" : "hover:bg-[var(--surface-secondary)]"}`}
+            >
+              <span
+                className="grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold"
+                style={step.done ? { background: "var(--rs-success-solid)", color: "var(--rs-on-solid)" } : { boxShadow: "inset 0 0 0 2px var(--border)" }}
+              >
+                {step.done ? <Check size={16} aria-hidden /> : i + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block text-sm font-medium ${step.done ? "text-[var(--muted)] line-through" : ""}`}>{text[step.id][0]}</span>
+                <span className="block text-xs text-[var(--muted)]">{text[step.id][1]}</span>
+              </span>
+              {step.id === next?.id ? <ArrowRight size={18} aria-hidden style={{ color: "var(--rs-vivid-text)" }} /> : null}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function StatusPage() {
   const { data, error, loading, reload } = useAsync(api.status, 5000);
   if (loading && !data) return <Loading />;
@@ -63,6 +102,8 @@ export function StatusPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title={t.status.title} subtitle={`${t.status.subtitle} · ${t.status.uptime}: ${formatDuration(data.uptimeSeconds)}`} />
+
+      <SetupCard status={data} />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Kpi icon={<Film size={16} aria-hidden />} label={t.status.media} value={String(data.media.count)} hint={fmt(t.status.mediaHint, { size: formatBytes(data.media.bytes) })} />
