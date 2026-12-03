@@ -324,3 +324,21 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - Strings are Spanish in `res/values/strings.xml`; code and comments in English.
 - **Not verified**: it compiles and its unit tests pass (also in CI: `native.yml`, `release.yml` attaches
   `reelstore-native-<tag>-debug.apk`), but it has **never been run on a device or emulator**. Say so when reporting.
+
+## Design system ("Cine") and settings behaviour
+
+- **One source for colours**: `app/src/styles/theme.css` overrides HeroUI's variables (light and dark) and defines the brand tokens (`--rs-*`:
+  gradients, island shadow, alert colours, one colour per settings section). `design/extract-tokens.cjs` reads the resolved values from the built
+  app into `design/tokens.json`; `design/generate.cjs` writes Android resources (`tokens_colors.xml`, `tokens_dimens.xml`) and `design/generated/tokens.rs`.
+  Never edit the generated files; `node design/generate.cjs --check` (CI `design.yml`) fails when they are stale. The design catalogue is the
+  "ReelStore Design" artifact (concept, components, settings, Android, PIN).
+- **Contrast rule**: filled controls use the solid tone (accent `#5b4bf0`, danger) so white text keeps 4.5:1; the vivid tone is for focus, gradients, tints.
+- **Reusable components**: web `app/src/components/rs/` (`Island`, `RsAlert`, `SectionBadge`, `PinPad`, `PinSheet`); native `ui/rs/Rs.kt` (`Rs` builders) and
+  `ui/rs/PinDialog.kt`. A new screen uses these, not ad-hoc styles.
+- **Settings are a draft** (web `pages/SettingsPage.tsx` + `core/draft.ts`, native `ui/SettingsActivity.kt` + `core/SettingsDraft.kt`): sections are pages
+  (Estado, Conexión, Contenido, Reproducción, Dispositivo, Seguridad); nothing is applied until "Guardar cambios"; "Descartar" restores; leaving with
+  changes asks first; a dot marks sections with changes. Risky actions (clear content, reset) are not part of the draft: they apply at once and ask first.
+- **PIN**: on-screen number pad (no system keyboard; the physical keyboard also works), 4 to 8 digits, three wrong tries lock it for 30 s, and the lock is
+  stored on the device (`core/pin.ts`, `core/PinGuard.kt`, same rules and tests on both sides). Short screens (height <= 640) put the pad beside the text.
+- Shared fixtures in `contract/` (playlist cases, manifest validation, transitions) are read by the TypeScript and Kotlin tests.
+- Native screenshots: `native/app/src/test/.../ui/ScreenshotTest.kt` renders the real screens on the JVM (Robolectric) when its Android jar can be downloaded.

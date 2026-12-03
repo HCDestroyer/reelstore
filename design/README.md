@@ -3,6 +3,10 @@
 One source of truth for the look of every front (web player, admin panel, native Android, desktop Rust), so they stay consistent.
 This folder is meant to move to its own repository once it is mature; until then it lives on the `claude/design-system` branch.
 
+## Status
+
+The approved design (artifact "ReelStore Design") is implemented in the web settings, the web PIN gate and the native Android settings and PIN dialog. Not yet: the admin panel (`admin/`) still uses HeroUI's default look; the Rust desktop player does not exist yet.
+
 ## Direction of the data
 
 ```
@@ -23,7 +27,7 @@ HeroUI theme (web, the reference)
 1. Tokens (done): colours light/dark, radii, spacing, base font.
 2. Component catalogue with measurements and states, a gallery page on the web, and the shared component folder for `app/` and `admin/`.
 3. `reelstore-ui` crate (egui) implementing the same components, compared against the web gallery with headless screenshots.
-4. Android settings with these tokens: XML styles (decided for performance: no Compose runtime on old devices). Theme, section titles and toolbar done; item cards still to match the web.
+4. Android settings with these tokens: plain Views (decided for performance: no Compose runtime on old devices). Done: islands, draft with save/discard, vivid alerts, PIN pad.
 5. Move `design/` (and the Rust UI crate) to its own repository.
 
 ## Known gaps
