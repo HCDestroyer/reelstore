@@ -10,7 +10,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.Dns
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 
 class HttpStatusException(val code: Int) : IOException("HTTP $code")
@@ -60,6 +62,12 @@ class Http(context: Context, private val token: () -> String) {
 
     fun getText(url: String): String =
         client.newCall(request(url)).execute().use { response ->
+            if (!response.isSuccessful) throw HttpStatusException(response.code)
+            response.body?.string() ?: throw IOException("empty response")
+        }
+
+    fun postJson(url: String, json: String): String =
+        client.newCall(request(url).newBuilder().post(json.toRequestBody("application/json".toMediaType())).build()).execute().use { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code)
             response.body?.string() ?: throw IOException("empty response")
         }

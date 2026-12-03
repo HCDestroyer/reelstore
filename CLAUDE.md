@@ -189,6 +189,18 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `reelstore install-ffmpeg`, `doctor` and `config` (`FFMPEG_PATH`, `LIVE_MAX_STREAMS`, `LIVE_IDLE_SECONDS`) cover it. Server tests use
   `test/fake-ffmpeg.mjs` for determinism and `live.real.test.js` (skipped without ffmpeg) for real RTMP/SRT/HLS sources.
 
+## Linking a screen with a code
+
+- `server/src/pairing.js`: a screen with only the server address asks `POST /api/v1/pair` (no credentials; `{ name }`) and gets `{ id, secret, code, expiresAt }`,
+  shows the 6-digit code and polls `GET /api/v1/pair/<id>` with `Authorization: Bearer <secret>` -> `pending | linked {token} | expired`. A panel user
+  calls `GET /api/admin/pairing/<code>` (which screen is it?) and `POST /api/admin/pairing { code, name?, carouselIds }`, which makes a normal device
+  token owned by that user and hands it to the screen **once**. The code alone gives a screen nothing; only the secret collects the token.
+- Safety: codes live 10 min, at most 50 pending (5 per address), wrong codes are throttled per panel user (8 misses -> 429 for 60 s, even with a right
+  code). Tests: `server/test/pairing.test.js` (secret, session needed, throttle, caps, expiry); mutate `sameSecret` in `status()` to check it has teeth.
+- Panel: `TokenEditor` with `link` (Pantallas -> "Vincular pantalla"), pure helpers in `admin/src/pairing.ts`. Native: `core/Pairing.kt` (+ `PairingTest`),
+  `ui/rs/PairDialog.kt` (code shown large, retries by itself, new code when it expires), Conexión has the button above the token field; on success only
+  address and token are applied (other drafts stay drafts). The WebView app (`app/`) does not have it yet.
+
 ## Priority stream
 
 - A stream can be a **priority** (`stream.priority`: `enabled`, `mode` live|always, `interrupt` now|after-item, `rank` 1-9, `target`

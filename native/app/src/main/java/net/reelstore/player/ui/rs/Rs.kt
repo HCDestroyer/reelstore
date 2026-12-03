@@ -262,7 +262,7 @@ class Rs(val ctx: Context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(c(R.color.rs_field_foreground))
             setHintTextColor(c(R.color.rs_field_placeholder))
-            background = shape(c(R.color.rs_field_background), 15f, c(R.color.rs_border), 1)
+            background = shape(c(R.color.rs_field_background), 15f, fieldStroke(), if (isTv) 2 else 1)
             minimumHeight = dp(52)
             setPadding(dp(16), 0, dp(16), 0)
             maxLines = 1
@@ -285,10 +285,13 @@ class Rs(val ctx: Context) {
             })
         }
 
+    /** Fields must be visible from the sofa: on a TV the outline is the muted colour, not the faint border. */
+    private fun fieldStroke(): Int = if (isTv) c(R.color.rs_muted) else c(R.color.rs_border)
+
     /** Marks a field as changed (vivid ring) or normal. */
     fun ring(view: View, changed: Boolean, invalid: Boolean = false) {
-        val stroke = when { invalid -> c(R.color.rs_danger); changed -> c(R.color.rs_focus); else -> c(R.color.rs_border) }
-        view.background = shape(c(R.color.rs_field_background), 15f, stroke, if (changed || invalid) 2 else 1)
+        val stroke = when { invalid -> c(R.color.rs_danger); changed -> c(R.color.rs_focus); else -> fieldStroke() }
+        view.background = shape(c(R.color.rs_field_background), 15f, stroke, if (changed || invalid || isTv) 2 else 1)
     }
 
     fun switchView(checked: Boolean, label: String, onChange: (Boolean) -> Unit): SwitchCompat =

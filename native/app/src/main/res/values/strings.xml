@@ -42,6 +42,19 @@
 
     <!-- 2. Conexión -->
     <string name="cat_connection">Conexión</string>
+    <string name="pair_title">Vincular con el panel</string>
+    <string name="pair_help">Solo escribe la dirección del servidor. Esta pantalla muestra un código y lo confirmas en el panel; no hace falta escribir el token.</string>
+    <string name="pair_button">Vincular con el panel</string>
+    <string name="pair_dialog_title">Vincula esta pantalla</string>
+    <string name="pair_steps">En el panel abre «Pantallas» → «Vincular pantalla» y escribe este código.</string>
+    <string name="pair_starting">Pidiendo un código…</string>
+    <string name="pair_waiting">Esperando que lo confirmes en el panel…</string>
+    <string name="pair_linked">Pantalla vinculada</string>
+    <string name="pair_need_server">Primero escribe la dirección del servidor.</string>
+    <string name="pair_error">No se pudo pedir el código: %1$s. Se reintenta solo.</string>
+    <string name="pair_too_many">Hay demasiadas pantallas esperando. Se reintenta solo.</string>
+    <string name="pair_unsupported">Este servidor no admite vincular con código: actualízalo, o escribe el token a mano.</string>
+    <string name="token_hint">rs_…</string>
     <string name="server_url">Dirección del servidor</string>
     <string name="server_url_help">Por ejemplo 192.168.1.10:8080</string>
     <string name="server_url_invalid">Escribe una dirección válida, por ejemplo 192.168.1.10:8080</string>

@@ -32,6 +32,7 @@ import net.reelstore.player.core.changedKeys
 import net.reelstore.player.core.changedSections
 import net.reelstore.player.core.isValidServerUrl
 import net.reelstore.player.core.manifestQuery
+import net.reelstore.player.core.normalizeServerUrl
 import net.reelstore.player.core.parseManifest
 import net.reelstore.player.core.pinLengthOk
 import net.reelstore.player.core.resolveUrl
@@ -41,6 +42,7 @@ import net.reelstore.player.data.Settings
 import net.reelstore.player.sync.SyncStatus
 import net.reelstore.player.ui.rs.ButtonStyle
 import net.reelstore.player.ui.rs.Kind
+import net.reelstore.player.ui.rs.PairDialog
 import net.reelstore.player.ui.rs.PinDialog
 import net.reelstore.player.ui.rs.Rs
 import org.json.JSONArray
@@ -180,6 +182,11 @@ class SettingsActivity : AppCompatActivity() {
      */
     private fun applyKeyboardLayout() {
         navBottom.visibility = if (imeVisible && !wide) View.GONE else View.VISIBLE
+        // A TV keyboard is a panel over the page: the side navigation and the save island would float in the middle of
+        // the screen above it, so they wait until the keyboard is closed (its check key).
+        val tvTyping = imeVisible && rs.isTv
+        navSide.visibility = if (tvTyping) View.GONE else View.VISIBLE
+        actionSlot.visibility = if (tvTyping) View.GONE else View.VISIBLE
         scroll.setPadding(0, 0, 0, rs.dp(if (imeVisible) 96 else if (wide) 120 else 200))
         if (imeVisible) currentFocus?.let { scrollAboveIsland(it) }
     }
@@ -405,11 +412,11 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun textRow(label: String, help: String?, key: DraftKey, value: String, inputType: Int, validate: (String) -> Boolean = { true }, onChange: (String) -> Unit): View {
+    private fun textRow(label: String, help: String?, key: DraftKey, value: String, inputType: Int, validate: (String) -> Boolean = { true }, hint: String? = null, onChange: (String) -> Unit): View {
         val box = rs.lin()
         box.addView(labelWithTag(label, key))
         var error: TextView? = null
-        val field = rs.field(value, inputType) { text ->
+        val field = rs.field(value, inputType, hint) { text ->
             val ok = validate(text)
             if (ok) { invalid.remove(key); onChange(text) } else invalid.add(key)
             onDraftChanged()
@@ -507,13 +514,42 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun pageConexion() {
         val box = rs.lin()
-        box.addView(textRow(getString(R.string.server_url), getString(R.string.server_url_help), DraftKey.SERVER_URL, draft.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, { it.isEmpty() || isValidServerUrl(it) }) { draft = draft.copy(serverUrl = it) }.also { (it.tag as? TextView)?.text = getString(R.string.server_url_invalid) })
-        box.addView(textRow(getString(R.string.token), null, DraftKey.TOKEN, draft.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) { draft = draft.copy(token = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        box.addView(textRow(getString(R.string.server_url), getString(R.string.server_url_help), DraftKey.SERVER_URL, draft.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, { it.isEmpty() || isValidServerUrl(it) }, hint = "192.168.1.10:8080") { draft = draft.copy(serverUrl = it) }.also { (it.tag as? TextView)?.text = getString(R.string.server_url_invalid) })
+        // The easy way in: only the address, then confirm a code in the panel (no token to type with a remote).
+        val pair = rs.lin()
+        pair.addView(rs.text(getString(R.string.pair_title), 16f, true))
+        pair.addView(rs.muted(getString(R.string.pair_help), 13f), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+        pair.addView(rs.button(getString(R.string.pair_button), ButtonStyle.PRIMARY, R.drawable.ic_rs_plug) { startPairing() }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(12) })
+        box.addView(pair, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(20) })
+        box.addView(textRow(getString(R.string.token), null, DraftKey.TOKEN, draft.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, hint = getString(R.string.token_hint)) { draft = draft.copy(token = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(24) })
         val result = FrameLayout(this)
         box.addView(rs.button(getString(R.string.test_connection), ButtonStyle.SECONDARY, R.drawable.ic_rs_plug) { testConnection(result) }, rs.lp(rs.wrap, rs.dp(48)).apply { topMargin = rs.dp(20) })
         box.addView(result, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(16) })
         testOutcome?.let { (kind, title, body) -> result.addView(rs.alert(kind, title, body)) }
         add(rs.card(box))
+    }
+
+    /** Shows a code and waits for the panel; the new token is applied at once (only address and token, other drafts stay drafts). */
+    private fun startPairing() {
+        val url = normalizeServerUrl(draft.serverUrl)
+        if (url.isEmpty()) {
+            Toast.makeText(this, R.string.pair_need_server, Toast.LENGTH_LONG).show()
+            return
+        }
+        hideKeyboard()
+        PairDialog(this, lifecycleScope, url, onLinked = { token -> linked(url, token) }, onCancel = {}).show()
+    }
+
+    private fun linked(url: String, token: String) {
+        app.settings.apply(app.settings.toDraft().copy(serverUrl = url, token = token))
+        saved = app.settings.toDraft()
+        draft = draft.copy(serverUrl = saved.serverUrl, token = saved.token)
+        invalid.remove(DraftKey.SERVER_URL)
+        testOutcome = null
+        app.sync.start()
+        Toast.makeText(this, R.string.pair_linked, Toast.LENGTH_LONG).show()
+        section = Section.ESTADO
+        render()
     }
 
     private fun testConnection(host: FrameLayout) {

@@ -415,6 +415,12 @@ export const t = {
     help: {
       title: "Controles en la pantalla",
       subtitle: "Cómo abrir los ajustes y moverse en el reproductor, según el dispositivo.",
+      pairTitle: "Vincular una pantalla sin escribir el token",
+      pair: [
+        "En la pantalla: Ajustes → Conexión. Escribe solo la dirección del servidor y elige «Vincular con el panel»: aparece un código de 6 dígitos.",
+        "En el panel: Pantallas → «Vincular pantalla». Escribe el código, revisa el nombre y las playlists, y pulsa «Vincular».",
+        "La pantalla recibe su token sola y empieza a reproducir. El código caduca a los 10 minutos y solo sirve una vez.",
+      ],
       tvTitle: "Android TV (mando a distancia)",
       tv: [
         "Abrir los ajustes: botón Menú (☰ o ⚙) o mantener OK pulsado unos segundos. Si hay PIN, se pide antes.",

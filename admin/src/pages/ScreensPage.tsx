@@ -59,6 +59,10 @@ function ControlsHelp() {
       </summary>
       <div className="mt-4 flex flex-col gap-4">
         <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">{h.pairTitle}</h3>
+          {list(h.pair)}
+        </section>
+        <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">{h.tvTitle}</h3>
           {list(h.tv)}
         </section>
