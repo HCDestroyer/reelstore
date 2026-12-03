@@ -23,7 +23,7 @@ HeroUI theme (web, the reference)
 1. Tokens (done): colours light/dark, radii, spacing, base font.
 2. Component catalogue with measurements and states, a gallery page on the web, and the shared component folder for `app/` and `admin/`.
 3. `reelstore-ui` crate (egui) implementing the same components, compared against the web gallery with headless screenshots.
-4. Android settings with these tokens (Compose or XML styles).
+4. Android settings with these tokens: XML styles (decided for performance: no Compose runtime on old devices). Theme, section titles and toolbar done; item cards still to match the web.
 5. Move `design/` (and the Rust UI crate) to its own repository.
 
 ## Known gaps
