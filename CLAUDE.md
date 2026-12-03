@@ -388,6 +388,7 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - **Window behaviour**: the app opens as a **normal window** (system title bar: move, resize, maximise, close); the setting `fullscreen` ("Iniciar en pantalla completa", Dispositivo, default off) only says how it
   STARTS. Full screen has no title bar, so the player draws its own buttons (leave full screen, minimise, close) in the top-left when the pointer reaches the top edge (`window_bar` in `app.rs`;
   top-left because the top-right corner is the settings gesture; close goes through `request_quit`, so behind the PIN). F11 and those buttons switch for this run only and never save.
+  `settings.json` carries `settingsVersion` (2): a file without it saved "full screen" back when that was the default, so it is read as the new default (a window) once (`Settings::from_json`).
   A normal window shows ONLY the system's buttons (two sets side by side confused people): the player's own appear only without a title bar. To go to full screen from a window: F11, the fourth control button, or the setting.
   The logo is embedded in the .exe (`desktop/build.rs` + `assets/reelstore.ico`, made by `assets/make-ico.py`; Windows host only) for Explorer, shortcuts, the taskbar and Alt+Tab; the window icon (`with_icon`) covers the running window.
   The buttons are macOS-style traffic lights (red close, yellow minimise, green back to a window); they show whenever the window has NO title bar (`undecorated`, tracked by us, not what the system reports).

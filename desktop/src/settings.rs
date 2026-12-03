@@ -57,6 +57,9 @@ fn text(v: &Value, key: &str, default: &str) -> String {
 fn flag(v: &Value, key: &str, default: bool) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
+/// Version of the file's meaning (2: full screen is no longer the default).
+const SETTINGS_VERSION: u64 = 2;
+
 fn num(v: &Value, key: &str, default: u64, min: u64, max: u64) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(default).clamp(min, max)
 }
@@ -83,6 +86,7 @@ impl Settings {
         let d = Settings::default();
         let Ok(v) = serde_json::from_str::<Value>(source) else { return d };
         let orientation = text(&v, "orientation", &d.orientation);
+        let legacy = v.get("settingsVersion").and_then(Value::as_u64).unwrap_or(0) < SETTINGS_VERSION;
         Settings {
             server_url: normalize_server_url(&text(&v, "serverUrl", "")),
             token: text(&v, "token", "").trim().to_string(),
@@ -97,7 +101,9 @@ impl Settings {
             transition_ms: num(&v, "transitionMs", d.transition_ms, 100, 5000),
             image_seconds: num(&v, "imageSeconds", d.image_seconds, 1, 3600),
             autostart: flag(&v, "autostart", d.autostart),
-            fullscreen: flag(&v, "fullscreen", d.fullscreen),
+            // Up to v0.2.2 full screen was the default and got saved with the first change, so a file without `settingsVersion` says "full
+            // screen" for people who never chose it: it is read as the new default (a normal window) once; saving writes the version.
+            fullscreen: if legacy { d.fullscreen } else { flag(&v, "fullscreen", d.fullscreen) },
             hwdec: hwdec_of(&text(&v, "hwdec", &d.hwdec)),
             pin: text(&v, "pin", "").trim().to_string(),
         }
@@ -105,6 +111,7 @@ impl Settings {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(&json!({
+            "settingsVersion": SETTINGS_VERSION,
             "serverUrl": self.server_url,
             "token": self.token,
             "orientation": self.orientation,
@@ -194,5 +201,15 @@ mod tests {
         let b = Settings { carousel_ids: vec!["a".into(), "b".into()], sound: true, ..a.clone() };
         assert_eq!(a.connection_key(), b.connection_key());
         assert_ne!(a.connection_key(), Settings { token: "x".into(), ..a.clone() }.connection_key());
+    }
+
+    #[test]
+    fn full_screen_saved_by_an_old_version_is_read_as_the_new_default_once() {
+        // Written by v0.2.2 or earlier: no version, full screen on because it was the default.
+        assert!(!Settings::from_json(r#"{"serverUrl":"http://h:8080","fullscreen":true}"#).fullscreen);
+        // Written now: the person's choice counts.
+        let on = Settings { fullscreen: true, ..Settings::default() };
+        assert!(Settings::from_json(&on.to_json()).fullscreen);
+        assert!(!Settings::from_json(&Settings::default().to_json()).fullscreen);
     }
 }
