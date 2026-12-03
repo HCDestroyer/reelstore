@@ -181,21 +181,31 @@ async function distinctOver(page, ms) {
   });
   const openSettings = async () => {
     for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
-    await page.getByRole("heading", { name: "Playlist" }).waitFor();
+    await page.getByRole("heading", { name: "Estado" }).waitFor();
   };
-  const backToPlayer = async () => page.getByRole("button", { name: "Volver al reproductor" }).click();
+  // The navigation exists twice (island column and phone bar); the visible one is the one that answers.
+  const goTo = async (name) => page.locator("nav[aria-label='Secciones de ajustes']:visible").getByRole("button", { name }).click();
+  const saveChanges = async () => page.getByRole("button", { name: "Guardar cambios" }).click();
+  const backToPlayer = async () => page.getByRole("button", { name: "Volver al reproductor" }).first().click();
   await sleep(1500);
   await openSettings();
+  await goTo("Contenido");
   await page.getByRole("checkbox", { name: /Segunda/ }).waitFor({ state: "attached", timeout: 10_000 });
   await page.getByRole("checkbox", { name: /Segunda/ }).check({ force: true });
-  assert(JSON.stringify((await page.evaluate(() => JSON.parse(localStorage.getItem("reelstore:settings")).state.carouselIds))) === JSON.stringify([segunda.id]), "ticking a playlist saves the choice");
+  const storedIds = () => page.evaluate(() => JSON.parse(localStorage.getItem("reelstore:settings")).state.carouselIds);
+  assert(JSON.stringify(await storedIds()) !== JSON.stringify([segunda.id]), "ticking a playlist changes nothing until it is saved");
+  await saveChanges();
+  await sleep(300);
+  assert(JSON.stringify(await storedIds()) === JSON.stringify([segunda.id]), "saving stores the chosen playlist");
   await backToPlayer();
   await page.waitForFunction(() => document.querySelector("video") !== null, null, { timeout: 20_000 });
   const only = await distinctOver(page, 6000);
   assert(only.size > 0 && [...only].every((m) => m.startsWith("video:")), "only the chosen playlist plays (the image playlist is gone)");
 
   await openSettings();
+  await goTo("Contenido");
   await page.getByRole("button", { name: "Reproducir todas" }).click();
+  await saveChanges();
   await backToPlayer();
   const everything = await distinctOver(page, 14_000);
   assert([...everything].some((m) => m.startsWith("video:")) && [...everything].some((m) => m.startsWith("img:")), "'play all' brings every playlist back");
@@ -221,48 +231,97 @@ async function distinctOver(page, ms) {
   await page.getByRole("button", { name: "Pausar" }).waitFor({ timeout: 3000 });
   assert(true, "controls appear on tap when enabled");
   for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
-  await page.getByRole("heading", { name: "Conexión" }).waitFor({ timeout: 5000 });
+  await page.getByRole("heading", { name: "Estado" }).waitFor({ timeout: 5000 });
   assert(true, "5 taps in the corner open the settings");
 
-  // 6. The settings can really be changed by tapping the switch itself (the knob), not only its text.
+  // 6. Changes are a draft: the switch knob works, nothing is stored until "Guardar cambios", and "Descartar" undoes them.
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("reelstore:settings")).state);
   const knob = (label) => page.locator("[data-slot=switch]", { hasText: label }).locator("[data-slot=switch-control]");
   const before = await saved();
+  await goTo("Reproducción");
   await knob("Mostrar controles").click();
-  assert((await saved()).showControls === !(before.showControls ?? false), "tapping the 'show controls' knob changes the setting");
   await knob("Sonido en los videos").click();
-  assert((await saved()).muted === !(before.muted ?? true), "tapping the 'sound' knob changes the setting");
   await knob("Mostrar puntos").click();
-  assert((await saved()).showDots === !(before.showDots ?? false), "tapping the 'dots' knob changes the setting");
+  await page.getByText("3 cambios sin guardar").waitFor({ timeout: 3000 });
+  assert(true, "the save island appears and counts the changes");
+  assert(JSON.stringify(await saved()) === JSON.stringify(before), "the draft is not applied before saving");
+  await page.getByRole("button", { name: "Descartar" }).click();
+  await sleep(300);
+  assert((await page.getByRole("button", { name: "Guardar cambios" }).count()) === 0, "discarding removes the pending changes");
+  await knob("Mostrar controles").click();
+  await knob("Sonido en los videos").click();
+  await knob("Mostrar puntos").click();
+  await saveChanges();
+  await sleep(300);
+  const afterSave = await saved();
+  assert(afterSave.showControls === !(before.showControls ?? false), "saving applies 'show controls' (tapped on the knob)");
+  assert(afterSave.muted === !(before.muted ?? true), "saving applies the sound switch");
+  assert(afterSave.showDots === !(before.showDots ?? false), "saving applies the dots switch");
 
-  // 7. The sections are in order and security + the risky actions are the last blocks.
-  const titles = await page.locator("h2").allTextContents();
+  // 7. Sections are pages in order, security last; leaving with unsaved changes asks first.
+  const labels = await page.locator("nav[aria-label='Secciones de ajustes']:visible").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") || e.textContent));
   assert(
-    JSON.stringify(titles) === JSON.stringify(["Estado", "Conexión", "Contenido", "Playlist", "Reproducción", "Seguridad", "Zona de riesgo"]),
-    `settings sections in order, security last (${titles.join(" > ")})`,
+    JSON.stringify(labels.map((l) => l.trim())) === JSON.stringify(["Estado", "Conexión", "Contenido", "Reproducción", "Dispositivo", "Seguridad"]),
+    `settings sections in order, security last (${labels.join(" > ")})`,
   );
+  await knob("Mostrar puntos").click();
+  await page.getByRole("button", { name: "Volver al reproductor" }).first().click();
+  await page.getByRole("alertdialog").getByText("Hay cambios sin guardar").waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: "Seguir editando" }).click();
+  assert(true, "leaving with unsaved changes asks first");
+  await page.getByRole("button", { name: "Descartar" }).click();
 
-  // 8. Risky actions ask first: cancelling keeps everything, confirming does the job.
+  // 8. Risky actions (Seguridad, last section) ask first: cancelling keeps everything, confirming does the job.
+  await goTo("Seguridad");
+  await page.getByRole("heading", { name: "Zona de riesgo" }).waitFor();
   const storedCount = () => page.evaluate(async () => (await (await caches.open("reelstore-media-v1")).keys()).length);
   assert((await storedCount()) > 0, "there is stored content before the test");
   await page.getByRole("button", { name: "Borrar contenido guardado" }).click();
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar" }).click();
   await sleep(300);
   assert((await storedCount()) > 0, "cancelling 'delete stored content' keeps the files");
+
+  // 8b. The PIN is set with the on-screen pad (no system keyboard), applied on save, and then asked at the gate.
+  await page.getByRole("button", { name: "Poner un PIN" }).click();
+  for (const d of "2468") await page.getByRole("dialog", { name: "Nuevo PIN" }).getByRole("button", { name: d, exact: true }).click();
+  await page.getByRole("button", { name: "Usar este PIN" }).click();
+  await saveChanges();
+  await sleep(300);
+  assert((await saved()).pin === "2468", "the PIN typed on the pad is stored on save");
+  await backToPlayer();
+  await page.waitForFunction(() => document.querySelector("video, img[src^='blob:']"), null, { timeout: 20_000 });
+  for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
+  const gate = page.getByRole("dialog", { name: "Ajustes protegidos" });
+  await gate.waitFor({ timeout: 5000 });
+  for (const d of "1111") await gate.getByRole("button", { name: d, exact: true }).click();
+  await gate.getByRole("button", { name: "Abrir" }).click();
+  await gate.getByText("PIN incorrecto. Te quedan 2 intentos.").waitFor({ timeout: 3000 });
+  assert(true, "a wrong PIN says how many tries are left");
+  for (const d of "2468") await gate.getByRole("button", { name: d, exact: true }).click();
+  await gate.getByRole("button", { name: "Abrir" }).click();
+  await page.getByRole("heading", { name: "Estado" }).waitFor({ timeout: 5000 });
+  assert(true, "the right PIN opens the settings");
+
+  await goTo("Seguridad");
   await page.getByRole("button", { name: "Borrar contenido guardado" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Borrar contenido guardado" }).click();
   await sleep(1500);
   assert((await storedCount()) === 0, "confirming 'delete stored content' empties the store");
 
-  await page.getByRole("heading", { name: "Conexión" }).waitFor({ timeout: 5000 }).catch(() => {});
   if (!(await page.getByRole("button", { name: "Restablecer ajustes" }).count())) {
+    // The page reloaded after deleting: back in through the corner, the PIN and the Seguridad page.
     for (let i = 0; i < 5; i++) await page.mouse.click(930, 20);
-    await page.getByRole("heading", { name: "Conexión" }).waitFor({ timeout: 5000 });
+    const again = page.getByRole("dialog", { name: "Ajustes protegidos" });
+    await again.waitFor({ timeout: 5000 });
+    for (const d of "2468") await again.getByRole("button", { name: d, exact: true }).click();
+    await again.getByRole("button", { name: "Abrir" }).click();
+    await goTo("Seguridad");
   }
   await page.getByRole("button", { name: "Restablecer ajustes" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Restablecer ajustes" }).click();
   await sleep(500);
-  assert((await saved()).serverUrl === "", "confirming 'reset settings' returns to factory values");
+  const factory = await saved();
+  assert(factory.serverUrl === "" && factory.pin === "", "confirming 'reset settings' returns to factory values");
 
   assert(errors.length === 0, `no uncaught page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);
   console.log(`screenshot: ${join(work, "player.png")}`);

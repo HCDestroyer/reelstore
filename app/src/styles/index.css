@@ -91,3 +91,16 @@ textarea {
     color: hsl(210 90% 70%);
   }
 }
+
+/* Wrong PIN: the dots shake once (short, so it never gets in the way). */
+@keyframes rs-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+.rs-shake {
+  animation: rs-shake 300ms ease-in-out;
+}
+
+/* Short screens (a tablet held sideways): the PIN sheet puts the pad beside the text instead of below it. */
+@custom-variant short (@media (max-height: 640px));

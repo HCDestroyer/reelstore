@@ -156,3 +156,9 @@
 :root {
   --radius: 0.625rem;
 }
+
+/* Text/icon colour on the solid badge of each alert kind (the warning badge is light, so it needs dark ink). */
+:root {
+  --rs-on-solid: #ffffff;
+  --rs-on-warning: #2a1a00;
+}
