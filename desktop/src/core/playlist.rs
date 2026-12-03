@@ -77,16 +77,20 @@ pub fn relocate(next: &[PlayItem], current: Option<&PlayItem>, previous_index: u
     previous_index.min(next.len() - 1)
 }
 
-/// Index of what plays after `current`. If `current` is no longer in the list (an update removed it), the item that took
-/// its place plays next, so nothing is skipped and nothing repeats.
+/// Index of what plays after `current`: the slot after it; or, when an update moved it (an item was inserted before it, so its
+/// slot key changed) the slot after the same media; and if it is gone altogether, the item that took its place, so nothing is
+/// skipped and nothing repeats.
 pub fn index_after(list: &[PlayItem], current: &PlayItem, current_index: usize) -> usize {
     if list.is_empty() {
         return 0;
     }
-    match list.iter().position(|p| p.key == current.key) {
-        Some(hit) => next_index(hit, list.len()),
-        None => current_index.min(list.len() - 1),
+    if let Some(hit) = list.iter().position(|p| p.key == current.key) {
+        return next_index(hit, list.len());
     }
+    if let Some(moved) = list.iter().position(|p| p.content_key() == current.content_key()) {
+        return next_index(moved, list.len());
+    }
+    current_index.min(list.len() - 1)
 }
 
 /// The files (by sha256) that must be on the device for this manifest. Live streams are not stored.

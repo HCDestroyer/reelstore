@@ -70,9 +70,14 @@ fn index_after_is_next_or_same_position() {
     let a = build_playlist(Some(&manifest(vec![file("1", H1, "image", None), file("2", H2, "image", None)], None)), &opts());
     assert_eq!(index_after(&a, &a[0], 0), 1);
     assert_eq!(index_after(&a, &a[1], 1), 0);
+    // Gone altogether (another media, another slot): the item that took its place plays next.
     let mut gone = a[0].clone();
     gone.key = "gone".into();
+    gone.item = file("9", &"9".repeat(64), "image", None);
     assert_eq!(index_after(&a, &gone, 0), 0);
+    // Moved (an item was inserted before it, so its slot key changed): continue after the SAME media, not with it again.
+    let inserted = build_playlist(Some(&manifest(vec![file("0", &"c".repeat(64), "image", None), file("1", H1, "image", None), file("2", H2, "image", None)], None)), &opts());
+    assert_eq!(index_after(&inserted, &a[0], 0), 2, "after '1' (now at 1) comes '2', not '1' again");
 }
 
 #[test]

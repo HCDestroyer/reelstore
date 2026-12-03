@@ -4,6 +4,7 @@
 //! fixtures in `contract/` are read by all three. Change them together.
 pub mod core;
 pub mod http;
+pub mod player;
 pub mod pair;
 pub mod settings;
 pub mod store;
