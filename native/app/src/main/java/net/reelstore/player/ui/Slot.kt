@@ -32,20 +32,33 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
     private val image: ImageView = root.findViewById(R.id.image)
     private val videoView: PlayerView = root.findViewById(R.id.video)
     // A converted live stream can take a while to answer its first request (the server starts ffmpeg and waits for the first
-    // segment), so the connection gets longer than ExoPlayer's 8 s default.
-    private val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(
-            // DefaultDataSource reads stored files (file://) as well as the network; only its HTTP part gets the longer timeouts.
-            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                androidx.media3.datasource.DefaultDataSource.Factory(
-                    context,
-                    androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                        .setConnectTimeoutMs(15_000)
-                        .setReadTimeoutMs(30_000)
-                        .setAllowCrossProtocolRedirects(true),
-                ),
+    // segment), so the connection gets longer than ExoPlayer's 8 s default. DefaultDataSource reads stored files (file://) as
+    // well as the network; only its HTTP part gets the longer timeouts.
+    private val dataSources = androidx.media3.datasource.DefaultDataSource.Factory(
+        context,
+        androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+            .setAllowCrossProtocolRedirects(true),
+    )
+
+    /**
+     * HLS read by us, not by the default factory, to leave out what trips ExoPlayer up in TV streams: the SCTE-35 splice stream
+     * (ad markers) made it throw "IllegalStateException in SampleQueue.sampleMetadata" and refuse the whole channel. Streams
+     * without a clean keyframe at the start of each segment are also accepted.
+     */
+    private val hlsSources = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSources)
+        .setExtractorFactory(
+            androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(
+                androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM or
+                    androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                    androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+                /* exposeCea608WhenMissingDeclarations = */ false,
             ),
         )
+
+    private val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSources))
         // Start sooner: the defaults wait for 2.5 s of picture before playing, which is a long time when a screen has to change
         // over (a priority stream). A little less than the defaults at the start, the same safety margin once it is running.
         .setLoadControl(
@@ -131,7 +144,9 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         } else {
             videoView.visibility = View.VISIBLE
             player.volume = if (sound) 1f else 0f
-            player.setMediaItem(MediaItem.fromUri(uri))
+            val media = MediaItem.fromUri(uri)
+            if (uri.path?.endsWith(".m3u8", ignoreCase = true) == true) player.setMediaSource(hlsSources.createMediaSource(media))
+            else player.setMediaItem(media)
             player.playWhenReady = false
             player.prepare()
         }
