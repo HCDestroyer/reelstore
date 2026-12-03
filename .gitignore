@@ -31,3 +31,6 @@ native/build
 native/app/build
 native/local.properties
 .kotlin
+
+# The desktop player's build output (it has its own .gitignore on its branch)
+desktop/target/

@@ -51,13 +51,16 @@ fun relocate(next: List<PlayItem>, current: PlayItem?, previousIndex: Int): Int 
 }
 
 /**
- * Index of what plays after `current`. If `current` is no longer in the list (an update removed it), the item that
- * took its place plays next, so nothing is skipped and nothing repeats.
+ * Index of what plays after `current`: the slot after it; or, when an update moved it (an item inserted before it changes the
+ * slot key of everything after) the slot after the same media, so it does not play again; and if it is gone altogether, the
+ * item that took its place, so nothing is skipped and nothing repeats.
  */
 fun indexAfter(list: List<PlayItem>, current: PlayItem, currentIndex: Int): Int {
     if (list.isEmpty()) return 0
     val hit = list.indexOfFirst { it.key == current.key }
     if (hit >= 0) return nextIndex(hit, list.size)
+    val moved = list.indexOfFirst { it.contentKey == current.contentKey }
+    if (moved >= 0) return nextIndex(moved, list.size)
     return currentIndex.coerceIn(0, list.size - 1)
 }
 

@@ -85,8 +85,12 @@ class PlaylistTest {
         val a = buildPlaylist(manifest(file("1", H1), file("2", H2)), opts)
         assertEquals(1, indexAfter(a, a[0], 0))
         assertEquals(0, indexAfter(a, a[1], 1))
-        val gone = a[0].copy(key = "gone")
+        // Gone altogether (another media, another slot): the item that took its place plays next.
+        val gone = a[0].copy(key = "gone", item = file("9", "9".repeat(64)))
         assertEquals(0, indexAfter(a, gone, 0))
+        // Moved (an item was inserted before it, so its slot key changed): continue after the SAME media, not with it again.
+        val inserted = buildPlaylist(manifest(file("0", "c".repeat(64)), file("1", H1), file("2", H2)), opts)
+        assertEquals(2, indexAfter(inserted, a[0], 0))
     }
 
     @Test fun wantedDeduplicatesAndIgnoresStreams() {
