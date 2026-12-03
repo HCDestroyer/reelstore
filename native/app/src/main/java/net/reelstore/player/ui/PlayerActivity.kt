@@ -2,6 +2,7 @@ package net.reelstore.player.ui
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -14,6 +15,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -259,6 +261,7 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
     private fun buildControls(dp: Float): LinearLayout {
         fun button(icon: Int, label: Int, action: () -> Unit) = ImageButton(this).apply {
             setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(CONTROL_ICON)
             contentDescription = getString(label)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(140, 0, 0, 0)) }
             layoutParams = LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()).apply { marginStart = (8 * dp).toInt(); marginEnd = (8 * dp).toInt() }
@@ -329,7 +332,13 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
     private fun togglePause() {
         val paused = loop.togglePause()
-        pauseButton.setImageResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause)
+        // Paused: the button is the logo (its own colours) and means "play". Playing: the pause icon in the logo's violet.
+        val dp = resources.displayMetrics.density
+        pauseButton.scaleType = if (paused) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER
+        val pad = if (paused) (13 * dp).toInt() else 0
+        pauseButton.setPadding(pad, pad, pad, pad)
+        pauseButton.imageTintList = if (paused) null else ColorStateList.valueOf(CONTROL_ICON)
+        pauseButton.setImageResource(if (paused) R.drawable.logo_symbol_small else R.drawable.ic_pause)
         pauseButton.contentDescription = getString(if (paused) R.string.player_play else R.string.player_pause)
     }
 
@@ -366,5 +375,10 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
             },
             onCancel = {},
         ).show()
+    }
+
+    private companion object {
+        /** The logo's light violet: the player is always black, so a fixed colour (not a theme one) keeps the icons readable on any video. */
+        val CONTROL_ICON = Color.parseColor("#8B7CFF")
     }
 }

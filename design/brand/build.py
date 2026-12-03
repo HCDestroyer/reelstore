@@ -203,6 +203,8 @@ def main():
     jobs.append({"html": html(inner, 640, 360), "out": "native/app/src/main/res/drawable-xhdpi/tv_banner.png", "w": 640, "h": 360})
     # -- the symbol as a bitmap for the native screensaver (drawn on black)
     jobs.append({"html": html(svg(defs("b-") + body_svg(place(items, 512, 0.94), "b-"), 512, 512), 512, 512), "out": "native/app/src/main/res/drawable-nodpi/logo_symbol.png", "w": 512, "h": 512, "transparent": True})
+    # -- the small symbol as a bitmap for the player's play button (no film perforations: it is drawn at ~38 dp)
+    jobs.append({"html": html(svg(defs("c-") + body_svg(place(small, 256, 0.96), "c-"), 256, 256), 256, 256), "out": "native/app/src/main/res/drawable-nodpi/logo_symbol_small.png", "w": 256, "h": 256, "transparent": True})
     # -- previews for people (not shipped)
     sheet = (f'<div style="width:1500px;padding:40px;background:{LAVENDER};font:14px sans-serif;color:{INK};display:grid;grid-template-columns:repeat(4,1fr);gap:24px;align-items:center;justify-items:center">'
              f'<div style="grid-column:1/5">{horizontal(False)[0].replace("width=", "style=\"height:150px\" data-w=", 1)}</div>'
