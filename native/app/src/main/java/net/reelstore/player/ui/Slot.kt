@@ -153,6 +153,26 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         }
     }
 
+    /** The screen went to the background (Home, or the settings opened): nothing should keep playing or counting time. */
+    fun pauseForBackground() {
+        if (item?.isImage == false) player.playWhenReady = false
+    }
+
+    /**
+     * The screen is back. A live stream kept in the background is far behind the live edge (or stalled with nothing to show),
+     * so it jumps to the live edge and its stall timer starts again; the layer on screen plays on, the hidden one stays paused.
+     */
+    fun resumeFromBackground(onScreen: Boolean, paused: Boolean) {
+        val current = item ?: return
+        if (current.isImage) return
+        bufferingSince = if (player.playbackState == Player.STATE_BUFFERING) System.currentTimeMillis() else 0
+        if (current.isStream && !failed) {
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.seekToDefaultPosition()
+        }
+        player.playWhenReady = onScreen && !paused
+    }
+
     fun setPlaying(playing: Boolean) {
         if (item?.isImage == false) player.playWhenReady = playing
     }

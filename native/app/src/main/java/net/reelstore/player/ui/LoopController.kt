@@ -70,12 +70,16 @@ class LoopController(
     fun start() {
         if (running) return
         running = true
+        // Coming back from the background (Home, or the settings): live streams start from the live edge and no stall is
+        // blamed on the time spent away, which used to drop a priority stream the moment the screen returned.
+        slots.forEach { it.resumeFromBackground(onScreen = it === front, paused = paused) }
         handler.post(tick)
     }
 
     fun stop() {
         running = false
         handler.removeCallbacks(tick)
+        slots.forEach { it.pauseForBackground() }
     }
 
     fun release() {
