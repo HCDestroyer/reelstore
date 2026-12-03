@@ -341,4 +341,4 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - **PIN**: on-screen number pad (no system keyboard; the physical keyboard also works), 4 to 8 digits, three wrong tries lock it for 30 s, and the lock is
   stored on the device (`core/pin.ts`, `core/PinGuard.kt`, same rules and tests on both sides). Short screens (height <= 640) put the pad beside the text.
 - Shared fixtures in `contract/` (playlist cases, manifest validation, transitions) are read by the TypeScript and Kotlin tests.
-- Native screenshots: `native/app/src/test/.../ui/ScreenshotTest.kt` renders the real screens on the JVM (Robolectric) when its Android jar can be downloaded.
+- Native screens have not been looked at on a device or emulator, and a JVM screenshot test (Robolectric) could not be set up here (its Android jar download is rate-limited): say so when reporting.
