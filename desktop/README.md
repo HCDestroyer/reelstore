@@ -33,6 +33,8 @@ Los cambios no se aplican hasta **Guardar cambios**; **Descartar** los deshace.
 | Tecla | Qué hace |
 |---|---|
 | F10 (o 5 clics en la esquina superior derecha) | Abre los ajustes (con PIN, si lo hay) |
+| F11 | Alterna entre pantalla completa y ventana normal (se recuerda al volver a abrir) |
+| Puntero en el borde superior (a pantalla completa) | Aparecen arriba a la izquierda los botones: salir de pantalla completa, minimizar y cerrar (el cierre pide el PIN si hay uno) |
 | Ctrl+Q, Alt+F4 | Cierra la aplicación (con PIN, si lo hay) |
 | Clic en la pantalla | Muestra anterior / pausa / siguiente, si **Mostrar controles** está activo |
 

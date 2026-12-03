@@ -184,6 +184,18 @@ async function main() {
     type("4821\n");
     await sleep(2500);
     check(player.exitCode !== null, "and the right PIN closes it");
+    // 5b. The window buttons (full screen has no title bar): they appear in the top-left when the pointer reaches the top edge, and
+    // Close closes. A window manager is needed for real full screen, so REELSTORE_BAR=1 asks for the bar as if there were one.
+    require("node:fs").writeFileSync(settingsFile, JSON.stringify({}));
+    player = start(BIN, ["--hwdec", "no", "--window", `${W}x${H}`, "--server", base, "--token", "player-secret", "--data-dir", join(work, "player"), "--settings", settingsFile], { env: { ...process.env, DISPLAY, REELSTORE_BAR: "1" } });
+    await waitFor("the player for the window buttons", 25000, (f) => isRed(px(f, 20, 15)) || isGreen(px(f, 300, 20)) || isBlue(px(f, 640, 360)));
+    const whiteNear = (f, x, y) => { for (let dx = -8; dx <= 8; dx++) for (let dy = -8; dy <= 8; dy++) { const [r, g, b] = px(f, x + dx, y + dy); if (r > 150 && g > 150 && b > 150) return true; } return false; };
+    click(300, 20);
+    const bar = await waitFor("the window buttons", 6000, (f) => whiteNear(f, 124, 37) && whiteNear(f, 80, 37));
+    check(!!bar, "the window buttons appear when the pointer reaches the top edge");
+    click(124, 33);
+    await sleep(2500);
+    check(player.exitCode !== null, "the Close button closes the app");
   } else {
     console.log("skipped: neither xdotool nor python-xlib is installed (the corner gesture and the PIN)");
   }

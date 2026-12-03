@@ -385,6 +385,10 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
   software OpenGL, so `profile=fast`; `glFinish` after each new video frame (without it the video showed black for seconds); the video texture comes out
   upside down (the quad flips it); egui may run the UI more than once per frame, so keyboard events must be **consumed**, not just read.
 - Closing the app (Ctrl+Q, Alt+F4) asks the PIN when one is set; the settings are opened by 5 clicks in the top-right corner or F10.
+- **Window behaviour**: full screen (the default) has no title bar, so the player draws its own buttons (leave full screen, minimise, close) in the top-left when the pointer reaches the top edge
+  (`window_bar` in `app.rs`; top-left because the top-right corner is the settings gesture; close goes through `request_quit`, so behind the PIN). F11 toggles full screen and saves it as the
+  `fullscreen` setting. Out of full screen the window is a normal one with the system's own title bar (move, resize, maximise). `REELSTORE_BAR=1` forces the bar (Xvfb has no window manager,
+  so real full screen cannot be tested there; `display.e2e.cjs` checks the bar and its Close button). **Not verified on Windows**: that leaving full screen restores the title bar there.
 - Tests: `cd desktop && cargo test` (core + contract fixtures, the sync engine against the real Node server, libmpv without a window, the loop with fake layers);
   `node e2e/display.e2e.cjs` runs the player on Xvfb (software OpenGL) and checks what is DRAWN from outside (ffmpeg `x11grab`): video and picture the right way
   up, a picture never cropped, the fade, a change pushed from the panel, the corner gesture + PIN, closing behind the PIN, an offline boot. It was flaky only

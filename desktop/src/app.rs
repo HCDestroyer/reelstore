@@ -19,6 +19,47 @@ use eframe::egui_glow;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+/// How far from the top edge the pointer has to be for the window buttons to appear.
+const WINDOW_BAR_REACH: f32 = 56.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Glyph {
+    Restore,
+    Minimize,
+    Close,
+}
+
+/// One round window button, drawn with strokes (no font symbols), the close one turning red under the pointer.
+fn bar_button(ui: &mut egui::Ui, glyph: Glyph, label: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 34.0), egui::Sense::click());
+    let response = response.on_hover_text(label);
+    if response.hovered() {
+        let fill = if glyph == Glyph::Close { Color32::from_rgb(196, 43, 28) } else { Color32::from_white_alpha(45) };
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(8), fill);
+    }
+    let p = ui.painter();
+    let stroke = egui::Stroke::new(1.6, Color32::WHITE);
+    let c = rect.center();
+    match glyph {
+        Glyph::Minimize => {
+            p.line_segment([c + Vec2::new(-6.0, 3.0), c + Vec2::new(6.0, 3.0)], stroke);
+        }
+        Glyph::Close => {
+            p.line_segment([c + Vec2::new(-5.5, -5.5), c + Vec2::new(5.5, 5.5)], stroke);
+            p.line_segment([c + Vec2::new(-5.5, 5.5), c + Vec2::new(5.5, -5.5)], stroke);
+        }
+        Glyph::Restore => {
+            // Two overlapping squares: "back to a window".
+            p.rect_stroke(Rect::from_min_size(c + Vec2::new(-6.0, -2.0), Vec2::splat(8.0)), egui::CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
+            p.line_segment([c + Vec2::new(-2.0, -6.0), c + Vec2::new(6.0, -6.0)], stroke);
+            p.line_segment([c + Vec2::new(6.0, -6.0), c + Vec2::new(6.0, 2.0)], stroke);
+            p.line_segment([c + Vec2::new(-2.0, -6.0), c + Vec2::new(-2.0, -2.0)], stroke);
+            p.line_segment([c + Vec2::new(2.0, 2.0), c + Vec2::new(6.0, 2.0)], stroke);
+        }
+    }
+    response
+}
+
 #[derive(Default)]
 struct Renderer {
     quad: Option<Quad>,
@@ -77,6 +118,10 @@ pub struct PlayerApp {
     pin_guard_saved: PinGuard,
     /// Set once closing is allowed (no PIN, or the right one was typed): the next close request goes through.
     quit_allowed: bool,
+    /// The window buttons (leave full screen, minimise, close) show until this time; the pointer reaching the top edge extends it.
+    bar_until: u64,
+    /// Developer aid (`REELSTORE_BAR=1`): behave as if in full screen, for looking at the bar without a window manager.
+    force_bar: bool,
 }
 
 /// The settings screen as the developer aids ask for it (see `SettingsUi::with_section` / `with_demo_change`).
@@ -163,6 +208,8 @@ impl PlayerApp {
             settings_path: launch.settings_path,
             dark: None,
             quit_allowed: false,
+            bar_until: 0,
+            force_bar: std::env::var_os("REELSTORE_BAR").is_some(),
         })
     }
 
@@ -242,6 +289,60 @@ impl PlayerApp {
             }
         }
         ctx.input(|i| i.key_pressed(egui::Key::F10))
+    }
+
+    /// Full screen on or off, remembered like any setting (the next start comes back the same way).
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool, now: u64) {
+        let new = Settings { fullscreen: on, ..self.engine.settings() };
+        self.apply_settings(ctx, new, now);
+    }
+
+    /// In full screen the window has no title bar, so its buttons appear in the top-left corner when the pointer goes to the top
+    /// edge: leave full screen (a normal window with the system's own bar: move, resize, maximise), minimise, close (behind the
+    /// PIN when there is one). They are on the left because five clicks in the top-right corner open the settings.
+    fn window_bar(&mut self, ui: &mut egui::Ui, now: u64) {
+        if matches!(self.screen, Screen::Pin(..)) {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let fullscreen = ctx.input(|i| i.viewport().fullscreen).unwrap_or(self.settings.fullscreen) || self.force_bar;
+        if !fullscreen {
+            return;
+        }
+        let (pos, moved) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.delta() != Vec2::ZERO));
+        if moved && pos.is_some_and(|p| p.y <= WINDOW_BAR_REACH) {
+            self.bar_until = now + 3000;
+        }
+        if now >= self.bar_until {
+            return;
+        }
+        let mut chosen = None;
+        let mut hovered = false;
+        #[allow(deprecated)]
+        let id = egui::Id::new("window-bar");
+        egui::Area::new(id).anchor(egui::Align2::LEFT_TOP, Vec2::new(12.0, 12.0)).order(egui::Order::Foreground).show(&ctx, |ui| {
+            egui::Frame::NONE.fill(Color32::from_black_alpha(170)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                    for (glyph, label) in [(Glyph::Restore, i18n::WINDOW_LEAVE_FULLSCREEN), (Glyph::Minimize, i18n::WINDOW_MINIMIZE), (Glyph::Close, i18n::WINDOW_CLOSE)] {
+                        let r = bar_button(ui, glyph, label);
+                        hovered |= r.hovered();
+                        if r.clicked() {
+                            chosen = Some(glyph);
+                        }
+                    }
+                });
+            });
+        });
+        if hovered {
+            self.bar_until = now + 3000;
+        }
+        match chosen {
+            Some(Glyph::Restore) => self.set_fullscreen(&ctx, false, now),
+            Some(Glyph::Minimize) => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+            Some(Glyph::Close) => self.request_quit(&ctx),
+            None => {}
+        }
     }
 
     /// Makes what the person saved real: the sync engine, the sound, full screen, start at login.
@@ -402,6 +503,11 @@ impl eframe::App for PlayerApp {
         if matches!(self.screen, Screen::Player) && self.corner_gesture(ctx, now) {
             self.open_settings();
         }
+        // F11 switches between full screen and a normal window (consumed: the UI may run more than once per frame).
+        if matches!(self.screen, Screen::Player) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
+            let on = !self.engine.settings().fullscreen;
+            self.set_fullscreen(ctx, on, now);
+        }
         // The PIN lock is kept on disk whenever it changes.
         let guard = match &self.screen {
             Screen::Pin(d, _) => Some(d.guard()),
@@ -486,6 +592,7 @@ impl eframe::App for PlayerApp {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, e, egui::FontId::monospace(16.0), Color32::LIGHT_RED);
         }
         self.draw_overlays(ui, rect, now);
+        self.window_bar(ui, now);
 
         // The PIN pad in front of the settings.
         let mut unlocked = false;

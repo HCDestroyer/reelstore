@@ -6,6 +6,9 @@ pub const PREVIOUS: &str = "Anterior";
 pub const NEXT: &str = "Siguiente";
 pub const PAUSE: &str = "Pausar";
 pub const PLAY: &str = "Reanudar";
+pub const WINDOW_LEAVE_FULLSCREEN: &str = "Salir de pantalla completa (F11)";
+pub const WINDOW_MINIMIZE: &str = "Minimizar";
+pub const WINDOW_CLOSE: &str = "Cerrar";
 
 pub fn saver(message: &SaverMessage) -> String {
     match message {
@@ -180,7 +183,7 @@ pub const TRANSITIONS: [(&str, &str); 5 + 1] = [("server", "Según el servidor")
 pub const AUTOSTART: &str = "Iniciar al encender el equipo";
 pub const AUTOSTART_HELP: &str = "La app se abre sola cuando inicias sesión. Pensado para pantallas dedicadas: configura también el inicio de sesión automático del sistema.";
 pub const FULLSCREEN: &str = "Pantalla completa";
-pub const FULLSCREEN_HELP: &str = "Sin bordes ni barra de título, como una pantalla de señalización. Apagado: una ventana normal.";
+pub const FULLSCREEN_HELP: &str = "Sin bordes ni barra de título, como una pantalla de señalización (F11 la activa o la apaga; con el puntero arriba a la izquierda aparecen los botones de la ventana). Apagado: una ventana normal que se puede mover, ajustar y maximizar.";
 pub const HWDEC: &str = "Decodificación de video";
 pub const HWDEC_HELP: &str = "«Automática» usa el decodificador de la tarjeta gráfica cuando es seguro; «Procesador» funciona siempre. Se aplica al reiniciar la app.";
 pub const HWDEC_OPTIONS: [(&str, &str); 3] = [("auto-safe", "Automática (recomendada)"), ("auto", "Automática (todas)"), ("no", "Procesador")];
