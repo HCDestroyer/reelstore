@@ -40,6 +40,8 @@ data class SyncState(
     val lastError: String? = null,
     val downloaded: Int = 0,
     val total: Int = 0,
+    /** When the next attempt will be (ms since epoch) after a failure; 0 = none planned. */
+    val nextRetryAt: Long = 0,
 )
 
 /**
@@ -64,6 +66,26 @@ class SyncEngine(private val context: android.content.Context, private val setti
 
 
     val client get() = http.client
+
+    // As soon as Android reports a network, sync at once instead of waiting out the retry delay (a screen that boots before
+    // its Wi-Fi is up, or loses it for a moment, is back on the content within seconds).
+    private val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            trigger.trySend(Unit)
+        }
+    }
+
+    init {
+        try {
+            val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            manager.registerNetworkCallback(
+                android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                networkCallback,
+            )
+        } catch (e: Exception) {
+            // Without the callback the timer still retries.
+        }
+    }
 
     /** Idempotent: starts the loops, or restarts them when what they depend on changed. */
     @Synchronized
@@ -120,6 +142,7 @@ class SyncEngine(private val context: android.content.Context, private val setti
             }
             failures = if (ok) 0 else failures + 1
             val wait = if (ok) settings.pollSeconds * 1000 else retryDelay(failures)
+            _state.update { it.copy(nextRetryAt = if (ok) 0 else System.currentTimeMillis() + wait) }
             withTimeoutOrNull(wait) { trigger.receive() }
         }
     }

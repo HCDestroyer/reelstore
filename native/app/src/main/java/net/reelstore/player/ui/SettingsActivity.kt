@@ -475,6 +475,8 @@ class SettingsActivity : AppCompatActivity() {
         row(getString(R.string.status_sync), rs.chip(syncLabel, kind))
         row(getString(R.string.status_live), rs.text(getString(if (state.socketUp) R.string.status_connected else R.string.status_disconnected), 14f))
         row(getString(R.string.status_last_sync), rs.text(if (state.lastSyncAt == 0L) getString(R.string.status_never) else DateUtils.getRelativeTimeSpanString(state.lastSyncAt, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString(), 14f))
+        val retryIn = ((state.nextRetryAt - System.currentTimeMillis() + 999) / 1000).toInt()
+        if (state.status == SyncStatus.OFFLINE && retryIn > 0) row(getString(R.string.status_next_try), rs.text(getString(R.string.status_next_try_value, retryIn), 14f))
         row(getString(R.string.status_stored), rs.text(getString(R.string.status_stored_value, state.ready.size, Formatter.formatShortFileSize(this, app.store.totalBytes())), 14f))
         add(rs.card(rows))
         add(rs.button(getString(R.string.sync_now), ButtonStyle.SECONDARY, R.drawable.ic_rs_rotate) { app.sync.syncNow() }, 12)

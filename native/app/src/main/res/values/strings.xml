@@ -196,4 +196,6 @@
     <string name="select_none">Ninguna</string>
     <string name="err_dns">No se encontró el servidor en la red (%1$s). La app reintenta sola; si sigue igual, revisa el DNS privado y la red del dispositivo.</string>
     <string name="sync_now">Sincronizar ahora</string>
+    <string name="status_next_try">Próximo intento</string>
+    <string name="status_next_try_value">en %1$d s</string>
 </resources>
