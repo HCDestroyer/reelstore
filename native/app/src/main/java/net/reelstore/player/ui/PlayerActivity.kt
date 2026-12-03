@@ -46,6 +46,7 @@ import net.reelstore.player.sync.SyncStatus
  */
 class PlayerActivity : AppCompatActivity(), LoopHost {
     private val app get() = application as ReelStoreApp
+    private val rs by lazy { net.reelstore.player.ui.rs.Rs(this) }
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var slots: FrameLayout
     private lateinit var saver: ScreensaverView
@@ -139,7 +140,13 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
     private fun applySettings() {
         val s = app.settings
-        requestedOrientation = if (s.orientation == "portrait") ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // A TV (or box) shows whatever shape the system gives it, so the orientation is not locked there; the "format" setting
+        // still decides which playlists the server sends (a TV turned on its side is set up in the system and here as vertical).
+        requestedOrientation = when {
+            rs.isTv -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            s.orientation == "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         dots.visibility = if (s.showDots) View.VISIBLE else View.GONE
         if (!s.showControls) controls.visibility = View.GONE
         loop.applySound()
