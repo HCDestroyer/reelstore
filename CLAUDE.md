@@ -346,8 +346,8 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
   focus rings (`Rs.focusable`), overscan margins, orientation not locked.
 - **Kiosk lock** (`ui/Kiosk.kt`, `KioskAdminReceiver`, `core/Kiosk.kt`): lock task mode (no Home, Recents or status bar) for a dedicated tablet. Android only allows it when the
   app is the **device owner**, set once over USB: `adb shell dpm set-device-owner net.reelstore.nativeplayer/net.reelstore.player.KioskAdminReceiver` (tablet with no accounts
-  added; Dispositivo shows the command and its state). Setting `kioskLock` (a draft key, saved like the rest) -> `Kiosk.sync` on save and on every `onResume`. While locked, **Back asks the PIN**
-  (`PlayerActivity.askExit`, same guard as the settings) and then releases and closes; with no PIN, Back does nothing (the screen warns). "Dejar de ser kiosko" gives up ownership.
+  added; Dispositivo shows the command and its state). Setting `kioskLock` (a draft key, saved like the rest; **it only counts with a PIN**: `kioskEffective`, so nobody gets locked in) -> `Kiosk.sync` on save and on every `onResume`. While locked, **Back asks the PIN**
+  (`PlayerActivity.askExit`, same guard as the settings) and then releases and closes; without a PIN the switch is not offered (the card says why). "Dejar de ser kiosko" gives up ownership.
   Without ownership everything is a no-op. **Not verified on a device** (needs the ZC-328 / an emulator with a fresh device owner).
 - **Version code**: every APK (CI branch builds and releases) uses minutes since 1970, so any build installs over the previous one (run numbers are per workflow).
 - Strings are Spanish in `res/values/strings.xml`; code and comments in English.

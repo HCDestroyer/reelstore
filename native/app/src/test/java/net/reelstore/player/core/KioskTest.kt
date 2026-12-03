@@ -22,4 +22,11 @@ class KioskTest {
         assertEquals(listOf(DraftKey.KIOSK_LOCK), changedKeys(base, base.copy(kioskLock = true)))
         assertEquals(setOf(Section.DISPOSITIVO), changedSections(listOf(DraftKey.KIOSK_LOCK)))
     }
+
+    @Test fun noPinNoLock() {
+        assertEquals(false, kioskEffective(true, ""))
+        assertEquals(false, kioskEffective(true, "   "))
+        assertEquals(true, kioskEffective(true, "1234"))
+        assertEquals(false, kioskEffective(false, "1234"))
+    }
 }

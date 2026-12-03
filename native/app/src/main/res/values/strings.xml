@@ -45,7 +45,7 @@
     <string name="kiosk_title">Bloqueo de kiosko</string>
     <string name="kiosk_lock">Bloquear la tablet en esta app</string>
     <string name="kiosk_lock_help">Quita Inicio, Recientes y las barras del sistema. Para salir: Atrás y el PIN.</string>
-    <string name="kiosk_no_pin">Sin PIN no hay forma de salir con Atrás: define uno en Seguridad.</string>
+    <string name="kiosk_no_pin">El bloqueo necesita un PIN: es lo que permite salir con Atrás. Define uno en Seguridad y vuelve aquí.</string>
     <string name="kiosk_state_owner">Listo</string>
     <string name="kiosk_state_not_owner">Sin configurar</string>
     <string name="kiosk_setup">Para activarlo, conecta la tablet por USB (con la depuración USB encendida y sin cuentas añadidas) y ejecuta este comando una sola vez desde un ordenador:</string>

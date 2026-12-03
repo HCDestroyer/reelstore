@@ -18,3 +18,6 @@ fun kioskState(isOwner: Boolean, enabled: Boolean): KioskState = when {
 
 /** The one-time command, run from a computer with the tablet on USB (debugging on, no accounts added). */
 fun kioskCommand(packageName: String, receiverClass: String): String = "adb shell dpm set-device-owner $packageName/$receiverClass"
+
+/** The lock only exists with a PIN: without one nobody could leave it, so the setting counts as off. */
+fun kioskEffective(enabled: Boolean, pin: String): Boolean = enabled && pin.trim().isNotEmpty()

@@ -693,9 +693,11 @@ class SettingsActivity : AppCompatActivity() {
             )
             return box
         }
-        box.addView(switchRow(getString(R.string.kiosk_lock), getString(R.string.kiosk_lock_help), DraftKey.KIOSK_LOCK, draft.kioskLock) { draft = draft.copy(kioskLock = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
-        if (state == net.reelstore.player.core.KioskState.LOCKED && draft.pin.isEmpty()) {
+        if (draft.pin.trim().isEmpty()) {
+            // Without a PIN nobody could leave the lock, so it cannot be turned on.
             box.addView(rs.alert(Kind.WARNING, getString(R.string.kiosk_title), getString(R.string.kiosk_no_pin)), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
+        } else {
+            box.addView(switchRow(getString(R.string.kiosk_lock), getString(R.string.kiosk_lock_help), DraftKey.KIOSK_LOCK, draft.kioskLock) { draft = draft.copy(kioskLock = it) }, rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(12) })
         }
         box.addView(rs.button(getString(R.string.kiosk_release), ButtonStyle.SECONDARY) {
             AlertDialog.Builder(this)

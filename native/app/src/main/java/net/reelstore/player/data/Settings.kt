@@ -3,6 +3,7 @@ package net.reelstore.player.data
 import android.content.Context
 import android.content.SharedPreferences
 import net.reelstore.player.core.Draft
+import net.reelstore.player.core.kioskEffective
 import net.reelstore.player.core.normalizeServerUrl
 
 /**
@@ -27,7 +28,8 @@ class Settings(context: Context) {
     val pollSeconds: Long get() = number(POLL_SECONDS, 60, 10, 3600)
     val pin: String get() = (prefs.getString(PIN, "") ?: "").trim()
     val autostart: Boolean get() = prefs.getBoolean(AUTOSTART, false)
-    val kioskLock: Boolean get() = prefs.getBoolean(KIOSK_LOCK, false)
+    /** Already takes the PIN into account: no PIN, no lock. */
+    val kioskLock: Boolean get() = kioskEffective(prefs.getBoolean(KIOSK_LOCK, false), pin)
 
     val configured: Boolean get() = serverUrl.isNotEmpty()
 
@@ -63,7 +65,7 @@ class Settings(context: Context) {
             .putString(TRANSITION_MS, d.transitionMs.toString())
             .putString(IMAGE_SECONDS, d.imageSeconds.toString())
             .putBoolean(AUTOSTART, d.autostart)
-            .putBoolean(KIOSK_LOCK, d.kioskLock)
+            .putBoolean(KIOSK_LOCK, kioskEffective(d.kioskLock, d.pin))
             .putString(PIN, d.pin.trim())
             .apply()
     }
