@@ -44,7 +44,7 @@ impl Default for Settings {
             transition_ms: 600,
             image_seconds: 10,
             autostart: false,
-            fullscreen: true,
+            fullscreen: false,
             hwdec: "auto-safe".into(),
             pin: String::new(),
         }

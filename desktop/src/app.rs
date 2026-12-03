@@ -291,10 +291,14 @@ impl PlayerApp {
         ctx.input(|i| i.key_pressed(egui::Key::F10))
     }
 
-    /// Full screen on or off, remembered like any setting (the next start comes back the same way).
-    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool, now: u64) {
-        let new = Settings { fullscreen: on, ..self.engine.settings() };
-        self.apply_settings(ctx, new, now);
+    /// Full screen on or off for now (F11, the window buttons). It is not saved: the setting only says how the app STARTS.
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!on));
+    }
+
+    fn is_fullscreen(&self, ctx: &egui::Context) -> bool {
+        ctx.input(|i| i.viewport().fullscreen).unwrap_or(self.settings.fullscreen)
     }
 
     /// In full screen the window has no title bar, so its buttons appear in the top-left corner when the pointer goes to the top
@@ -305,7 +309,7 @@ impl PlayerApp {
             return;
         }
         let ctx = ui.ctx().clone();
-        let fullscreen = ctx.input(|i| i.viewport().fullscreen).unwrap_or(self.settings.fullscreen) || self.force_bar;
+        let fullscreen = self.is_fullscreen(&ctx) || self.force_bar;
         if !fullscreen {
             return;
         }
@@ -338,7 +342,7 @@ impl PlayerApp {
             self.bar_until = now + 3000;
         }
         match chosen {
-            Some(Glyph::Restore) => self.set_fullscreen(&ctx, false, now),
+            Some(Glyph::Restore) => self.set_fullscreen(&ctx, false),
             Some(Glyph::Minimize) => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
             Some(Glyph::Close) => self.request_quit(&ctx),
             None => {}
@@ -503,10 +507,10 @@ impl eframe::App for PlayerApp {
         if matches!(self.screen, Screen::Player) && self.corner_gesture(ctx, now) {
             self.open_settings();
         }
-        // F11 switches between full screen and a normal window (consumed: the UI may run more than once per frame).
+        // F11 switches between full screen and a normal window for this run (consumed: the UI may run more than once per frame).
         if matches!(self.screen, Screen::Player) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
-            let on = !self.engine.settings().fullscreen;
-            self.set_fullscreen(ctx, on, now);
+            let on = !self.is_fullscreen(ctx);
+            self.set_fullscreen(ctx, on);
         }
         // The PIN lock is kept on disk whenever it changes.
         let guard = match &self.screen {

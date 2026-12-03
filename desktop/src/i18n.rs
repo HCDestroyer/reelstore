@@ -182,8 +182,8 @@ pub const TRANSITIONS: [(&str, &str); 5 + 1] = [("server", "Según el servidor")
 // dispositivo
 pub const AUTOSTART: &str = "Iniciar al encender el equipo";
 pub const AUTOSTART_HELP: &str = "La app se abre sola cuando inicias sesión. Pensado para pantallas dedicadas: configura también el inicio de sesión automático del sistema.";
-pub const FULLSCREEN: &str = "Pantalla completa";
-pub const FULLSCREEN_HELP: &str = "Sin bordes ni barra de título, como una pantalla de señalización (F11 la activa o la apaga; con el puntero arriba a la izquierda aparecen los botones de la ventana). Apagado: una ventana normal que se puede mover, ajustar y maximizar.";
+pub const FULLSCREEN: &str = "Iniciar en pantalla completa";
+pub const FULLSCREEN_HELP: &str = "Al abrir la aplicación: sin bordes ni barra de título, como una pantalla de señalización. Apagado: una ventana normal que se puede mover, ajustar y maximizar. Con F11 se cambia en cualquier momento, sin guardarlo.";
 pub const HWDEC: &str = "Decodificación de video";
 pub const HWDEC_HELP: &str = "«Automática» usa el decodificador de la tarjeta gráfica cuando es seguro; «Procesador» funciona siempre. Se aplica al reiniciar la app.";
 pub const HWDEC_OPTIONS: [(&str, &str); 3] = [("auto-safe", "Automática (recomendada)"), ("auto", "Automática (todas)"), ("no", "Procesador")];
