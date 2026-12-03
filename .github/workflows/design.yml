@@ -1,0 +1,17 @@
+name: Design tokens
+
+# The files generated from design/tokens.json (Android resources, Rust constants) must be up to date.
+on:
+  push:
+    paths: ["design/**", "native/app/src/main/res/values*/tokens_*.xml", ".github/workflows/design.yml"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node design/generate.cjs --check
