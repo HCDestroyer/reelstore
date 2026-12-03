@@ -23,10 +23,47 @@
         <item name="android:divider">@color/rs_separator</item>
         <item name="alertDialogTheme">@style/RsDialog</item>
     </style>
-<style name="RsDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
-        <item name="android:background">@color/rs_overlay</item>
-        <item name="android:textColorPrimary">@color/rs_overlay_foreground</item>
+<!-- Every AlertDialog of the settings: the same card, type and pill buttons as the rest of the design. -->
+    <style name="RsDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/rs_dialog_bg</item>
+        <item name="android:windowMinWidthMajor">85%</item>
+        <item name="android:windowMinWidthMinor">85%</item>
+        <item name="android:textColorPrimary">@color/rs_foreground</item>
+        <item name="android:textColorSecondary">@color/rs_muted</item>
+        <item name="android:textColorAlertDialogListItem">@color/rs_foreground</item>
+        <item name="android:windowTitleStyle">@style/RsDialogTitle</item>
         <item name="colorAccent">@color/rs_accent</item>
+        <item name="colorControlActivated">@color/rs_accent</item>
+        <item name="colorControlNormal">@color/rs_muted</item>
+        <item name="buttonBarPositiveButtonStyle">@style/RsDialogPrimaryButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/RsDialogSecondaryButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/RsDialogSecondaryButton</item>
+    </style>
+
+    <style name="RsDialogTitle" parent="@android:style/TextAppearance.DeviceDefault.DialogWindowTitle">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/rs_foreground</item>
+    </style>
+
+    <style name="RsDialogPrimaryButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:background">@drawable/rs_btn_primary</item>
+        <item name="android:textColor">@color/rs_accent_foreground</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+    </style>
+
+    <style name="RsDialogSecondaryButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:background">@drawable/rs_btn_secondary</item>
+        <item name="android:textColor">@color/rs_foreground</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
     </style>
 
     <!-- Full-screen translucent window for the PIN pad: it covers the whole display (status and navigation bars included)
