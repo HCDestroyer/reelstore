@@ -13,6 +13,10 @@ fn main() -> eframe::Result {
     let settings_path = arg("--settings").map(PathBuf::from).or_else(|| dirs.as_ref().map(|d| d.config_dir().join("settings.json"))).unwrap_or_else(|| data_dir.join("settings.json"));
     let launch_args = (arg("--server"), arg("--token"));
     let mut viewport = egui::ViewportBuilder::default().with_title("ReelStore").with_app_id("net.reelstore.player");
+    // The window icon is the logo (the same bitmap the screensaver uses).
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../native/app/src/main/res/drawable-nodpi/logo_symbol.png")) {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
     viewport = match arg("--window").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
         Some((w, h)) => viewport.with_inner_size([w, h]),
         None => {

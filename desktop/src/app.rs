@@ -38,9 +38,16 @@ pub struct Launch {
 }
 
 /// What the window shows: the player (almost always), the PIN pad in front of the settings, or the settings.
+/// Why the PIN pad is up: to open the settings, or to close the app.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PinFor {
+    Settings,
+    Quit,
+}
+
 enum Screen {
     Player,
-    Pin(PinDialog),
+    Pin(PinDialog, PinFor),
     Settings(Box<SettingsUi>),
 }
 
@@ -68,6 +75,8 @@ pub struct PlayerApp {
     settings_path: PathBuf,
     dark: Option<bool>,
     pin_guard_saved: PinGuard,
+    /// Set once closing is allowed (no PIN, or the right one was typed): the next close request goes through.
+    quit_allowed: bool,
 }
 
 /// The settings screen as the developer aids ask for it (see `SettingsUi::with_section` / `with_demo_change`).
@@ -153,6 +162,7 @@ impl PlayerApp {
             pin_guard_saved: load_guard(&guard_path(&launch.settings_path)),
             settings_path: launch.settings_path,
             dark: None,
+            quit_allowed: false,
         })
     }
 
@@ -203,8 +213,19 @@ impl PlayerApp {
         self.screen = if saved.pin.is_empty() {
             Screen::Settings(Box::new(SettingsUi::new(saved)))
         } else {
-            Screen::Pin(PinDialog::unlock(saved.pin.clone(), load_guard(&guard_path(&self.settings_path))))
+            Screen::Pin(PinDialog::unlock(saved.pin.clone(), load_guard(&guard_path(&self.settings_path))), PinFor::Settings)
         };
+    }
+
+    /// Closing the app (Ctrl+Q, Alt+F4, the window's close button): free without a PIN, behind the PIN pad with one.
+    fn request_quit(&mut self, ctx: &egui::Context) {
+        let pin = self.engine.settings().pin;
+        if pin.is_empty() || self.quit_allowed {
+            self.quit_allowed = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if !matches!(self.screen, Screen::Pin(..)) {
+            self.screen = Screen::Pin(PinDialog::unlock(pin, load_guard(&guard_path(&self.settings_path))), PinFor::Quit);
+        }
     }
 
     /// Five clicks in the top-right corner within three seconds (or F10) open the settings.
@@ -274,7 +295,10 @@ impl PlayerApp {
                 self.apply_settings(ctx, fresh.clone(), now);
                 self.screen = Screen::Settings(Box::new(SettingsUi::new(fresh)));
             }
-            Outcome::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Outcome::Quit => {
+                self.quit_allowed = true; // the settings are behind the PIN already
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 
@@ -380,7 +404,7 @@ impl eframe::App for PlayerApp {
         }
         // The PIN lock is kept on disk whenever it changes.
         let guard = match &self.screen {
-            Screen::Pin(d) => Some(d.guard()),
+            Screen::Pin(d, _) => Some(d.guard()),
             _ => None,
         };
         if let Some(g) = guard {
@@ -401,8 +425,12 @@ impl eframe::App for PlayerApp {
         if now.saturating_sub(self.last_pointer_move) > 3000 && matches!(self.screen, Screen::Player) {
             ctx.set_cursor_icon(egui::CursorIcon::None);
         }
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Q)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        let close_requested = ctx.input(|i| i.viewport().close_requested());
+        if close_requested && !self.quit_allowed && !self.engine.settings().pin.is_empty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if close_requested || ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Q)) {
+            self.request_quit(ctx);
         }
 
         // The window paces itself with the display; a steady repaint keeps the loop and libmpv's frames moving.
@@ -462,7 +490,9 @@ impl eframe::App for PlayerApp {
         // The PIN pad in front of the settings.
         let mut unlocked = false;
         let mut cancelled = false;
-        if let Screen::Pin(dialog) = &mut self.screen {
+        let mut why = PinFor::Settings;
+        if let Screen::Pin(dialog, purpose) = &mut self.screen {
+            why = *purpose;
             let t = Theme::of(ui.ctx());
             match dialog.show(ui.ctx(), &t, now) {
                 PinOutcome::Unlocked => unlocked = true,
@@ -470,7 +500,11 @@ impl eframe::App for PlayerApp {
                 _ => {}
             }
         }
-        if unlocked {
+        if unlocked && why == PinFor::Quit {
+            self.quit_allowed = true;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            self.screen = Screen::Player;
+        } else if unlocked {
             self.screen = Screen::Settings(Box::new(SettingsUi::new(self.engine.settings())));
         } else if cancelled {
             self.screen = Screen::Player;

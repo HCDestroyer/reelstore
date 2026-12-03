@@ -11,7 +11,7 @@ const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 
 const ROOT = resolve(__dirname, "../..");
-const BIN = join(ROOT, "desktop/target/debug/reelstore-desktop");
+const BIN = process.env.REELSTORE_BIN || join(ROOT, "desktop/target/debug/reelstore-desktop");
 const W = 1280;
 const H = 720;
 const DISPLAY = ":" + (90 + (process.pid % 9));
@@ -168,6 +168,22 @@ async function main() {
     type("4821\n");
     const open2 = await waitFor("the settings after the PIN", 8000, (f) => lavender(px(f, 900, 600)));
     check(!!open2, "the right PIN opens the settings");
+    // Closing the app is behind the PIN too: Ctrl+Q asks, a wrong PIN keeps it running, the right one closes it.
+    key("Escape");
+    await sleep(300);
+    const back = await waitFor("the player after the settings", 8000, () => true);
+    void back;
+    await new Promise((r) => (focus(), setTimeout(r, 200)));
+    key("ctrl+q");
+    await sleep(900);
+    type("0000\n");
+    await sleep(900);
+    check(player.exitCode === null, "Ctrl+Q with a PIN set does not close the app on a wrong PIN");
+    key("ctrl+q");
+    await sleep(600);
+    type("4821\n");
+    await sleep(2500);
+    check(player.exitCode !== null, "and the right PIN closes it");
   } else {
     console.log("skipped: neither xdotool nor python-xlib is installed (the corner gesture and the PIN)");
   }

@@ -372,6 +372,27 @@ npm run android:debug  # needs JDK 17+ and the Android SDK (platform 35); CI doe
 - **Not verified**: it compiles and its unit tests pass (also in CI: `native.yml`, `release.yml` attaches
   `reelstore-native-<tag>-debug.apk`), but it has **never been run on a device or emulator**. Say so when reporting.
 
+## Desktop player (`desktop/`, branch `claude/desktop-player`)
+
+- Rust (egui/eframe + **libmpv**, loaded at run time with `libloading`: the program starts and says what is missing, and a Windows build needs no import library).
+  One crate: `src/core` is the **same pure logic** as `app/src/core` and `native/.../core` (manifest, playlist, priority, URLs, PIN, pairing: change them
+  together; all three read `contract/`), `sync` (ureq + tungstenite, verified downloads, prune only when all is in place), `pair`, `store`, `settings`,
+  `player/` (`looper` = `LoopController` as a pure state machine with fake layers and simulated time, `director` = what to play incl. the priority,
+  `slot` = a real layer: libmpv for videos/streams, a decoded picture for images, `gl`/`transition` = the OpenGL drawing and `contract/transitions.json`),
+  `ui/` (the "Cine" look from `design/generated/tokens.rs`, settings pages with the draft, PIN pad, linking dialog), `autostart`.
+- **What bit us (keep these)**: libmpv leaves its own framebuffer bound and needs a clean GL state (no blending) before rendering, and its render context
+  must be freed BEFORE the player and with the GL context current (otherwise the process aborts at exit); its default scalers drew a black picture on
+  software OpenGL, so `profile=fast`; `glFinish` after each new video frame (without it the video showed black for seconds); the video texture comes out
+  upside down (the quad flips it); egui may run the UI more than once per frame, so keyboard events must be **consumed**, not just read.
+- Closing the app (Ctrl+Q, Alt+F4) asks the PIN when one is set; the settings are opened by 5 clicks in the top-right corner or F10.
+- Tests: `cd desktop && cargo test` (core + contract fixtures, the sync engine against the real Node server, libmpv without a window, the loop with fake layers);
+  `node e2e/display.e2e.cjs` runs the player on Xvfb (software OpenGL) and checks what is DRAWN from outside (ffmpeg `x11grab`): video and picture the right way
+  up, a picture never cropped, the fade, a change pushed from the panel, the corner gesture + PIN, closing behind the PIN, an offline boot. It was flaky only
+  when other processes of mine were competing for the CPU. `REELSTORE_MPV_LOG=1` prints libmpv's messages, `REELSTORE_DEBUG=1` the state of both layers.
+- CI: `.github/workflows/desktop.yml` (Linux tests + e2e + tarball, Windows build + zip with `libmpv-2.dll`, attached to the draft release on a tag).
+- **Not verified**: Windows (only built in CI), a physical screen, hardware decoding (`hwdec=auto-safe`; software GL was used here), start at login on either
+  system, the Windows `libmpv-2.dll` download step of the workflow. The WebView/native Android apps are unchanged.
+
 ## Design system ("Cine") and settings behaviour
 
 - The admin panel uses the same theme, an island sidebar (a floating bar on a phone) with one hue per page, and `RsAlert` instead of HeroUI `Alert`.

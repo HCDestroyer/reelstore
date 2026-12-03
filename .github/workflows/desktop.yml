@@ -1,0 +1,106 @@
+name: Desktop
+
+# Builds and tests the desktop player. On a version tag the Linux tarball and the Windows zip are attached to the draft release.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["desktop/**", "contract/**", "design/**", "native/app/src/main/res/drawable-nodpi/**", "server/src/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", "contract/**", "design/**", ".github/workflows/desktop.yml"]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: System packages (libmpv, a virtual display, ffmpeg, input injection)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv-dev libmpv2 xvfb ffmpeg xdotool libxkbcommon-x11-0 libxcb-xkb1 mesa-utils
+      - name: Server dependencies (the tests start the real server)
+        run: npm ci
+        working-directory: server
+      - run: cargo test
+      - run: cargo build --release
+      - name: The player on a virtual display (real server, real libmpv, software OpenGL)
+        run: |
+          cargo build
+          node e2e/display.e2e.cjs
+      - name: Package
+        run: |
+          mkdir -p dist/reelstore-desktop
+          cp target/release/reelstore-desktop dist/reelstore-desktop/reelstore-player
+          cp README.md dist/reelstore-desktop/
+          tar -C dist -czf "reelstore-desktop-linux-x86_64.tar.gz" reelstore-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: desktop/reelstore-desktop-linux-x86_64.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Server dependencies (the tests start the real server)
+        run: npm ci
+        working-directory: server
+      - run: cargo test
+      - run: cargo build --release
+      - name: libmpv for the package (the program loads it at run time, so building needs no import library)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R shinchiro/mpv-winbuild-cmake -p "mpv-dev-x86_64-[0-9]*.7z" -D mpv
+          7z x mpv/*.7z -ompv/x
+          find mpv/x -name "libmpv-2.dll" -o -name "mpv-2.dll" | head -1 | xargs -I{} cp {} libmpv-2.dll
+          test -f libmpv-2.dll
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/reelstore-desktop
+          cp target/release/reelstore-desktop.exe dist/reelstore-desktop/ReelStore.exe
+          cp libmpv-2.dll dist/reelstore-desktop/
+          cp README.md dist/reelstore-desktop/
+          (cd dist && 7z a ../reelstore-desktop-windows-x86_64.zip reelstore-desktop)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: desktop/reelstore-desktop-windows-x86_64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: assets/*

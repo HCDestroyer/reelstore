@@ -48,7 +48,16 @@ def main():
         win.set_input_focus(X.RevertToParent, X.CurrentTime)
         d.sync()
     elif cmd == "key":
-        tap(args[0])
+        # "ctrl+q": modifiers are held while the last key is tapped
+        parts = args[0].split("+")
+        mods = [{"ctrl": "Control_L", "shift": "Shift_L", "alt": "Alt_L"}[m] for m in parts[:-1]]
+        codes = [d.keysym_to_keycode(XK.string_to_keysym(m)) for m in mods]
+        for c in codes:
+            xtest.fake_input(d, X.KeyPress, c)
+        tap(parts[-1])
+        for c in reversed(codes):
+            xtest.fake_input(d, X.KeyRelease, c)
+        d.sync()
     elif cmd == "type":
         for ch in args[0].replace("\\n", "\n"):
             tap("Return" if ch == "\n" else ch)
