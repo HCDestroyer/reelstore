@@ -36,7 +36,7 @@ jobs:
       - run: npm run android:sync
       - name: Debug APK (version taken from the tag)
         working-directory: app/android
-        run: ./gradlew assembleDebug -PappVersion="${GITHUB_REF_NAME#v}" -PappCode="${GITHUB_RUN_NUMBER}"
+        run: ./gradlew assembleDebug -PappVersion="${GITHUB_REF_NAME#v}" -PappCode="$(( $(date +%s) / 60 ))"
       - name: Name the APK after the version
         run: cp android/app/build/outputs/apk/debug/app-debug.apk "../reelstore-${GITHUB_REF_NAME}-debug.apk"
       - uses: actions/upload-artifact@v4
@@ -61,7 +61,7 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-35" "build-tools;35.0.0"
       - name: Unit tests and debug APK (version taken from the tag)
-        run: ./gradlew testDebugUnitTest assembleDebug -PappVersion="${GITHUB_REF_NAME#v}" -PappCode="${GITHUB_RUN_NUMBER}"
+        run: ./gradlew testDebugUnitTest assembleDebug -PappVersion="${GITHUB_REF_NAME#v}" -PappCode="$(( $(date +%s) / 60 ))"
       - name: Name the APK after the version
         run: cp app/build/outputs/apk/debug/app-debug.apk "../reelstore-native-${GITHUB_REF_NAME}-debug.apk"
       - uses: actions/upload-artifact@v4

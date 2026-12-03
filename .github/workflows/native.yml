@@ -25,7 +25,8 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-35" "build-tools;35.0.0"
       - name: Unit tests and debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
+        # Android only installs over an installed app when the version code is higher: minutes since 1970 always grow.
+        run: ./gradlew testDebugUnitTest assembleDebug -PappCode="$(( $(date +%s) / 60 ))"
       - uses: actions/upload-artifact@v4
         with:
           name: reelstore-native-debug-apk

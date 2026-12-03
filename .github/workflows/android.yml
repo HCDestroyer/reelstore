@@ -36,7 +36,8 @@ jobs:
         run: npm run android:sync
       - name: Build the debug APK
         working-directory: app/android
-        run: ./gradlew assembleDebug
+        # Android only installs over an installed app when the version code is higher: minutes since 1970 always grow.
+        run: ./gradlew assembleDebug -PappCode="$(( $(date +%s) / 60 ))"
       - uses: actions/upload-artifact@v4
         with:
           name: reelstore-debug-apk
