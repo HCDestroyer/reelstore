@@ -42,6 +42,10 @@ jobs:
           mkdir -p dist/reelstore-desktop
           cp target/release/reelstore-desktop dist/reelstore-desktop/reelstore-player
           cp README.md dist/reelstore-desktop/
+          # The launcher entry, the icons and the installer (a menu entry with the logo, as a Linux desktop app has).
+          cp linux/install.sh linux/net.reelstore.player.desktop dist/reelstore-desktop/
+          cp -r linux/icons dist/reelstore-desktop/icons
+          chmod +x dist/reelstore-desktop/install.sh dist/reelstore-desktop/reelstore-player
           tar -C dist -czf "reelstore-desktop-linux-x86_64.tar.gz" reelstore-desktop
       - uses: actions/upload-artifact@v4
         with:

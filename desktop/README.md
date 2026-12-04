@@ -16,6 +16,22 @@ prioritaria, PIN para los ajustes). Está hecho en Rust con **libmpv** (vídeo y
 - OpenGL 3.1 o superior (cualquier tarjeta de los últimos 10 años; en máquinas virtuales sin aceleración también funciona, más lento).
 - Un servidor ReelStore al que llegue por la red.
 
+## Instalar en Linux
+
+El `.tar.gz` trae el programa (`reelstore-player`), los iconos y la entrada del menú de aplicaciones. Para instalarlo para tu usuario
+(no pide permisos de administrador):
+
+```bash
+tar xzf reelstore-desktop-linux-x86_64.tar.gz
+cd reelstore-desktop
+./install.sh
+```
+
+Después aparece **ReelStore** en el menú de aplicaciones, con su logo, y puedes anclarlo al panel o al dock. `./install.sh --uninstall`
+lo quita (tus ajustes y el contenido descargado se conservan). Para instalarlo para todos los usuarios: `sudo ./install.sh --prefix /usr/local`.
+Funciona en X11 y en Wayland; el nombre de la aplicación (`net.reelstore.player`) es lo que el escritorio usa para unir la ventana con su icono.
+Si falta libmpv, el instalador lo avisa y dice qué paquete instalar.
+
 ## Primer arranque
 
 1. Abre el programa. Sin servidor configurado muestra el salvapantallas con «Sin servidor configurado».

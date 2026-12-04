@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ReelStore
+GenericName=Digital signage player
+GenericName[es]=Reproductor de señalización digital
+Comment=Plays the content of a ReelStore server full screen, in a loop
+Comment[es]=Reproduce en bucle el contenido de un servidor ReelStore
+Exec=reelstore-player
+Icon=net.reelstore.player
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=signage;screen;video;carousel;señalización;
+StartupWMClass=net.reelstore.player
+StartupNotify=true

@@ -10,7 +10,7 @@ pub fn desktop_entry(exe: &Path) -> String {
     let exe = exe.to_string_lossy();
     // The Exec line needs quotes (and escaped quotes/backslashes) when the path has spaces.
     let quoted = format!("\"{}\"", exe.replace('\\', "\\\\").replace('"', "\\\""));
-    format!("[Desktop Entry]\nType=Application\nName=ReelStore\nComment=ReelStore player\nExec={quoted}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n")
+    format!("[Desktop Entry]\nType=Application\nName=ReelStore\nComment=ReelStore player\nExec={quoted}\nIcon={ENTRY_NAME}\nStartupWMClass={ENTRY_NAME}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n")
 }
 
 /// `~/.config/autostart` (honours `XDG_CONFIG_HOME`).
