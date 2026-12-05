@@ -34,6 +34,8 @@ export function sponsorsOfSlide(layer, slideIndex) {
   return [...ids];
 }
 
+const CHUNK_MS = 30 * 60_000;
+
 const merge = (list) => {
   const out = [];
   for (const w of list.sort((a, b) => a.start - b.start)) {
@@ -62,11 +64,15 @@ export function buildReport({ overlay, sponsors, entries, from, to }) {
     for (const layer of overlay.layers) {
       const arr = entry.l[layer.id];
       if (!arr) continue;
-      for (const w of core.timeline(layer, stateOf(arr), a, b)) {
-        byLayer.get(layer.id).push({ start: w.start, end: w.end });
-        for (const sponsorId of sponsorsOfSlide(layer, w.slide)) {
-          if (!bySponsor.has(sponsorId)) bySponsor.set(sponsorId, []);
-          bySponsor.get(sponsorId).push({ start: w.start, end: w.end });
+      const st = stateOf(arr);
+      // In pieces: `core.timeline` stops after a few thousand steps, which a layer that appears every minute reaches in a day or two.
+      for (let c = a; c < b; c += CHUNK_MS) {
+        for (const w of core.timeline(layer, st, c, Math.min(c + CHUNK_MS, b))) {
+          byLayer.get(layer.id).push({ start: w.start, end: w.end });
+          for (const sponsorId of sponsorsOfSlide(layer, w.slide)) {
+            if (!bySponsor.has(sponsorId)) bySponsor.set(sponsorId, []);
+            bySponsor.get(sponsorId).push({ start: w.start, end: w.end });
+          }
         }
       }
     }

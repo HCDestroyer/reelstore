@@ -167,6 +167,38 @@ function parseTiming(raw, slides, label = "timing") {
   return timing;
 }
 
+/**
+ * The calendar schedule of a layer, or null for "always allowed". Times are epoch milliseconds; the daily window is in minutes since
+ * midnight of the schedule's own clock (UTC + utcOffsetMin); days are weekdays (0 = Sunday).
+ */
+function parseSchedule(raw, label = "schedule") {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) fail(`${label} must be an object or null`);
+  const MAX_TIME = 4_102_444_800_000; // 2100-01-01
+  const time = (v, name) => (v === undefined || v === null ? null : integer(v, `${label}.${name}`, 0, MAX_TIME));
+  const from = time(raw.from, "from");
+  const to = time(raw.to, "to");
+  if (from !== null && to !== null && from >= to) fail(`${label}.from must be before ${label}.to`);
+  let days = [];
+  if (raw.days !== undefined && raw.days !== null) {
+    if (!Array.isArray(raw.days) || raw.days.length > 7) fail(`${label}.days must be a list of at most 7 weekdays`);
+    days = [...new Set(raw.days.map((d, i) => integer(d, `${label}.days[${i}]`, 0, 6)))].sort((a, b) => a - b);
+    if (days.length === 7) days = [];
+  }
+  let daily = null;
+  if (raw.daily !== undefined && raw.daily !== null) {
+    if (typeof raw.daily !== "object" || Array.isArray(raw.daily)) fail(`${label}.daily must be an object or null`);
+    const start = integer(raw.daily.start, `${label}.daily.start`, 0, 1439);
+    const end = integer(raw.daily.end, `${label}.daily.end`, 1, 1440);
+    if (start === end) fail(`${label}.daily.start and end must differ`);
+    // 00:00-24:00 is the whole day: nothing to restrict.
+    if (!(start === 0 && end === 1440)) daily = { start, end };
+  }
+  const utcOffsetMin = integer(raw.utcOffsetMin ?? 0, `${label}.utcOffsetMin`, -840, 840);
+  if (from === null && to === null && days.length === 0 && daily === null) return null;
+  return { from, to, days, daily, utcOffsetMin };
+}
+
 function parseSlide(raw, zones, ctx, seen, label) {
   if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
   const id = idOf(raw.id, `${label}.id`, seen);
@@ -200,6 +232,7 @@ function parseLayer(raw, ctx, seen, label) {
     zones,
     slides,
     timing: parseTiming(raw.timing, slides, `${label}.timing`),
+    schedule: parseSchedule(raw.schedule, `${label}.schedule`),
     transition: parseOverlayTransition(raw.transition, `${label}.transition`),
   };
 }

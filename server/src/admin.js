@@ -687,7 +687,7 @@ export function createAdmin({ pairing, db, auth, commit, overlays, sockets, play
         const to = Number(url.searchParams.get("to") ?? now);
         const from = Number(url.searchParams.get("from") ?? to - 24 * 3_600_000);
         if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw new HttpError(400, "from and to must be times in milliseconds, from before to");
-        if (to - from > 366 * 24 * 3_600_000) throw new HttpError(400, "the range may not be longer than a year");
+        if (to - from > 90 * 24 * 3_600_000) throw new HttpError(400, "the range may not be longer than 90 days");
         const report = await overlays.report(overlay, from, to);
         if (url.searchParams.get("format") === "csv") {
           res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="overlay-report.csv"', "Cache-Control": "no-store" });

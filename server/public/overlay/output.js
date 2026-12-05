@@ -87,7 +87,7 @@
   // -------------------------------------------------------------------------------------------------------- building
 
   function layoutKey(def) {
-    return JSON.stringify({ z: def.zones, s: def.slides, t: def.timing, x: def.transition });
+    return JSON.stringify({ z: def.zones, s: def.slides, t: def.timing, c: def.schedule, x: def.transition });
   }
 
   function buildLayer(def) {
@@ -244,7 +244,7 @@
     for (var i = 0; i < order.length; i++) {
       var rt = layers[order[i]];
       var def = rt.def;
-      var layer = { timing: def.timing, slides: def.slides };
+      var layer = { timing: def.timing, slides: def.slides, schedule: def.schedule };
       var v = revoked ? { visible: false } : core.layerView(layer, def.state, now);
       var outMs = def.transition.out.type === "none" ? 0 : def.transition.out.durationMs;
       var inMs = def.transition["in"].type === "none" ? 0 : def.transition["in"].durationMs;

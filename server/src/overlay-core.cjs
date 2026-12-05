@@ -47,6 +47,56 @@
     return null;
   }
 
+  // ---------------------------------------------------------------------------------------------------- calendar schedule
+  //
+  // layer.schedule limits when a layer may appear BY ITSELF (always / cycle / recurring): between `from` and `to` (epoch ms), on some
+  // weekdays (0 = Sunday), inside a daily window (minutes since midnight; start > end means overnight, belonging to the day it starts).
+  // A person pressing "show" and a manual layer ignore it. The clock is the server's, shifted by a fixed `utcOffsetMin` (no daylight saving).
+
+  var DAY_MS = 86400000;
+
+  function dayAllowed(sc, weekday) {
+    return !sc.days || sc.days.length === 0 || sc.days.indexOf(weekday) >= 0;
+  }
+
+  function inSchedule(sc, t) {
+    if (!sc) return true;
+    if (sc.from !== null && sc.from !== undefined && t < sc.from) return false;
+    if (sc.to !== null && sc.to !== undefined && t >= sc.to) return false;
+    var local = t + (sc.utcOffsetMin || 0) * 60000;
+    var dayIndex = Math.floor(local / DAY_MS);
+    var ms = local - dayIndex * DAY_MS;
+    var weekday = mod(dayIndex + 4, 7); // 1970-01-01 was a Thursday
+    var d = sc.daily;
+    if (!d) return dayAllowed(sc, weekday);
+    var start = d.start * 60000;
+    var end = d.end * 60000;
+    if (start < end) return dayAllowed(sc, weekday) && ms >= start && ms < end;
+    return (dayAllowed(sc, weekday) && ms >= start) || (dayAllowed(sc, mod(weekday + 6, 7)) && ms < end);
+  }
+
+  /** The next moment (> t) at which `inSchedule` changes, or null when it never does. */
+  function nextScheduleFlip(sc, t) {
+    var was = inSchedule(sc, t);
+    var best = null;
+    var consider = function (x) {
+      if (x !== null && x !== undefined && x > t && (best === null || x < best) && inSchedule(sc, x) !== was) best = x;
+    };
+    consider(sc.from);
+    consider(sc.to);
+    var offset = (sc.utcOffsetMin || 0) * 60000;
+    var midnight = Math.floor((t + offset) / DAY_MS) * DAY_MS - offset; // the instant of today's local midnight
+    for (var k = -1; k <= 8; k++) {
+      var m = midnight + k * DAY_MS;
+      consider(m);
+      if (sc.daily) {
+        consider(m + sc.daily.start * 60000);
+        consider(m + sc.daily.end * 60000);
+      }
+    }
+    return best;
+  }
+
   /** What is on screen now. */
   function layerView(layer, st, now) {
     var slides = layer.slides;
@@ -59,6 +109,7 @@
     var t = layer.timing;
     var i;
     if (t.mode === "manual") return HIDDEN;
+    if (layer.schedule && !inSchedule(layer.schedule, now)) return HIDDEN;
     if (t.mode === "always") {
       if (n === 1) return { visible: true, slide: 0, since: st.epoch, until: null, forced: false };
       var cycle = total(slides, 0);
@@ -120,8 +171,20 @@
     return scheduleChangeAfter(layer, st, now, best);
   }
 
-  /** The change of the plain schedule after `from` (the layer is not being forced at that moment). */
+  /** The change of the layer's own schedule after `from`: its timing, cut by the calendar schedule when it has one. */
   function scheduleChangeAfter(layer, st, from, best) {
+    var sc = layer.schedule;
+    if (!sc || layer.timing.mode === "manual") return timingChangeAfter(layer, st, from, best);
+    var flip = nextScheduleFlip(sc, from);
+    // Outside the calendar nothing appears by itself until it opens; inside, the timing runs and the calendar may close it.
+    var cand = inSchedule(sc, from) ? timingChangeAfter(layer, st, from, null) : null;
+    if (flip !== null && (cand === null || flip < cand)) cand = flip;
+    if (cand !== null && (best === null || cand < best)) best = cand;
+    return best;
+  }
+
+  /** The change of the plain timing after `from` (the layer is not being forced at that moment). */
+  function timingChangeAfter(layer, st, from, best) {
     var slides = layer.slides;
     var n = slides.length;
     var t = layer.timing;
@@ -364,5 +427,5 @@
     return { ok: false, error: "unknown command" };
   }
 
-  return { layerView: layerView, nextChange: nextChange, timeline: timeline, ensureLive: ensureLive, applyCommand: applyCommand, freshState: freshState };
+  return { inSchedule: inSchedule, nextScheduleFlip: nextScheduleFlip, layerView: layerView, nextChange: nextChange, timeline: timeline, ensureLive: ensureLive, applyCommand: applyCommand, freshState: freshState };
 });

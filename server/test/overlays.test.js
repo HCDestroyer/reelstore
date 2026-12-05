@@ -633,7 +633,7 @@ test("the report as CSV, with a sensible range, and nobody else can read it", as
   assert.ok(text.startsWith("overlay,from,to,kind,name,seconds_on_screen,showings"));
   assert.match(text, /Solo de Ana/);
   assert.equal((await reportOf(ana.token, o.id, "?from=10&to=5")).status, 400, "from must be before to");
-  assert.equal((await reportOf(ana.token, o.id, `?from=0&to=${400 * 24 * 3600 * 1000}`)).status, 400, "no more than a year");
+  assert.equal((await reportOf(ana.token, o.id, `?from=0&to=${400 * 24 * 3600 * 1000}`)).status, 400, "no more than 90 days");
   assert.equal((await reportOf(ana.token, o.id, "?from=abc")).status, 400);
   assert.ok([403, 404].includes((await reportOf(bob.token, o.id)).status), "a user who cannot see the overlay cannot read its report");
   assert.equal((await fetch(`${base}/api/admin/overlays/${o.id}/report`)).status, 401, "and a request with no session cannot either");
@@ -651,4 +651,31 @@ test("deleting an overlay deletes its history", async () => {
   assert.equal((await api(root, `overlays/${o.id}`, "DELETE")).status, 204);
   await sleep(300);
   assert.ok(!(await readdir(dirOf)).some((f) => f.startsWith(o.id)), "and it is removed with the overlay");
+});
+
+// ---------------------------------------------------------------------------------------------------------- calendar schedule
+test("a layer's schedule is stored, validated, and given to the output and control pages (and nowhere else)", async () => {
+  const schedule = { from: null, to: null, days: [1, 2], daily: { start: 600, end: 700 }, utcOffsetMin: -180 };
+  const o = await create(root, overlayBody({ layers: [logoLayer({ schedule })] }));
+  assert.deepEqual(o.layers[0].schedule, { ...schedule, days: [1, 2] });
+  assert.deepEqual((await getJson(`/o/${o.outKey}/state`)).body.layers[0].schedule, o.layers[0].schedule);
+  assert.deepEqual((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].schedule, o.layers[0].schedule);
+  const bad = await api(root, "overlays", "POST", overlayBody({ layers: [logoLayer({ schedule: { daily: { start: 5, end: 5 } } })] }));
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /schedule\.daily/);
+  const none = await create(root);
+  assert.equal(none.layers[0].schedule, null);
+  assert.equal((await getJson(`/o/${none.outKey}/state`)).body.layers[0].schedule, null);
+});
+
+test("a closed calendar keeps a layer off the output's view, an open one lets it show, and the control page can tell which", async () => {
+  const closed = { from: null, to: Date.now() - 1000, days: [], daily: null, utcOffsetMin: 0 };
+  const o = await create(root, overlayBody({ layers: [logoLayer({ schedule: closed, timing: { mode: "always", delayMs: 0, everyMs: 60_000, gapMs: 0 } })] }));
+  const view = (await getJson(`/c/${o.ctlKey}/state`)).body.layers[0];
+  assert.equal(view.visible, false, "the server's own view agrees: it is not on air");
+  const open = await create(root, overlayBody({ layers: [logoLayer({ schedule: { from: Date.now() - 1000, to: null, days: [], daily: null, utcOffsetMin: 0 }, timing: { mode: "always", delayMs: 0, everyMs: 60_000, gapMs: 0 } })] }));
+  assert.equal((await getJson(`/c/${open.ctlKey}/state`)).body.layers[0].visible, true);
+  // Show now ignores the calendar.
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "show", layerId: "logo" })).status, 200);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].visible, true);
 });

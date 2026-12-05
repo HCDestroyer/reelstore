@@ -120,6 +120,7 @@ export function createOverlays({ db, save, historyDir = null }) {
         id: layer.id,
         format: layer.format,
         timing: layer.timing,
+        schedule: layer.schedule ?? null,
         transition: layer.transition,
         zones: layer.zones.map((zone) => ({ id: zone.id, role: zone.role, x: zone.x, y: zone.y, w: zone.w, h: zone.h, fit: zone.fit, bg: zone.bg, radius: zone.radius, opacity: zone.opacity, style: zone.style ?? null })),
         // Each slide carries the content of EVERY zone: the slide's own, or else the zone's default.
@@ -159,6 +160,7 @@ export function createOverlays({ db, save, historyDir = null }) {
           slide: view.slide,
           // The control page works out what is on screen itself (it changes with time), from the same rules the output uses.
           timing: layer.timing,
+          schedule: layer.schedule ?? null,
           state,
           slides: layer.slides.map((s) => ({ id: s.id, durationMs: s.durationMs })),
           texts: layer.zones

@@ -115,3 +115,18 @@ test("the CSV escapes quotes and commas and neutralises names a spreadsheet woul
   assert.match(lines[2], /,sponsor,"Hola, ""mundo""",3,2$/);
   assert.match(lines[3], /,output_connected,,5,$/);
 });
+
+test("a long range is counted in full: a logo every 60 s for 20 days is 14 400 showings, not what fits in one timeline call", () => {
+  const o = {
+    id: "o2",
+    name: "Largo",
+    layers: [{ id: "logo", name: "Logo", zones: [zone("img", "image")], slides: [slide("a", 10_000, { img: sponsorContent("acme") })], timing: { mode: "recurring", delayMs: 0, everyMs: 60_000, gapMs: 0 } }],
+  };
+  live(o, 0);
+  const DAYS = 20;
+  const report = buildReport({ overlay: o, sponsors, entries: [snapshot(o, 1, 0)], from: 0, to: DAYS * 86_400_000 });
+  const row = report.layers[0];
+  assert.equal(row.showings, DAYS * 1440);
+  assert.equal(row.ms, DAYS * 1440 * 10_000);
+  assert.equal(report.sponsors[0].ms, row.ms);
+});

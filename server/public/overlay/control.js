@@ -22,6 +22,8 @@
     on: "En pantalla",
     off: "Apagada",
     hidden: "Oculta",
+    outside: "Fuera de horario",
+    opens: "abre ",
     next: "Próxima en ",
     show: "Mostrar ahora",
     hide: "Ocultar",
@@ -384,11 +386,25 @@
     }
   }
 
+  var DAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+  /** "20:00" today, "mañana 20:00" or "sáb 20:00": a moment on the schedule's own clock. */
+  function whenLabel(at, sc, now) {
+    var off = (sc.utcOffsetMin || 0) * 60000;
+    var d = new Date(at + off);
+    var hh = d.getUTCHours();
+    var mm = d.getUTCMinutes();
+    var time = (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
+    var dayDiff = Math.floor((at + off) / 86400000) - Math.floor((now + off) / 86400000);
+    if (dayDiff <= 0) return time;
+    if (dayDiff === 1) return "mañana " + time;
+    return DAYS[d.getUTCDay()] + " " + time;
+  }
+
   function refreshLayer(ui, now) {
     var layer = null;
     for (var i = 0; i < view.layers.length; i++) if (view.layers[i].id === ui.id) layer = view.layers[i];
     if (!layer) return;
-    var def = { timing: layer.timing, slides: layer.slides };
+    var def = { timing: layer.timing, slides: layer.slides, schedule: layer.schedule };
     var v = core.layerView(def, layer.state, now);
     var onAir = layer.state.enabled && v.visible;
     var label, cls;
@@ -397,6 +413,11 @@
       cls = "chip live";
     } else if (!layer.state.enabled && layer.mode !== "manual") {
       label = T.off;
+      cls = "chip";
+    } else if (layer.mode !== "manual" && layer.schedule && !core.inSchedule(layer.schedule, now)) {
+      // Closed by the calendar: say when it opens (on the schedule's own clock).
+      var opens = core.nextScheduleFlip(layer.schedule, now);
+      label = opens === null ? T.outside : T.outside + " · " + T.opens + whenLabel(opens, layer.schedule, now);
       cls = "chip";
     } else {
       var next = core.nextChange(def, layer.state, now);
@@ -458,7 +479,7 @@
     resetHideAll();
     var now = serverNow();
     view.layers.forEach(function (layer) {
-      var v = core.layerView({ timing: layer.timing, slides: layer.slides }, layer.state, now);
+      var v = core.layerView({ timing: layer.timing, slides: layer.slides, schedule: layer.schedule }, layer.state, now);
       if (layer.state.enabled && v.visible) send({ cmd: "hide", layerId: layer.id });
     });
   };
