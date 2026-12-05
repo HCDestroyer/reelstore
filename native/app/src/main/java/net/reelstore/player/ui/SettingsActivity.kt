@@ -554,6 +554,14 @@ class SettingsActivity : AppCompatActivity() {
             val retry = ((prio.retryAt - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
             add(rs.alert(Kind.WARNING, getString(R.string.prio_failed_title, prio.name ?: ""), getString(R.string.prio_failed_body, prio.detail ?: "?", retry)), 12)
         }
+        val playLog = app.playLog.flow.value
+        if (playLog.isNotEmpty()) {
+            val box = rs.lin()
+            box.addView(rs.text(getString(R.string.play_log_title), 16f, true))
+            box.addView(rs.muted(getString(R.string.play_log_help), 13f), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(4) })
+            playLog.forEach { box.addView(rs.muted(it, 12f), rs.lp(rs.match, rs.wrap).apply { topMargin = rs.dp(6) }) }
+            add(rs.card(box), 12)
+        }
         add(rs.button(getString(R.string.sync_now), ButtonStyle.SECONDARY, R.drawable.ic_rs_rotate) { app.sync.syncNow() }, 12)
         state.lastError?.let { add(rs.alert(Kind.DANGER, getString(R.string.status_last_error), it), 16) }
     }

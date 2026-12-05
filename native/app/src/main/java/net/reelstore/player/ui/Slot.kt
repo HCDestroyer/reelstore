@@ -160,6 +160,11 @@ class Slot(context: Context, parent: ViewGroup, private val scope: CoroutineScop
         }
     }
 
+    /** For the playback log: how far the video got and how long it is (-1 when unknown). */
+    fun positionMs(): Long = player.currentPosition
+
+    fun durationMs(): Long = if (player.duration == androidx.media3.common.C.TIME_UNSET) -1L else player.duration
+
     /** The item goes live: video plays from its beginning, a stream jumps to the live edge. */
     fun start() {
         if (item?.isImage == true) return

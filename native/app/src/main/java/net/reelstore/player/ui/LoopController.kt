@@ -29,6 +29,9 @@ interface LoopHost {
 
     /** The priority stream is now on screen. */
     fun onPriorityOnAir()
+
+    /** A line for the playback log (why an item changed, what failed). */
+    fun onNote(text: String) {}
 }
 
 /**
@@ -208,8 +211,10 @@ class LoopController(
 
         // 1. What is on screen: has it run its time, ended or broken?
         var due = false
+        var why = ""
         if (shown != null && shownItem != null) {
             if (shown.failed && frontFailedAt == 0L) {
+                host.onNote("falló en pantalla: ${label(shownItem)}: ${shown.error ?: "imagen ilegible"}")
                 frontFailedAt = now
                 if (shownItem.isStream) markDead(shownItem)
                 if (shownItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed(shown.error ?: "error")
@@ -221,13 +226,26 @@ class LoopController(
             }
             if (!paused) {
                 due = when {
-                    shown.failed || frontFailedAt > 0 -> true
-                    shownItem.isVideo -> shown.ended
-                    else -> now - frontStartedAt >= shownItem.durationMs
+                    shown.failed || frontFailedAt > 0 -> {
+                        why = "falló"
+                        true
+                    }
+                    shownItem.isVideo -> {
+                        if (shown.ended) why = "terminó el video (${shown.positionMs()} de ${shown.durationMs()} ms)"
+                        shown.ended
+                    }
+                    else -> {
+                        val timeUp = now - frontStartedAt >= shownItem.durationMs
+                        if (timeUp) why = "se cumplió su tiempo (${shownItem.durationMs} ms)"
+                        timeUp
+                    }
                 }
             }
         }
-        if (forceAdvance) due = true
+        if (forceAdvance) {
+            due = true
+            why = "cambio forzado"
+        }
 
         // 2. The next layer: ready, failed or taking too long.
         val waiting = pending
@@ -241,13 +259,14 @@ class LoopController(
             }
             val broken = waiting.failed || (!waiting.isReady && now - pendingSince > limit)
             if (broken) {
+                host.onNote("se salta ${label(waitingItem)}: ${waiting.error ?: waiting.status()}")
                 if (waitingItem.isStream) markDead(waitingItem)
                 if (waitingItem.carouselId == PRIORITY_CAROUSEL) host.onPriorityFailed(waiting.error ?: "no first frame in ${limit / 1000} s (${waiting.status()})")
                 val skipped = pendingIndex
                 discardPending()
                 prepareNext(nextIndex(skipped, list.size), immediate = shown == null)
             } else if (waiting.isReady && (due || shown == null)) {
-                swap(waiting, waitingItem)
+                swap(waiting, waitingItem, if (shown == null) "primer elemento" else why)
                 return
             }
         } else if (waiting == null && !transitioning && list.isNotEmpty()) {
@@ -293,7 +312,10 @@ class LoopController(
         deadUntil[item.contentKey] = System.currentTimeMillis() + DEAD_STREAM_MS
     }
 
-    private fun swap(incoming: Slot, item: PlayItem) {
+    private fun label(item: PlayItem) = (if (item.isVideo) "video " else if (item.isStream) "stream " else "imagen ") + item.item.id.take(8)
+
+    private fun swap(incoming: Slot, item: PlayItem, why: String) {
+        host.onNote("→ ${label(item)}  (antes: $why)")
         val outgoing = front
         pending = null
         forceAdvance = false

@@ -224,6 +224,8 @@
     <string name="sync_now">Sincronizar ahora</string>
     <string name="status_next_try">Próximo intento</string>
     <string name="status_next_try_value">en %1$d s</string>
+    <string name="play_log_title">Registro de reproducción</string>
+    <string name="play_log_help">Lo último que hizo la lista: por qué cambió cada elemento y qué falló. Sirve para entender cortes o saltos.</string>
     <string name="prio_title">Transmisión prioritaria</string>
     <string name="prio_none">Ninguna activa</string>
     <string name="prio_disabled">Desactivada en esta pantalla</string>

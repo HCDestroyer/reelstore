@@ -207,6 +207,8 @@ class PlayerActivity : AppCompatActivity(), LoopHost {
 
     override fun onPosition(index: Int, count: Int) = dots.set(index, count)
 
+    override fun onNote(text: String) = app.playLog.add(text)
+
     override fun onPriorityOnAir() {
         priorityOnAir = true
         priorityError = null
