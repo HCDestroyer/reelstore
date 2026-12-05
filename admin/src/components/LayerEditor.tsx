@@ -209,7 +209,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
           <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3" data-zone-form={zone.id}>
             <div className="flex flex-wrap items-end gap-3">
               <SelectField<ZoneRole> label={t.overlays.zoneRole} className="min-w-44 flex-1" value={zone.role} options={ROLES.map((r) => ({ value: r, label: t.overlays.roles[r] }))} onChange={(r) => changeRole(zone, r)} />
-              <Button size="sm" variant="ghost" onPress={() => removeZone(zone.id)} isDisabled={layer.zones.length <= 1} aria-label={t.overlays.removeZone}>
+              <Button size="sm" variant="danger-soft" onPress={() => removeZone(zone.id)} isDisabled={layer.zones.length <= 1} aria-label={t.overlays.removeZone}>
                 <Trash2 size={16} aria-hidden />
                 {t.overlays.removeZone}
               </Button>
@@ -290,13 +290,13 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
             <div key={slide.id} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3" data-slide={slide.id}>
               <div className="flex flex-wrap items-end gap-3">
                 <p className="mr-auto text-sm font-semibold">{fmt(t.overlays.slide, { n: i + 1 })} · {durationLabel(slide.durationMs)}</p>
-                <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveSlide(i, -1)} isDisabled={i === 0}>
+                <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveSlide(i, -1)} isDisabled={i === 0}>
                   <ArrowUp size={16} aria-hidden />
                 </Button>
-                <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveSlide(i, 1)} isDisabled={last}>
+                <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveSlide(i, 1)} isDisabled={last}>
                   <ArrowDown size={16} aria-hidden />
                 </Button>
-                <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.removeSlide} onPress={() => setSlides(layer.slides.filter((s) => s.id !== slide.id))} isDisabled={layer.slides.length <= 1}>
+                <Button size="sm" variant="danger-soft" isIconOnly aria-label={t.overlays.removeSlide} onPress={() => setSlides(layer.slides.filter((s) => s.id !== slide.id))} isDisabled={layer.slides.length <= 1}>
                   <Trash2 size={16} aria-hidden />
                 </Button>
               </div>

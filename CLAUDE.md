@@ -256,6 +256,10 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `layerView` (what is on screen at a time), `nextChange`, `timeline`, and `applyCommand` (toggle, show, hide, next, reset, scene, text). The **server's clock is the authority**: each layer's
   live state holds an `epoch` (and `triggeredAt` for "show now"), every page *computes* what to show from it, so several outputs agree, a reconnecting one resumes in place and a page
   without network keeps its cycle. The tests compare `timeline` against a naive reference (the first version of `cycle` was wrong and only a hand-written oracle caught it: keep it).
+- **Bad connections** (control page): every command carries a `cid`; the server remembers the last 64 per overlay and answers a repeat without applying it (also while the first is still saving), so the page can resend freely:
+  WebSocket first, plain HTTP after 4 s without an ack, then growing pauses for up to 45 s, flushed when the socket or the network returns; throttled (429) commands wait 2 s and go again. A silent socket is
+  probed with `sync` and dropped after 35 s; a revoked link (1008/404) stops everything. The page shows *En vivo* / *Conexión lenta* / *Reconectando…* and counts changes waiting. `hide` on a scheduled
+  layer switches it off (otherwise it did nothing). `?fast=1` divides the watchdog times by 10 (tests only). `server/e2e/control-network.e2e.cjs` cuts, slows and mutes the network in Chromium.
 - **Live channel**: WebSocket `/ws/overlay?key=<link>`; the server sends `{type:"state", view}` (full state: output view or control view) on connect and on every change, the control
   link sends `{type:"cmd", id, cmd}` and gets `{type:"ack"}`; commands are throttled per overlay (30 / 10 s). HTTP twins: `GET /o/<key>/state`, `GET /c/<key>/state`, `POST /c/<key>/cmd`.
 - **Media for the pages**: `GET /media/<file>?ov=<link>` serves a file **only if that overlay uses it** (directly or as a sponsor's logo); `Referrer-Policy: no-referrer`, private cache.

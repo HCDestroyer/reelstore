@@ -252,7 +252,7 @@ export function MediaPage() {
                 </div>
                 <span className="tabular text-xs text-[var(--muted)]">{job.done ? t.media.uploaded : formatBytes(job.file.size)}</span>
                 {job.error ? (
-                  <Button isIconOnly size="sm" variant="ghost" aria-label={t.media.retryUpload} onPress={() => setJobs((list) => list.filter((j) => j.id !== job.id))}>
+                  <Button isIconOnly size="sm" variant="secondary" aria-label={t.media.retryUpload} onPress={() => setJobs((list) => list.filter((j) => j.id !== job.id))}>
                     <X size={16} aria-hidden />
                   </Button>
                 ) : null}
@@ -307,8 +307,8 @@ export function MediaPage() {
       {selecting ? (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 lg:top-0">
           <span className="tabular text-sm font-medium">{fmt(t.media.selected, { n: selected.size })}</span>
-          <Button size="sm" variant="ghost" onPress={() => setSelected(new Set(shown.map((m) => m.id)))}>{t.media.selectAll}</Button>
-          <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())} isDisabled={selected.size === 0}>{t.media.clear}</Button>
+          <Button size="sm" variant="secondary" onPress={() => setSelected(new Set(shown.map((m) => m.id)))}>{t.media.selectAll}</Button>
+          <Button size="sm" variant="secondary" onPress={() => setSelected(new Set())} isDisabled={selected.size === 0}>{t.media.clear}</Button>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <SelectField
               label={t.media.moveTo}

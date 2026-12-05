@@ -41,11 +41,11 @@ function CopyRow({ label, value, secret = false }: { label: string; value: strin
           {shown ? value : "•".repeat(Math.min(value.length, 24))}
         </code>
         {secret ? (
-          <Button isIconOnly size="sm" variant="ghost" aria-label={shown ? t.status.hide : t.status.show} onPress={() => setShown((s) => !s)}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label={shown ? t.status.hide : t.status.show} onPress={() => setShown((s) => !s)}>
             {shown ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
           </Button>
         ) : null}
-        <Button isIconOnly size="sm" variant="ghost" aria-label={t.status.copy} onPress={() => void copy()}>
+        <Button isIconOnly size="sm" variant="secondary" aria-label={t.status.copy} onPress={() => void copy()}>
           <Copy size={16} aria-hidden />
         </Button>
       </div>

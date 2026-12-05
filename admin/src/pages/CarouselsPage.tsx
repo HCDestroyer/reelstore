@@ -157,11 +157,11 @@ export function CarouselsPage() {
                   <Pencil size={16} aria-hidden />
                   {c.canManage ? t.carousels.edit : t.carousels.view}
                 </Button>
-                <Button size="sm" variant="ghost" aria-label={`${t.carousels.duplicate}: ${c.name}`} onPress={() => void duplicate(c)}>
+                <Button size="sm" variant="secondary" aria-label={`${t.carousels.duplicate}: ${c.name}`} onPress={() => void duplicate(c)}>
                   <Copy size={16} aria-hidden />
                 </Button>
                 {c.canManage ? (
-                  <Button size="sm" variant="ghost" aria-label={`${t.carousels.delete}: ${c.name}`} onPress={() => { setToDelete(c); deleteDialog.open(); }}>
+                  <Button size="sm" variant="danger-soft" aria-label={`${t.carousels.delete}: ${c.name}`} onPress={() => { setToDelete(c); deleteDialog.open(); }}>
                     <Trash2 size={16} aria-hidden />
                   </Button>
                 ) : null}

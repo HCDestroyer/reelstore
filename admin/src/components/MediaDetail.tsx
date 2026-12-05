@@ -66,7 +66,7 @@ function Body({ state, media, categories, groups, onSaved, onDelete }: Omit<Prop
       footer={
         <>
           {editable ? (
-            <Button variant="ghost" className="mr-auto" onPress={() => { state.close(); onDelete(media); }}>
+            <Button variant="danger-soft" className="mr-auto" onPress={() => { state.close(); onDelete(media); }}>
               <Trash2 size={16} aria-hidden />
               {t.media.delete}
             </Button>

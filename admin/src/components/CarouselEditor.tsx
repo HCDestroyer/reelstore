@@ -207,13 +207,13 @@ function EditorBody({ state, carousel, media, streams, categories, groups, onSav
                         <div className="h-12 w-20 shrink-0 rounded-lg bg-[var(--surface-secondary)]" />
                       )}
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.streamId !== undefined ? (live?.name ?? t.editor.missing) : (m?.name ?? t.editor.missing)}</span>
-                      <Button isIconOnly size="sm" variant="ghost" aria-label={t.editor.up} isDisabled={index === 0} onPress={() => set("items", moveItem(form.items, index, -1))}>
+                      <Button isIconOnly size="sm" variant="secondary" aria-label={t.editor.up} isDisabled={index === 0} onPress={() => set("items", moveItem(form.items, index, -1))}>
                         <ArrowUp size={16} aria-hidden />
                       </Button>
-                      <Button isIconOnly size="sm" variant="ghost" aria-label={t.editor.down} isDisabled={index === form.items.length - 1} onPress={() => set("items", moveItem(form.items, index, 1))}>
+                      <Button isIconOnly size="sm" variant="secondary" aria-label={t.editor.down} isDisabled={index === form.items.length - 1} onPress={() => set("items", moveItem(form.items, index, 1))}>
                         <ArrowDown size={16} aria-hidden />
                       </Button>
-                      <Button isIconOnly size="sm" variant="ghost" aria-label={t.editor.remove} onPress={() => set("items", form.items.filter((_, i) => i !== index))}>
+                      <Button isIconOnly size="sm" variant="danger-soft" aria-label={t.editor.remove} onPress={() => set("items", form.items.filter((_, i) => i !== index))}>
                         <Trash2 size={16} aria-hidden />
                       </Button>
                     </div>

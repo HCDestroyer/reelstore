@@ -158,6 +158,22 @@ test("show puts a layer on air now and hide takes a forced showing off", () => {
   assert.equal(core.layerView(o.layers[1], o.live.layers.break, 6000).visible, false);
 });
 
+test("hide switches a scheduled layer off (it would otherwise do nothing) and show brings it back", () => {
+  const o = overlay();
+  core.ensureLive(o, 0);
+  const logo = () => core.layerView(o.layers[0], o.live.layers.logo, 5000).visible;
+  assert.equal(logo(), true, "the recurring logo is in its first window");
+  core.applyCommand(o, { cmd: "hide", layerId: "logo" }, 5000);
+  assert.equal(o.live.layers.logo.enabled, false);
+  assert.equal(logo(), false, "hide took it off the air");
+  core.applyCommand(o, { cmd: "show", layerId: "logo" }, 6000);
+  assert.equal(o.live.layers.logo.enabled, true);
+  assert.equal(core.layerView(o.layers[0], o.live.layers.logo, 6000).visible, true, "show puts it on again");
+  const manual = o.live.layers.break;
+  core.applyCommand(o, { cmd: "hide", layerId: "break" }, 7000);
+  assert.equal(manual.enabled, true, "a manual layer is not switched off by hide: it was only on air because it was shown");
+});
+
 test("next brings the following showing forward to now (recurring and cycle)", () => {
   const o = overlay();
   core.ensureLive(o, 0);

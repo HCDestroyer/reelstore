@@ -27,10 +27,10 @@ function TokenValue({ value, startShown }: { value: string; startShown: boolean 
       <code className="min-w-0 flex-1 truncate rounded-lg bg-[var(--surface-secondary)] px-3 py-2 font-mono text-xs select-all">
         {shown ? value : "•".repeat(24)}
       </code>
-      <Button isIconOnly size="sm" variant="ghost" aria-label={shown ? t.screens.hide : t.screens.show} onPress={() => setShown((s) => !s)}>
+      <Button isIconOnly size="sm" variant="secondary" aria-label={shown ? t.screens.hide : t.screens.show} onPress={() => setShown((s) => !s)}>
         {shown ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
       </Button>
-      <Button isIconOnly size="sm" variant="ghost" aria-label={t.screens.copy} onPress={() => void copy()}>
+      <Button isIconOnly size="sm" variant="secondary" aria-label={t.screens.copy} onPress={() => void copy()}>
         <Copy size={16} aria-hidden />
       </Button>
     </div>
@@ -204,7 +204,7 @@ export function ScreensPage() {
                   </Button>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="danger-soft"
                     aria-label={`${t.screens.delete}: ${token.name}`}
                     onPress={() => {
                       setToDelete(token);

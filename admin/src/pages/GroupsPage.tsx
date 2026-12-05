@@ -75,7 +75,7 @@ export function GroupsPage() {
                     <Pencil size={16} aria-hidden />
                     {t.groups.edit}
                   </Button>
-                  <Button size="sm" variant="ghost" aria-label={`${t.groups.delete}: ${g.name}`} onPress={() => { setTarget(g); del.open(); }}>
+                  <Button size="sm" variant="danger-soft" aria-label={`${t.groups.delete}: ${g.name}`} onPress={() => { setTarget(g); del.open(); }}>
                     <Trash2 size={16} aria-hidden />
                   </Button>
                 </div>

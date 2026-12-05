@@ -87,7 +87,7 @@ export function UsersPage() {
                   {t.users.resetPassword}
                 </Button>
                 {u.id !== me?.id ? (
-                  <Button size="sm" variant="ghost" aria-label={`${t.users.delete}: ${u.name}`} onPress={() => { setTarget(u); del.open(); }}>
+                  <Button size="sm" variant="danger-soft" aria-label={`${t.users.delete}: ${u.name}`} onPress={() => { setTarget(u); del.open(); }}>
                     <Trash2 size={16} aria-hidden />
                   </Button>
                 ) : null}

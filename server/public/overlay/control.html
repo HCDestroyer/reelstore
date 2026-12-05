@@ -20,6 +20,7 @@
   .conn { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--text); white-space: nowrap; flex: none; }
   .conn.on { background: var(--ok-tint); color: var(--ok-text); }
   #offline { display: none; margin: 0 0 12px; padding: 10px 12px; border-radius: 16px 16px 16px 6px; background: var(--warn-bg); border: 1px solid var(--warn-edge); font-size: 13px; }
+  .hint { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
   h2 { margin: 18px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
   .scenes { display: flex; flex-wrap: wrap; gap: 8px; }
   #layers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
@@ -54,8 +55,19 @@
   .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
   .switch[aria-checked="true"] { background: var(--ok); }
   .switch[aria-checked="true"]::after { transform: translateX(24px); }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .actions button { flex: 1 1 110px; }
+  .layer .main { display: block; width: 100%; min-height: 56px; margin-top: 12px; font-size: 17px; }
+  .layer .skip { display: block; width: 100%; margin-top: 8px; min-height: 44px; font-weight: 500; color: var(--muted); }
+  .autorow { display: flex; align-items: center; gap: 12px; margin-top: 12px; min-height: 44px; }
+  .autolabel { font-size: 14px; color: var(--muted); }
+  .textbox { margin-top: 12px; }
+  .textbox .textlabel { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .textbox .text { margin-top: 0; }
+  .layer.busy { opacity: .85; }
+  .conn.off { background: var(--danger-tint); color: var(--danger-text); }
+  #hideAll.armed { background: var(--danger); color: #fff; }
+  details.help { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+  details.help summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+  details.help ul { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
   .text { margin-top: 12px; display: flex; gap: 8px; }
   .text input { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--text); padding: 0 12px; font: inherit; }
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
@@ -66,7 +78,8 @@
 <main>
   <header><h1 id="title">Overlay</h1><span class="conn" id="dot" role="status">Reconectando…</span><button id="hideAll" type="button">Ocultar todo</button></header>
   <p id="offline" role="status">Sin conexión: los cambios van por la red normal y pueden tardar.</p>
-  <div id="scenesBox" hidden><h2>Escenas</h2><div class="scenes" id="scenes"></div></div>
+  <div id="scenesBox" hidden><h2>Escenas</h2><p class="hint">Una escena enciende y apaga varias capas de una vez.</p><div class="scenes" id="scenes"></div></div>
+  <details class="help"><summary>¿Cómo se usa?</summary><ul><li><b>Mostrar ahora</b> saca la capa en pantalla; <b>Ocultar</b> la quita (si sigue un horario, queda apagada hasta que la actives).</li><li><b>Sigue su horario</b>: encendido, la capa aparece sola según lo programado.</li><li>Las <b>escenas</b> cambian varias capas a la vez.</li><li>Si se va la señal, los cambios se guardan y se envían solos al volver.</li></ul></details>
   <h2>Capas</h2>
   <div id="layers"><p class="empty">Conectando…</p></div>
 </main>

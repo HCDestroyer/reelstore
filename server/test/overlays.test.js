@@ -438,3 +438,55 @@ test("the shared rules file is served to the pages", async () => {
   assert.equal((await get("/o/assets/secret.js")).status, 404);
   assert.equal((await get("/o/assets/..%2Fapp.js")).status, 404);
 });
+
+test("a command sent again with the same id (a lost answer on a bad connection) is applied once", async () => {
+  const o = await create(root);
+  const state = async () => (await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled;
+  assert.equal(await state(), true);
+  // `toggle` with no explicit value flips: sending it twice without an id would end where it started.
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", cid: "abc-1" })).status, 200);
+  assert.equal(await state(), false);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", cid: "abc-1" })).status, 200, "the repeat gets the same answer");
+  assert.equal(await state(), false, "and changes nothing");
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", cid: "abc-2" })).status, 200);
+  assert.equal(await state(), true, "a new id is a new command");
+  // Without an id nothing is remembered.
+  await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo" });
+  await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo" });
+  assert.equal(await state(), true);
+});
+
+test("two copies of the same command in flight at once still apply once", async () => {
+  const o = await create(root);
+  const body = { cmd: "toggle", layerId: "logo", cid: "race-1" };
+  const [a, b] = await Promise.all([post(`/c/${o.ctlKey}/cmd`, body), post(`/c/${o.ctlKey}/cmd`, body)]);
+  assert.deepEqual([a.status, b.status], [200, 200]);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false);
+});
+
+test("a refused command is not remembered: the same id may succeed later, and ids are per overlay", async () => {
+  const o = await create(root);
+  const p = await create(root);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "nope", cid: "x1" })).status, 400);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", cid: "x1" })).status, 200, "a refusal is not cached");
+  assert.equal((await post(`/c/${p.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", cid: "x1" })).status, 200, "the same id on another overlay is a different command");
+  assert.equal((await getJson(`/c/${p.ctlKey}/state`)).body.layers[0].enabled, false);
+});
+
+test("a command id over a socket is deduplicated too, and a very long id is ignored as an id", async () => {
+  const o = await create(root);
+  const ctl = connect(o.ctlKey);
+  await ctl.next((m) => m.type === "state");
+  const cmd = { cmd: "toggle", layerId: "logo", cid: "ws-1" };
+  ctl.ws.send(JSON.stringify({ type: "cmd", id: 1, cmd }));
+  ctl.ws.send(JSON.stringify({ type: "cmd", id: 2, cmd }));
+  await ctl.next((m) => m.type === "ack" && m.id === 2);
+  assert.equal(ctl.messages.filter((m) => m.type === "ack").length, 2);
+  assert.ok(ctl.messages.filter((m) => m.type === "ack").every((a) => a.ok));
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false);
+  const long = { cmd: "toggle", layerId: "logo", cid: "z".repeat(65) };
+  await post(`/c/${o.ctlKey}/cmd`, long);
+  await post(`/c/${o.ctlKey}/cmd`, long);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false, "an over-long id is not remembered: both copies applied (off to on to off)");
+  ctl.ws.close();
+});

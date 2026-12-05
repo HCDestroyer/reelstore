@@ -23,11 +23,14 @@ const MAX_SOCKETS_PER_OVERLAY = 24;
 /** Commands per overlay in a window: a control page that goes wild cannot flood everybody. */
 const COMMANDS_PER_WINDOW = 30;
 const COMMAND_WINDOW_MS = 10_000;
+/** How many command ids per overlay are remembered to recognise a repeated one. */
+const RECENT_COMMANDS = 64;
 
 export function createOverlays({ db, save }) {
   /** socket -> { overlayId, role: "out" | "ctl", alive, rev } */
   const sockets = new Map();
   const windows = new Map(); // overlayId -> { start, count }
+  const recent = new Map(); // overlayId -> Map(cid -> result promise), see command()
 
   /** The overlay behind a link and what the link allows: { overlay, role } or null. Compared in constant time. */
   function byKey(key) {
@@ -184,6 +187,22 @@ export function createOverlays({ db, save }) {
    * saves it and tells everybody.
    */
   async function command(overlay, cmd) {
+    // A command may carry a `cid` chosen by the sender. A phone on a bad connection sends it again when the answer is lost, and the
+    // second copy must not toggle or skip twice, even while the first is still being saved: both get the same answer.
+    const cid = typeof cmd?.cid === "string" && cmd.cid.length > 0 && cmd.cid.length <= 64 ? cmd.cid : null;
+    if (!cid) return apply(overlay, cmd);
+    let seen = recent.get(overlay.id);
+    if (!seen) recent.set(overlay.id, (seen = new Map()));
+    if (seen.has(cid)) return seen.get(cid);
+    const pending = apply(overlay, cmd);
+    seen.set(cid, pending);
+    if (seen.size > RECENT_COMMANDS) seen.delete(seen.keys().next().value);
+    const result = await pending;
+    if (!result.ok) seen.delete(cid); // a refusal (too many commands...) may succeed when sent again
+    return result;
+  }
+
+  async function apply(overlay, cmd) {
     if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
     const result = core.applyCommand(overlay, cmd, Date.now());
     if (!result.ok) return result;
@@ -239,6 +258,8 @@ export function createOverlays({ db, save }) {
 
   /** The overlay was deleted or its links were regenerated: those connections must go. */
   function drop(overlayId, reason = "link revoked") {
+    recent.delete(overlayId);
+    windows.delete(overlayId);
     for (const [ws, info] of sockets) {
       if (info.overlayId !== overlayId) continue;
       sockets.delete(ws);

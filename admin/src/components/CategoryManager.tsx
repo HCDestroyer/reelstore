@@ -75,14 +75,14 @@ export function CategoryManager({ state, categories, onChanged }: Props) {
                     <Button
                       isIconOnly
                       size="sm"
-                      variant="ghost"
+                      variant="secondary"
                       aria-label={t.categories.save}
                       isDisabled={!editing.name.trim()}
                       onPress={() => void run(() => api.renameCategory(c.id, editing.name.trim()), () => setEditing(null))}
                     >
                       <Check size={16} aria-hidden />
                     </Button>
-                    <Button isIconOnly size="sm" variant="ghost" aria-label={t.categories.cancel} onPress={() => setEditing(null)}>
+                    <Button isIconOnly size="sm" variant="secondary" aria-label={t.categories.cancel} onPress={() => setEditing(null)}>
                       <X size={16} aria-hidden />
                     </Button>
                   </>
@@ -95,13 +95,13 @@ export function CategoryManager({ state, categories, onChanged }: Props) {
                         {c.ownerName ? ` · ${c.ownerName}` : ""}
                       </span>
                     </span>
-                    <Button isIconOnly size="sm" variant="ghost" aria-label={`${t.categories.rename}: ${c.name}`} onPress={() => setEditing({ id: c.id, name: c.name })}>
+                    <Button isIconOnly size="sm" variant="secondary" aria-label={`${t.categories.rename}: ${c.name}`} onPress={() => setEditing({ id: c.id, name: c.name })}>
                       <Pencil size={16} aria-hidden />
                     </Button>
                     <Button
                       isIconOnly
                       size="sm"
-                      variant="ghost"
+                      variant="danger-soft"
                       aria-label={`${t.categories.delete}: ${c.name}`}
                       onPress={() => {
                         setTarget(c);

@@ -23,17 +23,29 @@
     off: "Apagada",
     hidden: "Oculta",
     next: "Próxima en ",
-    always: "Siempre",
     show: "Mostrar ahora",
     hide: "Ocultar",
-    skip: "Siguiente",
+    skip: "Pasar a la siguiente",
     apply: "Aplicar",
-    active: "Activa",
-    text: "Texto",
+    applied: "Listo",
+    sending: "Enviando…",
+    auto: "Sigue su horario",
+    autoOff: "Apagada: no aparece",
+    textLabel: "Texto en pantalla",
     noLayers: "Este overlay no tiene capas.",
     tooMany: "Demasiados cambios seguidos, espera un momento.",
     failed: "No se pudo aplicar: ",
-    revoked: "Este enlace ya no es válido.",
+    gaveUp: "No se pudo enviar el cambio. Revisa la conexión y vuelve a intentarlo.",
+    revoked: "Este enlace ya no es válido. Pide uno nuevo.",
+    live: "En vivo",
+    slow: "Conexión lenta",
+    reconnecting: "Reconectando…",
+    offlineNone: "Sin conexión: los cambios se enviarán solos en cuanto vuelva.",
+    offlinePending: "Sin conexión: {n} cambio(s) esperando para enviarse.",
+    slowMode: "Conexión inestable: los cambios van por la red normal y pueden tardar.",
+    loadFailed: "No se pudo cargar. Reintentando…",
+    confirmHideAll: "¿Ocultar todo? Toca otra vez",
+    hideAll: "Ocultar todo",
   };
   var FORMATS = {
     "recurring-logo": "Logo recurrente",
@@ -70,37 +82,158 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       t.style.display = "none";
-    }, 3500);
+    }, 5000);
   }
 
-  // ----------------------------------------------------------------------------------------------------- commands
+  // --------------------------------------------------------------------------------------------- reliable commands
+  //
+  // A command gets an id (`cid`) and is kept until the server confirms it. The same copy goes over the WebSocket and, when no
+  // answer comes in 4 s, over plain HTTP, and again with growing pauses while the network is bad (for up to 45 s). The server
+  // recognises the id, so a copy that arrives twice is applied once. Nothing is lost while the phone has no signal: the change goes
+  // out the moment it is back.
 
-  function send(cmd) {
-    var id = ++seq;
+  // `?fast=1` shrinks the watchdog times ten times: only so the end-to-end test does not wait for half a minute.
+  var SCALE = /[?&]fast=1/.test(location.search) ? 0.1 : 1;
+  var GIVE_UP_MS = 45000;
+  var ACK_MS = 4000;
+  var pending = {}; // cid -> entry
+  var pendingCount = 0;
+  var dead = false; // the link was revoked: nothing more to do here
+
+  function newCid() {
+    seq += 1;
+    return Date.now().toString(36) + "-" + seq + "-" + Math.random().toString(36).slice(2, 8);
+  }
+
+  function send(cmd, done) {
+    if (dead) return;
     try {
       if (navigator.vibrate) navigator.vibrate(12);
     } catch (e) {}
-    if (ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({ type: "cmd", id: id, cmd: cmd }));
-      return;
-    }
-    // The socket is down: the same command over HTTP, then a fresh look.
-    var xhr = new XMLHttpRequest();
-    xhr.open("POST", "/c/" + encodeURIComponent(key) + "/cmd");
-    xhr.setRequestHeader("Content-Type", "application/json");
-    xhr.onload = function () {
-      if (xhr.status !== 200) fail(xhr.responseText);
-      pull();
-    };
-    xhr.send(JSON.stringify(cmd));
+    cmd.cid = newCid();
+    var entry = { cmd: cmd, since: Date.now(), tries: 0, timer: null, ackTimer: null, xhr: null, done: done || null };
+    pending[cmd.cid] = entry;
+    pendingCount += 1;
+    markBusy();
+    attempt(entry);
   }
 
-  function fail(text) {
-    var error = "";
+  function finish(entry, ok, message) {
+    if (!pending[entry.cmd.cid]) return;
+    delete pending[entry.cmd.cid];
+    pendingCount -= 1;
+    clearTimeout(entry.timer);
+    clearTimeout(entry.ackTimer);
+    if (entry.xhr) {
+      try {
+        entry.xhr.abort();
+      } catch (e) {}
+    }
+    if (message) toast(message);
+    if (entry.done) entry.done(ok);
+    markBusy();
+    updateBanner();
+  }
+
+  function attempt(entry) {
+    if (!pending[entry.cmd.cid]) return;
+    entry.tries += 1;
+    clearTimeout(entry.timer);
+    clearTimeout(entry.ackTimer);
+    if (Date.now() - entry.since > GIVE_UP_MS) return finish(entry, false, T.gaveUp);
+    if (ws && ws.readyState === 1) {
+      try {
+        ws.send(JSON.stringify({ type: "cmd", id: entry.cmd.cid, cmd: entry.cmd }));
+        // No answer in time: the socket may be half dead. Try the other road with the same id.
+        entry.ackTimer = setTimeout(function () {
+          sendHttp(entry);
+        }, ACK_MS);
+        return;
+      } catch (e) {}
+    }
+    sendHttp(entry);
+  }
+
+  function later(entry) {
+    var wait = Math.min(8000, 700 * Math.pow(1.7, entry.tries));
+    entry.timer = setTimeout(function () {
+      attempt(entry);
+    }, wait);
+  }
+
+  function sendHttp(entry) {
+    if (!pending[entry.cmd.cid]) return;
+    var xhr = new XMLHttpRequest();
+    entry.xhr = xhr;
+    xhr.open("POST", "/c/" + encodeURIComponent(key) + "/cmd");
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.timeout = 8000;
+    xhr.onload = function () {
+      entry.xhr = null;
+      if (xhr.status === 200) {
+        finish(entry, true);
+        return pull();
+      }
+      var error = errorOf(xhr.responseText);
+      if (xhr.status === 404) return revoke();
+      if (xhr.status === 429 || /too many/.test(error)) {
+        // Throttled: wait a little and send it again, the person need not do anything.
+        entry.timer = setTimeout(function () {
+          attempt(entry);
+        }, 2000);
+        return;
+      }
+      if (xhr.status >= 500) return later(entry);
+      finish(entry, false, T.failed + (error || xhr.status));
+    };
+    xhr.onerror = xhr.ontimeout = function () {
+      entry.xhr = null;
+      later(entry);
+      updateBanner();
+    };
+    xhr.send(JSON.stringify(entry.cmd));
+  }
+
+  function errorOf(text) {
     try {
-      error = JSON.parse(text).error || "";
+      return JSON.parse(text).error || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function onAck(message) {
+    var entry = pending[message.id];
+    if (!entry) return;
+    if (message.ok) return finish(entry, true);
+    if (/too many/.test(message.error || "")) {
+      clearTimeout(entry.ackTimer);
+      entry.timer = setTimeout(function () {
+        attempt(entry);
+      }, 2000);
+      return;
+    }
+    finish(entry, false, T.failed + (message.error || "?"));
+  }
+
+  /** The commands that did not get through yet are sent again at once (the socket came back, the network came back). */
+  function flush() {
+    for (var cid in pending) attempt(pending[cid]);
+  }
+
+  function revoke() {
+    if (dead) return;
+    dead = true;
+    for (var cid in pending) finish(pending[cid], false);
+    toast(T.revoked);
+    var b = $("offline");
+    b.textContent = T.revoked;
+    b.style.display = "block";
+    var buttons = document.querySelectorAll("button");
+    for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true;
+    try {
+      if (ws) ws.close();
     } catch (e) {}
-    toast(/too many/.test(error) ? T.tooMany : T.failed + (error || "?"));
   }
 
   // ----------------------------------------------------------------------------------------------------- rendering
@@ -140,48 +273,71 @@
       var top = el("div", "top");
       var name = el("div", "name");
       name.appendChild(el("b", "", layer.name));
-      if ((FORMATS[layer.format] || layer.format) !== layer.name) name.appendChild(el("small", "", FORMATS[layer.format] || layer.format));
+      var format = FORMATS[layer.format] || layer.format;
+      if (format !== layer.name) name.appendChild(el("small", "", format));
       var chip = el("span", "chip", "");
-      var sw = el("button", "switch");
-      sw.setAttribute("role", "switch");
-      sw.setAttribute("aria-label", T.active + ": " + layer.name);
-      sw.onclick = function () {
-        send({ cmd: "toggle", layerId: layer.id });
-      };
+      chip.setAttribute("aria-live", "polite");
       top.appendChild(name);
       top.appendChild(chip);
-      top.appendChild(sw);
       card.appendChild(top);
-      var actions = el("div", "actions");
-      var show = el("button", "primary", T.show);
-      show.onclick = function () {
-        send({ cmd: "show", layerId: layer.id });
+
+      // One big button does the thing people want most: put it on air, or take it off.
+      var main = el("button", "main primary", T.show);
+      main.onclick = function () {
+        send(main.dataset.act === "hide" ? { cmd: "hide", layerId: layer.id } : { cmd: "show", layerId: layer.id });
       };
-      var hide = el("button", "", T.hide);
-      hide.onclick = function () {
-        send({ cmd: "hide", layerId: layer.id });
-      };
-      actions.appendChild(show);
-      actions.appendChild(hide);
+      card.appendChild(main);
+
+      var sw = null;
+      var autoLabel = null;
+      if (layer.mode !== "manual") {
+        // The switch is "does it follow its schedule": on = it appears by itself, off = it never appears.
+        var row = el("div", "autorow");
+        sw = el("button", "switch");
+        sw.setAttribute("role", "switch");
+        sw.setAttribute("aria-label", T.auto + ": " + layer.name);
+        sw.onclick = function () {
+          send({ cmd: "toggle", layerId: layer.id, enabled: sw.getAttribute("aria-checked") !== "true" });
+        };
+        autoLabel = el("span", "autolabel", T.auto);
+        row.appendChild(sw);
+        row.appendChild(autoLabel);
+        card.appendChild(row);
+      }
+
+      var skip = null;
       if (layer.slides.length > 1 || layer.mode === "recurring" || layer.mode === "cycle") {
-        var skip = el("button", "", T.skip);
+        skip = el("button", "skip", T.skip);
         skip.onclick = function () {
           send({ cmd: "next", layerId: layer.id });
         };
-        actions.appendChild(skip);
+        card.appendChild(skip);
       }
-      card.appendChild(actions);
+
       var inputs = {};
       layer.texts.forEach(function (t) {
-        var row = el("div", "text");
+        var wrap = el("div", "textbox");
+        wrap.appendChild(el("span", "textlabel", T.textLabel));
+        var row2 = el("div", "text");
         var input = el("input");
         input.type = "text";
         input.maxLength = 500;
-        input.setAttribute("aria-label", T.text);
+        input.setAttribute("aria-label", T.textLabel + ": " + layer.name);
         var apply = el("button", "", T.apply);
         var go = function () {
-          send({ cmd: "text", layerId: layer.id, zoneId: t.zoneId, text: input.value });
-          input.dataset.dirty = "";
+          var value = input.value;
+          apply.disabled = true;
+          apply.textContent = T.sending;
+          send({ cmd: "text", layerId: layer.id, zoneId: t.zoneId, text: value }, function (ok) {
+            apply.disabled = false;
+            if (ok) {
+              if (input.value === value) input.dataset.dirty = "";
+              apply.textContent = T.applied;
+              setTimeout(function () {
+                apply.textContent = T.apply;
+              }, 1500);
+            } else apply.textContent = T.apply;
+          });
         };
         apply.onclick = go;
         input.onkeydown = function (e) {
@@ -190,88 +346,194 @@
         input.oninput = function () {
           input.dataset.dirty = "1";
         };
-        row.appendChild(input);
-        row.appendChild(apply);
-        card.appendChild(row);
+        row2.appendChild(input);
+        row2.appendChild(apply);
+        wrap.appendChild(row2);
+        card.appendChild(wrap);
         inputs[t.zoneId] = input;
       });
       box.appendChild(card);
-      els.layers[layer.id] = { card: card, chip: chip, sw: sw, show: show, hide: hide, inputs: inputs };
+      els.layers[layer.id] = { card: card, chip: chip, sw: sw, autoLabel: autoLabel, main: main, skip: skip, inputs: inputs, id: layer.id };
     });
     built = structureKey(v);
+  }
+
+  /** Layers with a command in flight show "Enviando…" and cannot be pressed twice. */
+  function markBusy() {
+    var busy = {};
+    for (var cid in pending) busy[pending[cid].cmd.layerId || "*"] = true;
+    for (var id in els.layers) {
+      var ui = els.layers[id];
+      var on = !!(busy[id] || busy["*"]);
+      ui.card.className = ui.card.className.replace(/ busy/g, "") + (on ? " busy" : "");
+      ui.main.disabled = on || dead;
+      if (on) ui.main.textContent = T.sending;
+      else if (view) refreshLayer(ui, serverNow());
+    }
+  }
+
+  function refreshLayer(ui, now) {
+    var layer = null;
+    for (var i = 0; i < view.layers.length; i++) if (view.layers[i].id === ui.id) layer = view.layers[i];
+    if (!layer) return;
+    var def = { timing: layer.timing, slides: layer.slides };
+    var v = core.layerView(def, layer.state, now);
+    var onAir = layer.state.enabled && v.visible;
+    var label, cls;
+    if (onAir) {
+      label = T.on;
+      cls = "chip live";
+    } else if (!layer.state.enabled && layer.mode !== "manual") {
+      label = T.off;
+      cls = "chip";
+    } else {
+      var next = core.nextChange(def, layer.state, now);
+      label = next === null ? T.hidden : T.next + clock(next - now);
+      cls = "chip wait";
+      if (layer.mode === "manual") {
+        label = T.hidden;
+        cls = "chip";
+      }
+    }
+    ui.chip.textContent = label;
+    ui.chip.className = cls;
+    if (ui.sw) {
+      ui.sw.setAttribute("aria-checked", layer.state.enabled ? "true" : "false");
+      ui.autoLabel.textContent = layer.state.enabled ? T.auto : T.autoOff;
+    }
+    var act = onAir ? "hide" : "show";
+    ui.main.dataset.act = act;
+    ui.main.textContent = onAir ? T.hide : T.show;
+    ui.main.className = "main " + (onAir ? "" : "primary");
+    ui.card.className = "layer" + (onAir ? " live" : "") + (ui.card.className.indexOf(" busy") >= 0 ? " busy" : "");
+    layer.texts.forEach(function (t) {
+      var input = ui.inputs[t.zoneId];
+      if (input && document.activeElement !== input && !input.dataset.dirty) input.value = t.text;
+    });
   }
 
   /** The parts that change with time and with commands: chips, countdowns, switches, scene highlight, texts that nobody is typing. */
   function refresh() {
     if (!view || !els.layers) return;
     var now = serverNow();
-    view.layers.forEach(function (layer) {
-      var ui = els.layers[layer.id];
-      if (!ui) return;
-      var def = { timing: layer.timing, slides: layer.slides };
-      var v = core.layerView(def, layer.state, now);
-      ui.sw.setAttribute("aria-checked", layer.state.enabled ? "true" : "false");
-      var label, cls;
-      if (!layer.state.enabled) {
-        label = T.off;
-        cls = "chip";
-      } else if (v.visible) {
-        label = T.on;
-        cls = "chip live";
-      } else {
-        var next = core.nextChange(def, layer.state, now);
-        label = next === null ? T.hidden : T.next + clock(next - now);
-        cls = "chip wait";
-      }
-      ui.chip.textContent = label;
-      ui.chip.className = cls;
-      ui.hide.disabled = !v.visible;
-      ui.card.className = "layer" + (layer.state.enabled && v.visible ? " live" : "");
-      layer.texts.forEach(function (t) {
-        var input = ui.inputs[t.zoneId];
-        if (input && document.activeElement !== input && !input.dataset.dirty) input.value = t.text;
-      });
-    });
-    for (var id in els.scenes) els.scenes[id].className = "scene" + (view.scene === id ? " active" : "");
+    for (var id in els.layers) {
+      var ui = els.layers[id];
+      if (ui.card.className.indexOf(" busy") < 0) refreshLayer(ui, now);
+    }
+    for (var sid in els.scenes) els.scenes[sid].className = "scene" + (view.scene === sid ? " active" : "");
   }
 
   function onState(next) {
     view = next;
     offset = next.now - Date.now();
+    gotState = Date.now();
     if (structureKey(next) !== built) build(next);
     refresh();
+    markBusy();
   }
 
-  // ------------------------------------------------------------------------------------------------ the live channel
-
-  function setConn(on) {
-    var d = $("dot");
-    d.className = on ? "conn on" : "conn";
-    d.textContent = on ? "En vivo" : "Reconectando…";
-    $("offline").style.display = on ? "none" : "block";
-  }
-
+  // "Hide everything" asks twice: one stray tap must not take the sponsors off the air.
+  var hideAllTimer = null;
   $("hideAll").onclick = function () {
-    if (!view) return;
+    var b = $("hideAll");
+    if (!view || dead) return;
+    if (!hideAllTimer) {
+      b.textContent = T.confirmHideAll;
+      b.className = "armed";
+      hideAllTimer = setTimeout(resetHideAll, 3000);
+      return;
+    }
+    resetHideAll();
     var now = serverNow();
     view.layers.forEach(function (layer) {
       var v = core.layerView({ timing: layer.timing, slides: layer.slides }, layer.state, now);
       if (layer.state.enabled && v.visible) send({ cmd: "hide", layerId: layer.id });
     });
   };
+  function resetHideAll() {
+    clearTimeout(hideAllTimer);
+    hideAllTimer = null;
+    var b = $("hideAll");
+    b.textContent = T.hideAll;
+    b.className = "";
+  }
+
+  // ------------------------------------------------------------------------------------------------ the live channel
+  //
+  // The socket is the fast road; plain HTTP polling is the road that always works. The page shows which one it is on and never
+  // blocks: a half-dead socket (no messages for a while, even though the phone thinks it is connected) is dropped and replaced.
+
+  var connectTimer = null;
+  var lastMessage = 0;
+  var lastPullOk = 0;
+  var lastPullFail = 0;
+  var gotState = 0;
+
+  /** The plain HTTP road worked lately and its last try did not fail. */
+  function pullWorks() {
+    return lastPullOk > lastPullFail && Date.now() - lastPullOk < 12000 * SCALE;
+  }
+
+  function setConn() {
+    var open = !!(ws && ws.readyState === 1);
+    var d = $("dot");
+    var fresh = pullWorks();
+    if (open) {
+      d.className = "conn on";
+      d.textContent = T.live;
+    } else if (fresh) {
+      d.className = "conn";
+      d.textContent = T.slow;
+    } else {
+      d.className = "conn off";
+      d.textContent = T.reconnecting;
+    }
+    updateBanner();
+  }
+
+  function updateBanner() {
+    if (dead) return;
+    var open = !!(ws && ws.readyState === 1);
+    var fresh = pullWorks();
+    var b = $("offline");
+    if (open) {
+      b.style.display = "none";
+      return;
+    }
+    b.style.display = "block";
+    if (!fresh) b.textContent = pendingCount ? T.offlinePending.replace("{n}", pendingCount) : T.offlineNone;
+    else b.textContent = T.slowMode;
+  }
 
   function connect() {
+    clearTimeout(connectTimer);
+    if (dead) return;
+    if (ws && ws.readyState <= 1) return;
     var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/overlay?key=" + encodeURIComponent(key);
+    var socket;
     try {
-      ws = new WebSocket(url);
+      socket = new WebSocket(url);
     } catch (e) {
       return retry();
     }
-    ws.onopen = function () {
+    ws = socket;
+    // A connection that never finishes (a captive portal, a very bad signal) is dropped after 10 s so the next try can start.
+    var opening = setTimeout(function () {
+      if (socket.readyState === 0) {
+        try {
+          socket.close();
+        } catch (e) {}
+      }
+    }, 10000);
+    socket.onopen = function () {
+      clearTimeout(opening);
       attempts = 0;
-      setConn(true);
+      lastMessage = Date.now();
+      setConn();
+      flush();
     };
-    ws.onmessage = function (event) {
+    socket.onmessage = function (event) {
+      lastMessage = Date.now();
       var message;
       try {
         message = JSON.parse(event.data);
@@ -279,43 +541,94 @@
         return;
       }
       if (message.type === "state") onState(message.view);
-      if (message.type === "ack" && !message.ok) fail(JSON.stringify({ error: message.error }));
+      if (message.type === "ack") onAck(message);
     };
-    ws.onclose = function (event) {
-      ws = null;
-      setConn(false);
-      if (event && event.code === 1008) toast(T.revoked);
+    socket.onclose = function (event) {
+      clearTimeout(opening);
+      if (ws === socket) ws = null;
+      setConn();
+      if (event && event.code === 1008) return revoke();
       retry();
     };
-    ws.onerror = function () {
+    socket.onerror = function () {
       try {
-        ws.close();
+        socket.close();
       } catch (e) {}
     };
   }
 
   function retry() {
+    if (dead) return;
     attempts += 1;
-    setTimeout(connect, Math.min(30000, 1000 * Math.pow(2, Math.min(attempts, 5))));
+    clearTimeout(connectTimer);
+    connectTimer = setTimeout(connect, Math.min(15000, 600 * Math.pow(2, Math.min(attempts, 5))));
   }
 
   function pull() {
+    if (dead) return;
     var xhr = new XMLHttpRequest();
     xhr.open("GET", "/c/" + encodeURIComponent(key) + "/state");
+    xhr.timeout = 8000;
     xhr.onload = function () {
-      if (xhr.status === 200) {
-        try {
-          onState(JSON.parse(xhr.responseText));
-        } catch (e) {}
-      }
+      if (xhr.status === 404) return revoke();
+      if (xhr.status !== 200) return;
+      lastPullOk = Date.now();
+      try {
+        onState(JSON.parse(xhr.responseText));
+      } catch (e) {}
+      setConn();
+    };
+    xhr.onerror = xhr.ontimeout = function () {
+      lastPullFail = Date.now();
+      setConn();
     };
     xhr.send();
   }
 
+  /** Everything that can go wrong quietly is checked here, every 4 s. */
+  function watchdog() {
+    var now = Date.now();
+    if (ws && ws.readyState === 1) {
+      // Alive means we heard something lately. The server answers "sync" with the full state, so silence is a real sign.
+      if (now - lastMessage > 35000 * SCALE) {
+        try {
+          ws.close();
+        } catch (e) {}
+      } else if (now - lastMessage > 12000 * SCALE) {
+        try {
+          ws.send(JSON.stringify({ type: "sync" }));
+        } catch (e) {}
+      }
+    } else {
+      pull();
+      if (!ws && !connectTimer) connect();
+    }
+    if (!gotState && now - started > 10000) $("layers").firstChild.textContent = T.loadFailed;
+    setConn();
+  }
+
+  var started = Date.now();
+  window.addEventListener("online", function () {
+    attempts = 0;
+    connect();
+    pull();
+    flush();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) return;
+    // Coming back to the page (the phone was locked): the socket is probably dead and what is shown is old.
+    attempts = 0;
+    if (ws && ws.readyState === 1) {
+      try {
+        ws.send(JSON.stringify({ type: "sync" }));
+      } catch (e) {}
+    } else connect();
+    pull();
+    flush();
+  });
+
   setInterval(refresh, 500);
-  setInterval(function () {
-    if (!ws || ws.readyState !== 1) pull();
-  }, 5000);
+  setInterval(watchdog, 4000 * SCALE);
   connect();
   pull();
 })();

@@ -284,7 +284,7 @@
    * Applies one control command to `overlay.live`. Returns { ok, live, config } or { ok: false, error }.
    *   live   = the live state changed (everybody must be told)
    *   config = a text was edited (the stored overlay changed, so it must be saved)
-   * Commands: toggle, show, hide, next, reset, scene, text.
+   * Commands: toggle, show, hide (switches a scheduled layer off), next, reset, scene, text.
    */
   function applyCommand(overlay, cmd, now) {
     if (!cmd || typeof cmd !== "object" || typeof cmd.cmd !== "string") return { ok: false, error: "a command is required" };
@@ -330,6 +330,9 @@
     }
     if (cmd.cmd === "hide") {
       state.triggeredAt = null;
+      // A layer that is on air because of its schedule has nothing "triggered" to take away: hiding it means switching it off,
+      // otherwise the button would do nothing. (A manual layer is on air only because it was shown, so it just goes.)
+      if (target.timing.mode !== "manual") state.enabled = false;
       return { ok: true, live: true, config: false };
     }
     if (cmd.cmd === "next") {

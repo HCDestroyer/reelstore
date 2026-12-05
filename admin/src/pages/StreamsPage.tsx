@@ -111,7 +111,7 @@ export function StreamsPage() {
                       <Pencil size={16} aria-hidden />
                       {t.streams.edit}
                     </Button>
-                    <Button size="sm" variant="ghost" aria-label={`${t.streams.delete}: ${s.name}`} onPress={() => { setTarget(s); del.open(); }}>
+                    <Button size="sm" variant="danger-soft" aria-label={`${t.streams.delete}: ${s.name}`} onPress={() => { setTarget(s); del.open(); }}>
                       <Trash2 size={16} aria-hidden />
                     </Button>
                   </>
