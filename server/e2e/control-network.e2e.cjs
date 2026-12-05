@@ -203,6 +203,25 @@ async function main() {
   check(await until(async () => (await page.locator(".layer").count()) === 3, 20000), "if the first loads fail the page keeps trying and shows the layers when one gets through");
   await ctx10.close();
 
+  // ---------------------------------------------------------------------------------------------------- 11. a closed calendar is told, with when it opens
+  const offset = 0;
+  const nowMin = Math.floor((Date.now() % 86_400_000) / 60_000);
+  const startMin = (nowMin + 120) % 1440; // opens in two hours (UTC)
+  const sch = { layer: layer("late", "always", [zone("r", "box", 0, 0, 20, 20, { bg: "#0000ff" })], [slide("a", 5000)]), };
+  sch.layer.schedule = { from: null, to: null, days: [], daily: { start: startMin, end: (startMin + 60) % 1440 || 1440 }, utcOffsetMin: offset };
+  const ended = layer("ended", "always", [zone("r", "box", 0, 0, 20, 20, { bg: "#00ff00" })], [slide("a", 5000)]);
+  ended.schedule = { from: null, to: Date.now() - 60_000, days: [], daily: null, utcOffsetMin: 0 };
+  o = await api("overlays", "POST", { name: "Calendario", layers: [sch.layer, ended] });
+  page = await open(o);
+  await until(async () => (await conn(page)) === "En vivo");
+  const chip = (i) => page.locator(".layer").nth(i).locator(".chip");
+  check(await until(async () => /^Fuera de horario · abre (mañana )?\d\d:\d\d$/.test(await chip(0).textContent())), "a layer whose calendar is closed says when it opens");
+  check(await until(async () => (await chip(1).textContent()) === "Fuera de horario"), "and one whose calendar ended says only that");
+  check((await page.locator(".layer").first().locator(".main").textContent()) === "Mostrar ahora", "its button still offers Mostrar ahora (a person's order ignores the calendar)");
+  await page.locator(".layer").first().locator(".main").click();
+  check(await until(async () => (await chip(0).textContent()) === "En pantalla"), "and pressing it puts the layer on air");
+  await page.context().close();
+
   await browser.close();
   await app.close?.();
   rmSync(work, { recursive: true, force: true });

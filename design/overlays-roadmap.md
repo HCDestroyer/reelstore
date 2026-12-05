@@ -1,5 +1,7 @@
 # Overlays: siguiente fase (plan)
 
+**Estado**: 0 (página de prueba y guía), 1 (enlaces de disparo), 2 (informe) y 3 (calendario) hechos, con pruebas. Pendiente real: probar en OBS, Camerafi Live, Prism Live y Switcher Studio con `design/overlays-testing.md`.
+
 Orden acordado: 0 probar en las apps reales · 1 enlaces de disparo · 2 informe de emisión · 3 programación por calendario.
 
 ## 0. Probar con las apps reales

@@ -95,6 +95,17 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await editor.getByRole("button", { name: /Modo/ }).first().click();
   await page.getByRole("option", { name: "Siempre", exact: true }).click();
 
+  // The calendar: open since 2020, so the checks below still see the layer; days and the daily window are tried and put back.
+  const schedule = editor.getByTestId("schedule");
+  await schedule.getByRole("switch", { name: "Limitar a un calendario" }).click({ force: true });
+  await schedule.getByLabel("Desde").fill("2020-01-01T00:00");
+  const monday = schedule.getByRole("button", { name: "Lunes" });
+  await monday.click();
+  check((await monday.getAttribute("aria-pressed")) === "true" && /lun/.test(await schedule.getByTestId("schedule-summary").textContent()), "a weekday is chosen and the summary says so");
+  await monday.click();
+  check((await monday.getAttribute("aria-pressed")) === "false", "and chosen again it is cleared");
+  check(/desde 2020-01-01 00:00/.test(await schedule.getByTestId("schedule-summary").textContent()), "the summary names the start date on the calendar's own clock");
+
   // Drag the zone with the mouse, resize it with a handle.
   const canvas = editor.locator("[aria-label=Zonas]").first();
   const zone = canvas.locator("[data-zone=brand]");
@@ -137,6 +148,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const logoZone = saved.layers[0].zones.find((z) => z.id === "brand");
   check(Math.abs(logoZone.x - 22) < 3, `the position chosen with the mouse was saved (x ${logoZone.x}%, it started at 2%)`);
   check(logoZone.content?.type === "sponsor", "and the sponsor chosen for the zone");
+  check(saved.layers[0].schedule && typeof saved.layers[0].schedule.from === "number" && saved.layers[0].schedule.to === null && saved.layers[0].schedule.days.length === 0, "the calendar was saved with the layer");
 
   // -------------------------------------------------------------------------------------------------- the links
   await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Enlaces" }).click();

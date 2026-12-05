@@ -280,6 +280,21 @@ async function main() {
   check(await until(async () => !(await onScreen(page, "box")), 12_000), "a deleted overlay disappears from the page");
   await page.context().close();
 
+  // ------------------------------------------------------------------------------------------------ calendar schedule on the output page
+  const closedCalendar = { from: null, to: Date.now() - 60_000, days: [], daily: null, utcOffsetMin: 0 };
+  const scheduled = layer("cal", "always", [zone("r", "box", 0, 0, 20, 20, { bg: "#ff00ff" })], [slide("a", 5000)], {}, fade(100));
+  scheduled.schedule = closedCalendar;
+  const openLayer = layer("open", "always", [zone("r", "box", 50, 0, 20, 20, { bg: "#00ffff" })], [slide("a", 5000)], {}, fade(100));
+  openLayer.schedule = { from: Date.now() - 60_000, to: null, days: [], daily: null, utcOffsetMin: 0 };
+  const oc = await api("overlays", "POST", { name: "Calendario", layers: [scheduled, openLayer] });
+  const calOut = await open(`${base}/o/${oc.outKey}`);
+  check(await until(() => onScreen(calOut, "open")), "a layer whose calendar is open is drawn");
+  await sleep(600);
+  check(!(await onScreen(calOut, "cal")), "a layer whose calendar is closed is not drawn");
+  await control(oc, { cmd: "show", layerId: "cal" });
+  check(await until(() => onScreen(calOut, "cal")), "but Show now draws it, whatever the calendar says");
+  await calOut.context().close();
+
   // The server goes away altogether: a schedule that is already running keeps going on its own.
   const o7 = await api("overlays", "POST", {
     name: "Sin servidor",

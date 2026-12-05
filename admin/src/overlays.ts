@@ -1,6 +1,6 @@
 // Pure logic of the overlay editor: what dragging does to a zone, the size of the L frame's window in pixels, the links, the checks
 // before saving. No React here, so it is tested on its own.
-import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone, OverlayTimeline } from "./types";
+import type { Overlay, OverlayDraft, OverlayLayer, OverlaySchedule, OverlayZone, OverlayTimeline } from "./types";
 
 export const MIN_ZONE = 1; // percent
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -133,7 +133,7 @@ export function baseProblem(base: string): "empty" | "invalid" | "local" | null 
 
 // -------------------------------------------------------------------------------------------------- checks and display
 
-export type DraftProblem = "name" | "layerName" | "noSlides" | "duration" | "everyShort" | "tooMany" | null;
+export type DraftProblem = "name" | "layerName" | "noSlides" | "duration" | "everyShort" | "tooMany" | "scheduleRange" | "scheduleDaily" | null;
 
 /** The first thing wrong with a draft before it is sent (the server validates again; this saves a round trip and says it in Spanish). */
 export function draftProblem(draft: OverlayDraft): DraftProblem {
@@ -148,8 +148,73 @@ export function draftProblem(draft: OverlayDraft): DraftProblem {
       if (!Number.isInteger(d) || d < 0 || d > 3_600_000 || (d !== 0 && d < 1000) || (d === 0 && !lastOfManual)) return "duration";
     }
     if (layer.timing.mode === "recurring" && layer.slides.some((s) => s.durationMs > layer.timing.everyMs)) return "everyShort";
+    const sc = layer.schedule;
+    if (sc) {
+      if (sc.from !== null && sc.to !== null && sc.from >= sc.to) return "scheduleRange";
+      if (sc.daily && sc.daily.start === sc.daily.end) return "scheduleDaily";
+    }
   }
   return null;
+}
+
+// ------------------------------------------------------------------------------------------------------ calendar schedule
+
+export const browserOffsetMin = (): number => -new Date().getTimezoneOffset() || 0;
+
+export const emptySchedule = (utcOffsetMin = browserOffsetMin()): OverlaySchedule => ({ from: null, to: null, days: [], daily: null, utcOffsetMin });
+
+/** An epoch time as the value of a `datetime-local` input, on the schedule's own clock. */
+export const msToLocalInput = (ms: number | null, offsetMin: number): string => (ms === null ? "" : new Date(ms + offsetMin * 60_000).toISOString().slice(0, 16));
+
+/** The other way: what the input holds is a time on the schedule's clock; "" means no limit. Null when it is not a date. */
+export function localInputToMs(value: string, offsetMin: number): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+  const t = Date.parse(`${value}:00Z`);
+  return Number.isFinite(t) ? t - offsetMin * 60_000 : null;
+}
+
+/** Minutes since midnight as "HH:MM" for a `time` input (the end of the day, 1440, is "00:00"). */
+export const minutesToTime = (m: number): string => `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** "HH:MM" as minutes; as the end of a window, "00:00" is the end of the day. */
+export function timeToMinutes(value: string, asEnd = false): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!m) return null;
+  const minutes = Number(m[1]) * 60 + Number(m[2]);
+  return asEnd && minutes === 0 ? 1440 : minutes;
+}
+
+export const offsetLabel = (min: number): string => `UTC${min < 0 ? "−" : "+"}${String(Math.floor(Math.abs(min) / 60)).padStart(2, "0")}:${String(Math.abs(min) % 60).padStart(2, "0")}`;
+
+/** Every half hour from UTC−12:00 to UTC+14:00 (the offsets in use), plus the person's own if it is odd. */
+export function offsetOptions(current: number): number[] {
+  const list: number[] = [];
+  for (let m = -720; m <= 840; m += 30) list.push(m);
+  if (!list.includes(current)) list.push(current);
+  return list.sort((a, b) => a - b);
+}
+
+const DAY_NAMES = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+
+/** One line for a schedule: "lun a vie · 20:00–22:00 · desde 07/12/2026 20:00 · UTC−05:00". Empty when it limits nothing. */
+export function scheduleSummary(sc: OverlaySchedule | null | undefined): string {
+  if (!sc) return "";
+  const parts: string[] = [];
+  if (sc.days.length > 0 && sc.days.length < 7) {
+    const runs: string[] = [];
+    for (let i = 0; i < sc.days.length; ) {
+      let j = i;
+      while (j + 1 < sc.days.length && sc.days[j + 1] === sc.days[j]! + 1) j++;
+      runs.push(j - i >= 2 ? `${DAY_NAMES[sc.days[i]!]} a ${DAY_NAMES[sc.days[j]!]}` : sc.days.slice(i, j + 1).map((d) => DAY_NAMES[d]).join(", "));
+      i = j + 1;
+    }
+    parts.push(runs.join(", "));
+  }
+  if (sc.daily) parts.push(`${minutesToTime(sc.daily.start)}–${sc.daily.end === 1440 ? "24:00" : minutesToTime(sc.daily.end)}`);
+  const show = (ms: number) => msToLocalInput(ms, sc.utcOffsetMin).replace("T", " ");
+  if (sc.from !== null) parts.push(`desde ${show(sc.from)}`);
+  if (sc.to !== null) parts.push(`hasta ${show(sc.to)}`);
+  return parts.length ? `${parts.join(" · ")} · ${offsetLabel(sc.utcOffsetMin)}` : "";
 }
 
 /** "1 min 30 s" / "20 s" / "indefinida". */

@@ -266,6 +266,15 @@ export interface OverlayTransition {
   out: { type: OverlayTransitionType; durationMs: number };
 }
 
+/** When a layer may appear by itself: dates (epoch ms), weekdays (0 = Sunday), a daily window in minutes, on a fixed UTC offset. */
+export interface OverlaySchedule {
+  from: number | null;
+  to: number | null;
+  days: number[];
+  daily: { start: number; end: number } | null;
+  utcOffsetMin: number;
+}
+
 export interface OverlayLayer {
   id: string;
   name: string;
@@ -273,6 +282,7 @@ export interface OverlayLayer {
   zones: OverlayZone[];
   slides: OverlaySlide[];
   timing: OverlayTiming;
+  schedule?: OverlaySchedule | null;
   transition: OverlayTransition;
 }
 

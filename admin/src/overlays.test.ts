@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import { browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
 import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -176,5 +176,50 @@ describe("longDuration", () => {
     expect(longDuration(45_400)).toBe("45 s");
     expect(longDuration(725_000)).toBe("12 min 05 s");
     expect(longDuration(3 * 3_600_000 + 2 * 60_000 + 59_000)).toBe("3 h 02 min");
+  });
+});
+
+describe("calendar schedule helpers", () => {
+  it("turns a time on the schedule's own clock into an instant and back, in any zone", () => {
+    for (const off of [-300, 0, 330, 840, -840]) {
+      const ms = Date.UTC(2026, 11, 7, 20, 30);
+      const text = msToLocalInput(ms, off);
+      expect(localInputToMs(text, off)).toBe(ms);
+    }
+    expect(msToLocalInput(Date.UTC(2026, 11, 7, 20, 30), -300)).toBe("2026-12-07T15:30");
+    expect(msToLocalInput(null, 0)).toBe("");
+    expect(localInputToMs("", 0)).toBeNull();
+    expect(localInputToMs("mañana", 0)).toBeNull();
+  });
+  it("reads and writes the time of day, with 00:00 as the end of the day only for an end", () => {
+    expect(minutesToTime(20 * 60 + 5)).toBe("20:05");
+    expect(minutesToTime(1440)).toBe("00:00");
+    expect(timeToMinutes("22:30")).toBe(1350);
+    expect(timeToMinutes("00:00")).toBe(0);
+    expect(timeToMinutes("00:00", true)).toBe(1440);
+    expect(timeToMinutes("7:5")).toBeNull();
+  });
+  it("labels zones and offers every half hour plus an odd local one", () => {
+    expect(offsetLabel(-300)).toBe("UTC−05:00");
+    expect(offsetLabel(330)).toBe("UTC+05:30");
+    expect(offsetLabel(0)).toBe("UTC+00:00");
+    expect(offsetOptions(0).length).toBe(53);
+    expect(offsetOptions(345)).toContain(345);
+    expect(emptySchedule(-180)).toEqual({ from: null, to: null, days: [], daily: null, utcOffsetMin: -180 });
+    expect(typeof browserOffsetMin()).toBe("number");
+  });
+  it("summarises a schedule in one line, and says nothing when it limits nothing", () => {
+    expect(scheduleSummary(null)).toBe("");
+    expect(scheduleSummary(emptySchedule(0))).toBe("");
+    expect(scheduleSummary({ from: null, to: null, days: [1, 2, 3, 4, 5], daily: { start: 1200, end: 1320 }, utcOffsetMin: -300 })).toBe("lun a vie · 20:00–22:00 · UTC−05:00");
+    expect(scheduleSummary({ from: null, to: null, days: [0, 6], daily: { start: 600, end: 1440 }, utcOffsetMin: 0 })).toBe("dom, sáb · 10:00–24:00 · UTC+00:00");
+    expect(scheduleSummary({ from: Date.UTC(2026, 11, 7, 20, 0), to: null, days: [], daily: null, utcOffsetMin: 0 })).toBe("desde 2026-12-07 20:00 · UTC+00:00");
+  });
+  it("flags a schedule that cannot work before it is sent", () => {
+    const layer = (schedule: OverlayLayer["schedule"]) => ({ ...emptyOverlayDraft(), name: "x", layers: [{ id: "l", name: "L", format: "custom", zones: [], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "always", delayMs: 0, everyMs: 60_000, gapMs: 0 }, schedule }] }) as unknown as OverlayDraft;
+    expect(draftProblem(layer(null))).toBeNull();
+    expect(draftProblem(layer({ from: 10, to: 5, days: [], daily: null, utcOffsetMin: 0 }))).toBe("scheduleRange");
+    expect(draftProblem(layer({ from: null, to: null, days: [], daily: { start: 60, end: 60 }, utcOffsetMin: 0 }))).toBe("scheduleDaily");
+    expect(draftProblem(layer({ from: 5, to: 10, days: [], daily: { start: 60, end: 120 }, utcOffsetMin: 0 }))).toBeNull();
   });
 });

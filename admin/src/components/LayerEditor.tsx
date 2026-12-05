@@ -3,7 +3,7 @@ import { Button, Input, Label, Switch, TextField } from "@heroui/react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { mediaUrl } from "../api";
 import { fmt, t } from "../i18n/es";
-import { durationLabel, newId, toMs, toSeconds, windowPixels, zonePixels } from "../overlays";
+import { browserOffsetMin, durationLabel, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, toMs, toSeconds, windowPixels, zonePixels } from "../overlays";
 import {
   OVERLAY_TRANSITIONS,
   TIMING_MODES,
@@ -76,6 +76,87 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
         <span className="text-sm font-medium">{label}</span>
       </Switch.Content>
     </Switch>
+  );
+}
+
+function ScheduleForm({ schedule, onChange }: { schedule: NonNullable<OverlayLayer["schedule"]>; onChange: (s: NonNullable<OverlayLayer["schedule"]>) => void }) {
+  const off = schedule.utcOffsetMin;
+  const set = (change: Partial<typeof schedule>) => onChange({ ...schedule, ...change });
+  const summary = scheduleSummary(schedule);
+  return (
+    <div className="flex flex-col gap-4 rounded-lg bg-[var(--surface-secondary)] p-3">
+      <div className="flex flex-col gap-1">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <TextField value={msToLocalInput(schedule.from, off)} onChange={(v) => set({ from: v === "" ? null : (localInputToMs(v, off) ?? schedule.from) })}>
+            <Label>{t.overlays.scheduleFrom}</Label>
+            <Input type="datetime-local" />
+          </TextField>
+          <TextField value={msToLocalInput(schedule.to, off)} onChange={(v) => set({ to: v === "" ? null : (localInputToMs(v, off) ?? schedule.to) })}>
+            <Label>{t.overlays.scheduleTo}</Label>
+            <Input type="datetime-local" />
+          </TextField>
+        </div>
+        <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleDates}</p>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium" id="schedule-days">{t.overlays.scheduleDays}</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="schedule-days">
+          {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+            const on = schedule.days.includes(d);
+            return (
+              <Button
+                key={d}
+                size="sm"
+                variant={on ? "primary" : "secondary"}
+                isIconOnly
+                aria-pressed={on}
+                aria-label={t.overlays.scheduleDayNames[d]}
+                onPress={() => set({ days: (on ? schedule.days.filter((x) => x !== d) : [...schedule.days, d]).sort((a, b) => a - b) })}
+              >
+                {t.overlays.scheduleDayShort[d]}
+              </Button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleDaysHelp}</p>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Toggle label={t.overlays.scheduleDaily} value={!!schedule.daily} onChange={(on) => set({ daily: on ? { start: 20 * 60, end: 22 * 60 } : null })} />
+        {schedule.daily ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <TextField value={minutesToTime(schedule.daily.start)} onChange={(v) => { const m = timeToMinutes(v); if (m !== null && schedule.daily) set({ daily: { ...schedule.daily, start: m } }); }}>
+                <Label>{t.overlays.scheduleStart}</Label>
+                <Input type="time" />
+              </TextField>
+              <TextField value={minutesToTime(schedule.daily.end)} onChange={(v) => { const m = timeToMinutes(v, true); if (m !== null && schedule.daily) set({ daily: { ...schedule.daily, end: m } }); }}>
+                <Label>{t.overlays.scheduleEnd}</Label>
+                <Input type="time" />
+              </TextField>
+            </div>
+            <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleOvernight}</p>
+          </>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <SelectField<string>
+          label={t.overlays.scheduleZone}
+          value={String(off)}
+          options={[...new Set([...offsetOptions(off), browserOffsetMin()])].sort((a, b) => a - b).map((m) => ({ value: String(m), label: offsetLabel(m) }))}
+          onChange={(v) => {
+            // Moving the zone keeps the same wall-clock dates the person typed, not the same instants.
+            const next = Number(v);
+            const shift = (ms: number | null) => (ms === null ? null : ms + (off - next) * 60_000);
+            set({ utcOffsetMin: next, from: shift(schedule.from), to: shift(schedule.to) });
+          }}
+        />
+        <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleZoneHelp}</p>
+      </div>
+      {summary ? <p className="text-xs font-medium" data-testid="schedule-summary">{fmt(t.overlays.scheduleSummary, { text: summary })}</p> : null}
+    </div>
   );
 }
 
@@ -270,6 +351,16 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
           {timing.mode === "cycle" ? <NumField label={t.overlays.gap} value={toSeconds(timing.gapMs)} min={0} max={86_400} onChange={(s) => setTiming({ gapMs: toMs(s) })} /> : null}
         </div>
         {timing.mode === "recurring" && layer.slides.some((s) => s.durationMs > timing.everyMs) ? <p className="text-xs text-[var(--danger)]">{t.overlays.everyShort}</p> : null}
+      </section>
+
+      {/* ---- the calendar: when it may appear by itself */}
+      <section className="flex flex-col gap-3" data-testid="schedule">
+        <div>
+          <h4 className="text-base font-semibold">{t.overlays.scheduleTitle}</h4>
+          <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleHelp}</p>
+        </div>
+        <Toggle label={t.overlays.scheduleOn} value={!!layer.schedule} onChange={(on) => patch({ schedule: on ? emptySchedule() : null })} />
+        {layer.schedule ? <ScheduleForm schedule={layer.schedule} onChange={(schedule) => patch({ schedule })} /> : null}
       </section>
 
       {/* ---- the elements that take turns */}
