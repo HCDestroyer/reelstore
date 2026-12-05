@@ -240,6 +240,13 @@
 
   // ------------------------------------------------------------------------------------------------ the live channel
 
+  function setConn(on) {
+    var d = $("dot");
+    d.className = on ? "conn on" : "conn";
+    d.textContent = on ? "En vivo" : "Reconectando…";
+    $("offline").style.display = on ? "none" : "block";
+  }
+
   function connect() {
     var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/overlay?key=" + encodeURIComponent(key);
     try {
@@ -249,7 +256,7 @@
     }
     ws.onopen = function () {
       attempts = 0;
-      $("dot").className = "dot on";
+      setConn(true);
     };
     ws.onmessage = function (event) {
       var message;
@@ -263,7 +270,7 @@
     };
     ws.onclose = function (event) {
       ws = null;
-      $("dot").className = "dot";
+      setConn(false);
       if (event && event.code === 1008) toast(T.revoked);
       retry();
     };

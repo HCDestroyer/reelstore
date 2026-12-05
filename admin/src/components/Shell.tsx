@@ -47,7 +47,7 @@ const HUE: Record<Route, Hue> = {
   media: "contenido",
   carousels: "conexion",
   streams: "reproduccion",
-  overlays: "dispositivo",
+  overlays: "emision",
   screens: "dispositivo",
   groups: "seguridad",
   users: "seguridad",

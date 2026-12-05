@@ -247,6 +247,7 @@ export function parseSponsor(body, ctx) {
 
 // ------------------------------------------------------------------------------------------------------ the 7 formats
 
+/** Safe margin of the standard formats: nothing that is a logo or a card sits closer than this (percent) to the edge. Full-bleed bands are meant to touch it. */
 const dark = "#1f1f1f";
 const white = { color: "#ffffff", size: 4, weight: "normal", italic: false, align: "center", font: "serif" };
 const zone = (id, role, x, y, w, h, extra = {}) => ({ id, role, x, y, w, h, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -256,7 +257,7 @@ const slide = (durationMs) => ({ id: newId(), durationMs, contents: {} });
 const FORMATS = {
   "recurring-logo": () => ({
     name: "Logo recurrente",
-    zones: [zone("brand", "image", 2, 84, 14, 12)],
+    zones: [zone("brand", "image", 3.5, 84, 14, 12)],
     slides: [slide(10_000)],
     timing: { mode: "recurring", delayMs: 5000, everyMs: 60_000, gapMs: 0 },
     transition: defaultTransition("fade", 800),
@@ -292,9 +293,9 @@ const FORMATS = {
   "segment-sponsor": () => ({
     name: "Patrocinio de segmento",
     zones: [
-      zone("box", "box", 2, 78, 30, 14, { bg: dark, radius: 1 }),
-      zone("label", "text", 3, 79.5, 28, 4, { content: { type: "text", text: "Gracias a:" }, style: { ...white, align: "left", size: 3.2 } }),
-      zone("brand", "image", 3.5, 84, 27, 7),
+      zone("box", "box", 3.5, 78, 30, 14, { bg: dark, radius: 1 }),
+      zone("label", "text", 4.5, 79.5, 28, 4, { content: { type: "text", text: "Gracias a:" }, style: { ...white, align: "left", size: 3.2 } }),
+      zone("brand", "image", 5, 84, 27, 7),
     ],
     slides: [slide(5000)],
     timing: { mode: "manual", delayMs: 0, everyMs: 300_000, gapMs: 0 },

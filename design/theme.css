@@ -80,6 +80,8 @@
   --rs-dispositivo-tint: rgba(14, 165, 233, 0.14);
   --rs-seguridad: #c01540;
   --rs-seguridad-tint: rgba(244, 63, 94, 0.12);
+  --rs-emision: #0f766e;
+  --rs-emision-tint: rgba(20, 184, 166, 0.16);
 }
 
 .dark,
@@ -151,6 +153,8 @@
   --rs-dispositivo-tint: rgba(56, 189, 248, 0.16);
   --rs-seguridad: #fb7a92;
   --rs-seguridad-tint: rgba(251, 90, 119, 0.18);
+  --rs-emision: #2dd4bf;
+  --rs-emision-tint: rgba(45, 212, 191, 0.16);
 }
 
 :root {
