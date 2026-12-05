@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RsAlert } from "./rs/RsAlert";
 import { AlertDialog, Button, Chip, Input, Label, Switch, TextField, toast, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
 import { Copy, KeyRound } from "lucide-react";
 import { api, ApiError } from "../api";
@@ -113,8 +114,8 @@ function LinksBody({ state, overlay, onChanged }: Props) {
                 <Input placeholder="https://tv.midominio.com" inputMode="url" />
               </TextField>
               <p className="text-xs text-[var(--muted)]">{t.overlays.baseHelp}</p>
-              {problem ? <p className="text-xs text-[var(--danger)]">{problem === "local" ? t.overlays.baseLocal : problem === "empty" ? t.overlays.baseEmpty : t.overlays.baseInvalid}</p> : null}
-              {insecure ? <p className="text-xs text-[var(--warning)]">{t.overlays.baseHttp}</p> : null}
+              {problem ? <RsAlert kind={problem === "local" ? "warning" : "danger"} className="mt-2" title={problem === "local" ? t.overlays.baseLocal : problem === "empty" ? t.overlays.baseEmpty : t.overlays.baseInvalid} /> : null}
+              {insecure ? <RsAlert kind="warning" className="mt-2" title={t.overlays.baseHttp} /> : null}
             </div>
 
             <LinkRow label={t.overlays.outputLink} help={t.overlays.outputHelp} value={links.output} testId="link-output" />

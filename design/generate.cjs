@@ -87,6 +87,14 @@ files["design/generated/tokens.rs"] +=
   `\n}\n\n` +
   ["light", "dark"].map((m) => `pub const BRAND_${m.toUpperCase()}: Brand = Brand {\n` + Object.entries(brandColors(m)).map(([n, c]) => `    ${snake(n)}: [${c.join(", ")}],`).join("\n") + `\n};\n`).join("\n");
 
+// CSS for the stand-alone overlay control page (no build step, no HeroUI): every token as a custom property, light by default and
+// dark by the phone's own setting. Brand tokens get the `--rs-` prefix like in design/theme.css.
+const cssVars = (mode) =>
+  names.map((n) => `  --${n}: ${tokens.colors[mode][n]};`).join("\n") + "\n" +
+  Object.entries(tokens.brand[mode]).map(([n, v]) => `  --rs-${n}: ${v};`).join("\n");
+files["server/public/overlay/tokens.css"] =
+  `/* ${header} */\n:root {\n  color-scheme: light dark;\n${cssVars("light")}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${cssVars("dark").replace(/^/gm, "  ")}\n  }\n}\n`;
+
 let stale = 0;
 for (const [path, content] of Object.entries(files)) {
   const full = resolve(root, path);

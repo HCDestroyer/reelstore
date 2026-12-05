@@ -12,6 +12,8 @@ interface Props {
   onChange: (zones: OverlayZone[]) => void;
   /** Percent grid to snap to (0 = free). */
   snap: number;
+  /** Draw the safe-margin guide (3.5 % from every edge). */
+  margins?: boolean;
   /** A picture to show inside an image zone (the logo), or null. */
   thumb: (zone: OverlayZone) => string | null;
   /** The text a text zone would show. */
@@ -33,7 +35,7 @@ const HANDLES: { id: Handle; style: React.CSSProperties; cursor: string }[] = [
  * The canvas of a layer, drawn at any size: zones are rectangles in percent that can be dragged and resized with a pointer or a finger
  * (and nudged with the arrow keys). The checkerboard shows what is transparent.
  */
-export function OverlayCanvas({ canvas, zones, selectedId, onSelect, onChange, snap, thumb, textOf }: Props) {
+export function OverlayCanvas({ canvas, zones, selectedId, onSelect, onChange, snap, margins, thumb, textOf }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // The canvas is drawn at any size: a logo can be a few dozen pixels wide here, and its handles must not cover all of it.
@@ -95,6 +97,7 @@ export function OverlayCanvas({ canvas, zones, selectedId, onSelect, onChange, s
         backgroundSize: "20px 20px",
       }}
     >
+      {margins ? <div aria-hidden data-testid="safe-margins" className="pointer-events-none absolute inset-[3.5%] border border-dashed border-[var(--rs-emision)]" /> : null}
       {zones.map((zone) => {
         const selected = zone.id === selectedId;
         const picture = zone.role === "image" ? thumb(zone) : null;

@@ -71,5 +71,7 @@
     <color name="rs_dispositivo_tint">#240EA5E9</color>
     <color name="rs_seguridad">#FFC01540</color>
     <color name="rs_seguridad_tint">#1FF43F5E</color>
+    <color name="rs_emision">#FF0F766E</color>
+    <color name="rs_emision_tint">#2914B8A6</color>
     <color name="rs_on_warning">#FF2A1A00</color>
 </resources>

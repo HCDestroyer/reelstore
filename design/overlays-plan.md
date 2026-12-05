@@ -1,6 +1,6 @@
 # Overlays: plan de diseño
 
-Estado: **aprobado; hecho: tono `emision`, página de control (claro/oscuro, chip de conexión, aviso sin conexión, botones de 48 px), márgenes al 3,5 % en los formatos. Pendiente: `RsAlert` en los avisos del panel, guía de márgenes en el lienzo, `tokens.css` generado (hoy las variables van escritas en `control.html`, copiadas de `theme.css`)**. Rama `claude/overlays`. Parte del sistema «Cine» (`design/theme.css`, `design/ui/`) y no lo cambia salvo
+Estado: **aprobado y hecho**: tono `emision`, página de control (claro/oscuro, chip de conexión, aviso sin conexión, botones de 48 px, variables generadas en `server/public/overlay/tokens.css`), márgenes al 3,5 % en los formatos con guía en el lienzo, `RsAlert` en los avisos del panel. Rama `claude/overlays`. Parte del sistema «Cine» (`design/theme.css`, `design/ui/`) y no lo cambia salvo
 donde se dice (un tono nuevo y un archivo de variables para las páginas sueltas).
 
 ## 1. Para quién es cada superficie

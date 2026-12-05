@@ -90,6 +90,7 @@ interface Props {
 export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props) {
   const [selected, setSelected] = useState<string | null>(layer.zones[0]?.id ?? null);
   const [snap, setSnap] = useState(true);
+  const [margins, setMargins] = useState(false);
   const zone = layer.zones.find((z) => z.id === selected) ?? null;
   const patch = (change: Partial<OverlayLayer>) => onChange({ ...layer, ...change });
   const setZones = (zones: OverlayZone[]) => patch({ zones });
@@ -178,9 +179,10 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
           <h4 className="text-base font-semibold">{t.overlays.zonesTitle}</h4>
           <p className="text-xs text-[var(--muted)]">{t.overlays.zonesHelp}</p>
         </div>
-        <OverlayCanvas canvas={canvas} zones={layer.zones} selectedId={selected} onSelect={setSelected} onChange={setZones} snap={snap ? 1 : 0} thumb={thumb} textOf={textOf} />
+        <OverlayCanvas canvas={canvas} zones={layer.zones} selectedId={selected} onSelect={setSelected} onChange={setZones} snap={snap ? 1 : 0} margins={margins} thumb={thumb} textOf={textOf} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Toggle label={t.overlays.snap} value={snap} onChange={setSnap} />
+          <Toggle label={t.overlays.margins} value={margins} onChange={setMargins} />
           <div className="ml-auto flex flex-wrap gap-1.5">
             {layer.zones.map((z, i) => (
               <button

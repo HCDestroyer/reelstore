@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { RsAlert } from "./rs/RsAlert";
 import { Button, Input, Label, Switch, TextField, toast, type UseOverlayStateReturn } from "@heroui/react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
@@ -229,7 +230,7 @@ function EditorBody({ state, overlay, media, sponsors, groups, onSaved }: Props)
             ))}
           </section>
 
-          {submitted && problemText ? <p className="text-sm text-[var(--danger)]">{problemText}</p> : null}
+          {submitted && problemText ? <RsAlert kind="danger" title={problemText} /> : null}
         </div>
       </ResponsiveOverlay>
       {guard.dialog}

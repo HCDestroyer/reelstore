@@ -161,6 +161,7 @@ export const t = {
     zoneRadius: "Esquinas redondeadas",
     zoneOpacity: "Opacidad",
     snap: "Ajustar a la cuadrícula",
+    margins: "Mostrar márgenes seguros",
     nothing: "Ninguno",
     sponsorOption: "Patrocinador: {name}",
     imageOption: "Imagen: {name}",
