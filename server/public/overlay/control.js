@@ -77,6 +77,9 @@
 
   function send(cmd) {
     var id = ++seq;
+    try {
+      if (navigator.vibrate) navigator.vibrate(12);
+    } catch (e) {}
     if (ws && ws.readyState === 1) {
       ws.send(JSON.stringify({ type: "cmd", id: id, cmd: cmd }));
       return;
@@ -137,7 +140,7 @@
       var top = el("div", "top");
       var name = el("div", "name");
       name.appendChild(el("b", "", layer.name));
-      name.appendChild(el("small", "", FORMATS[layer.format] || layer.format));
+      if ((FORMATS[layer.format] || layer.format) !== layer.name) name.appendChild(el("small", "", FORMATS[layer.format] || layer.format));
       var chip = el("span", "chip", "");
       var sw = el("button", "switch");
       sw.setAttribute("role", "switch");
@@ -193,7 +196,7 @@
         inputs[t.zoneId] = input;
       });
       box.appendChild(card);
-      els.layers[layer.id] = { chip: chip, sw: sw, show: show, hide: hide, inputs: inputs };
+      els.layers[layer.id] = { card: card, chip: chip, sw: sw, show: show, hide: hide, inputs: inputs };
     });
     built = structureKey(v);
   }
@@ -223,6 +226,7 @@
       ui.chip.textContent = label;
       ui.chip.className = cls;
       ui.hide.disabled = !v.visible;
+      ui.card.className = "layer" + (layer.state.enabled && v.visible ? " live" : "");
       layer.texts.forEach(function (t) {
         var input = ui.inputs[t.zoneId];
         if (input && document.activeElement !== input && !input.dataset.dirty) input.value = t.text;
@@ -246,6 +250,15 @@
     d.textContent = on ? "En vivo" : "Reconectando…";
     $("offline").style.display = on ? "none" : "block";
   }
+
+  $("hideAll").onclick = function () {
+    if (!view) return;
+    var now = serverNow();
+    view.layers.forEach(function (layer) {
+      var v = core.layerView({ timing: layer.timing, slides: layer.slides }, layer.state, now);
+      if (layer.state.enabled && v.visible) send({ cmd: "hide", layerId: layer.id });
+    });
+  };
 
   function connect() {
     var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/overlay?key=" + encodeURIComponent(key);

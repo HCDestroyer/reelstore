@@ -11,17 +11,33 @@
 <style>
   /* Cine tokens (design/theme.css), light and dark by the phone's own setting. */
   /* The values come from /o/assets/tokens.css (generated from design/tokens.json); these are only the short names this page uses. */
-  :root { --bg: var(--background); --card: var(--surface); --line: var(--border); --text: var(--foreground); --accent-text: var(--rs-vivid-text); --accent-tint: var(--rs-vivid-tint); --ok-tint: var(--rs-estado-tint); --ok-text: var(--rs-estado); --ok: var(--success); --off: var(--muted); --warn-bg: var(--rs-warning-gradient); --warn-edge: var(--rs-warning-edge); --field: var(--field-background); }
+  :root { --bg: var(--background); --card: var(--surface); --line: var(--border); --text: var(--foreground); --accent-text: var(--rs-vivid-text); --accent-tint: var(--rs-vivid-tint); --ok-tint: var(--rs-estado-tint); --ok-text: var(--rs-estado); --ok: var(--success); --off: var(--muted); --warn-bg: var(--rs-warning-gradient); --warn-edge: var(--rs-warning-edge); --field: var(--field-background); --danger-text: var(--rs-seguridad); --danger-tint: var(--rs-seguridad-tint); }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
-  main { max-width: 680px; margin: 0 auto; padding: 14px 14px 80px; }
-  header { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 2; }
-  header h1 { flex: 1; margin: 0; font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
+  main { max-width: 1120px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 8px; position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 2; }
+  header h1 { flex: 1 1 10rem; margin: 0; font-size: clamp(18px, 4.5vw, 24px); min-width: 0; overflow-wrap: anywhere; }
   .conn { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--text); white-space: nowrap; flex: none; }
   .conn.on { background: var(--ok-tint); color: var(--ok-text); }
   #offline { display: none; margin: 0 0 12px; padding: 10px 12px; border-radius: 16px 16px 16px 6px; background: var(--warn-bg); border: 1px solid var(--warn-edge); font-size: 13px; }
   h2 { margin: 18px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
   .scenes { display: flex; flex-wrap: wrap; gap: 8px; }
+  #layers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
+  #layers .empty { grid-column: 1 / -1; }
+  #hideAll { min-height: 40px; color: var(--danger-text); background: var(--danger-tint); }
+  button { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  button:disabled { opacity: .45; cursor: default; }
+  .layer { transition: box-shadow .2s; }
+  .layer.live { box-shadow: 0 0 0 2px var(--ok), 0 8px 24px var(--ok-tint); }
+  @media (max-width: 600px) {
+    .scenes { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -14px; padding: 2px 14px 6px; scrollbar-width: none; }
+    .scenes::-webkit-scrollbar { display: none; }
+    .scenes button { flex: none; scroll-snap-align: start; }
+    .layer { padding: 12px; }
+    .actions button { flex: 1 1 30%; padding: 0 8px; }
+  }
+  @media (max-height: 480px) and (orientation: landscape) { header { position: static; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   button { font: inherit; font-weight: 600; color: var(--text); background: var(--default); border: 0; border-radius: 12px; min-height: 48px; padding: 0 16px; cursor: pointer; touch-action: manipulation; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:active { transform: scale(.98); }
@@ -43,12 +59,12 @@
   .text { margin-top: 12px; display: flex; gap: 8px; }
   .text input { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--text); padding: 0 12px; font: inherit; }
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
-  #toast { position: fixed; left: 14px; right: 14px; bottom: 18px; max-width: 652px; margin: 0 auto; background: var(--danger); color: #fff; padding: 12px 14px; border-radius: 12px; display: none; }
+  #toast { position: fixed; left: 14px; right: 14px; bottom: 18px; max-width: 652px; margin: 0 auto; background: var(--danger); bottom: calc(18px + env(safe-area-inset-bottom)); color: #fff; padding: 12px 14px; border-radius: 12px; display: none; }
 </style>
 </head>
 <body>
 <main>
-  <header><h1 id="title">Overlay</h1><span class="conn" id="dot" role="status">Reconectando…</span></header>
+  <header><h1 id="title">Overlay</h1><span class="conn" id="dot" role="status">Reconectando…</span><button id="hideAll" type="button">Ocultar todo</button></header>
   <p id="offline" role="status">Sin conexión: los cambios van por la red normal y pueden tardar.</p>
   <div id="scenesBox" hidden><h2>Escenas</h2><div class="scenes" id="scenes"></div></div>
   <h2>Capas</h2>
