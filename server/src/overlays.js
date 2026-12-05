@@ -133,6 +133,9 @@ export function createOverlays({ db, save }) {
           visible: view.visible,
           forced: view.forced,
           slide: view.slide,
+          // The control page works out what is on screen itself (it changes with time), from the same rules the output uses.
+          timing: layer.timing,
+          state,
           slides: layer.slides.map((s) => ({ id: s.id, durationMs: s.durationMs })),
           texts: layer.zones
             .filter((z) => z.role === "text")

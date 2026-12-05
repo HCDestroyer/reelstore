@@ -261,7 +261,15 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - **Media for the pages**: `GET /media/<file>?ov=<link>` serves a file **only if that overlay uses it** (directly or as a sponsor's logo); `Referrer-Policy: no-referrer`, private cache.
   A page draws texts with `textContent`, never as markup (a text can be anything a control link typed).
 - Tests: `server/test/overlay-core.test.js` (pure rules, oracle), `server/test/overlays.test.js` (API, links, scoping, sockets, second user, restart); mutate `byKey`/`mediaIdsOf`/
-  the role checks to see them fail. The pages (`server/public/overlay/`) and the panel are phases 2 and 3.
+  the role checks to see them fail.
+- **The pages** (`server/public/overlay/`, served by `serveOverlayPublic` in `app.js`, shared script `/o/assets/core.js` = `overlay-core.cjs`): `output.html/js` and `control.html/js` + `overlay.css`,
+  hand-written, no framework, no CDN, ES2015 (they run inside the streaming apps' browsers). The output keeps no state of its own: it **computes** what to show from the server's state and its
+  clock offset (a `show` window includes its own transitions: the way out starts `outMs` early; a hidden layer pre-loads its next slide 4 s ahead), reconnects forever with backoff, polls every
+  5 s while the socket is down and every 60 s as a safety net, and empties itself when its link stops being valid (close code 1008 / HTTP 404). Options: `?bg=RRGGBB` (chroma colour for apps
+  without transparency), `?fit=stretch`, `?debug=1`. The control page is mobile first (switches, scenes, show/hide/next, live text), works through the WebSocket and falls back to HTTP.
+  `server/e2e/overlay.e2e.cjs` (`npm run e2e` in `server/`, needs Playwright; ffmpeg optional) checks what is DRAWN in Chromium: real alpha of a screenshot, geometry, schedule, control from a
+  phone-sized page, markup shown as text, files only through the link, reconnection, a deleted overlay, a server that goes away. **Not verified**: OBS, Camerafi Live, Prism Live, Switcher
+  Studio (only Chromium here); video with transparency (WebM alpha) is not supported by those apps' engines in general.
 
 ## Screens, tokens and playlists
 

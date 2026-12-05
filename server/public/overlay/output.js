@@ -1,0 +1,401 @@
+/*
+ * The output page: what OBS, Camerafi Live, Prism Live, Switcher Studio... draw as a browser source.
+ *
+ * It keeps NO state of its own about what is on screen: the server says how the overlay is laid out and when each layer started,
+ * and this page works out, from its own clock corrected with the server's, what to show right now (OverlayCore, the same rules file
+ * the server tests). So several outputs agree, a reconnecting page picks up where it should be, and a page that lost the network
+ * keeps its cycle going.
+ *
+ * Plain ES2015 on purpose (no ?., no ??, no async, no modules): it runs inside whatever browser the streaming apps embed.
+ * Everything a person can type is put on the page with textContent, never as markup.
+ *
+ * URL options:  ?bg=00ff00   paint that colour (chroma key, for apps that cannot do transparency)
+ *               ?fit=stretch fill the window ignoring the canvas proportion (default: keep it, centred)
+ *               ?debug=1     small status badge, and the "window" zone of an L frame outlined
+ */
+(function () {
+  "use strict";
+
+  var core = window.OverlayCore;
+  var params = new URLSearchParams(location.search);
+  var key = decodeURIComponent(location.pathname.split("/")[2] || "");
+  var stage = document.getElementById("stage");
+  var debugEl = document.getElementById("debug");
+
+  var view = null; // the last state the server sent
+  var offset = 0; // server clock - this device's clock, in ms
+  var layers = {}; // id -> runtime
+  var order = [];
+  var ws = null;
+  var attempts = 0;
+  var status = "conectando";
+  var revoked = false;
+
+  var FONTS = { sans: "Helvetica, Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "'Courier New', monospace" };
+
+  var bg = params.get("bg");
+  if (bg && /^[0-9a-fA-F]{6}$/.test(bg)) document.body.style.background = "#" + bg;
+  if (params.get("debug") === "1") {
+    document.body.className += " debug";
+    debugEl.hidden = false;
+  }
+
+  function serverNow() {
+    return Date.now() + offset;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------- layout
+
+  var stageW = 0;
+  var stageH = 0;
+
+  /** Fits the canvas into the window (keeping its proportion, centred) and sizes everything that depends on pixels. */
+  function applyGeometry() {
+    if (!view) return;
+    var W = window.innerWidth;
+    var H = window.innerHeight;
+    var ratio = view.canvas.w / view.canvas.h;
+    var w = W;
+    var h = H;
+    if (params.get("fit") !== "stretch") {
+      if (W / H > ratio) w = H * ratio;
+      else h = W / ratio;
+    }
+    stageW = Math.round(w);
+    stageH = Math.round(h);
+    stage.style.width = stageW + "px";
+    stage.style.height = stageH + "px";
+    stage.style.left = Math.round((W - w) / 2) + "px";
+    stage.style.top = Math.round((H - h) / 2) + "px";
+    for (var i = 0; i < order.length; i++) {
+      var rt = layers[order[i]];
+      for (var z = 0; z < rt.def.zones.length; z++) {
+        var zone = rt.def.zones[z];
+        var el = rt.zoneEls[zone.id];
+        el.style.left = zone.x + "%";
+        el.style.top = zone.y + "%";
+        el.style.width = zone.w + "%";
+        el.style.height = zone.h + "%";
+        el.style.opacity = String(zone.opacity);
+        el.style.borderRadius = Math.round((zone.radius / 100) * Math.min((zone.w / 100) * stageW, (zone.h / 100) * stageH)) + "px";
+        if (zone.role === "text" && zone.style) el.style.fontSize = Math.max(1, Math.round((zone.style.size / 100) * stageH)) + "px";
+        if (zone.role === "window" && debugEl && !debugEl.hidden) el.title = Math.round((zone.w / 100) * view.canvas.w) + "x" + Math.round((zone.h / 100) * view.canvas.h);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------------- building
+
+  function layoutKey(def) {
+    return JSON.stringify({ z: def.zones, s: def.slides, t: def.timing, x: def.transition });
+  }
+
+  function buildLayer(def) {
+    var el = document.createElement("div");
+    el.className = "layer";
+    el.setAttribute("data-layer", def.id);
+    var zoneEls = {};
+    for (var i = 0; i < def.zones.length; i++) {
+      var zone = def.zones[i];
+      var z = document.createElement("div");
+      z.className = "zone " + zone.role;
+      if (zone.bg) z.style.background = zone.bg;
+      if (zone.role === "text" && zone.style) {
+        z.style.color = zone.style.color;
+        z.style.fontWeight = zone.style.weight;
+        z.style.fontStyle = zone.style.italic ? "italic" : "normal";
+        z.style.textAlign = zone.style.align;
+        z.style.fontFamily = FONTS[zone.style.font] || FONTS.sans;
+      }
+      zoneEls[zone.id] = z;
+      el.appendChild(z);
+    }
+    stage.appendChild(el);
+    return { id: def.id, def: def, key: layoutKey(def), el: el, zoneEls: zoneEls, shown: false, slide: null, suppress: null, hideTimer: null, rendered: null };
+  }
+
+  function destroyLayer(rt) {
+    clearTimeout(rt.hideTimer);
+    stopMedia(rt);
+    if (rt.el.parentNode) rt.el.parentNode.removeChild(rt.el);
+  }
+
+  function stopMedia(rt) {
+    var videos = rt.el.getElementsByTagName("video");
+    for (var i = 0; i < videos.length; i++) {
+      try {
+        videos[i].pause();
+        videos[i].removeAttribute("src");
+        videos[i].load();
+      } catch (e) {}
+    }
+  }
+
+  /** Puts the content of slide `idx` in the zones (hidden or not): images, videos (loaded, paused) and texts. */
+  function renderSlide(rt, idx) {
+    if (rt.rendered === idx) return;
+    stopMedia(rt);
+    var slide = rt.def.slides[idx];
+    for (var i = 0; i < rt.def.zones.length; i++) {
+      var zone = rt.def.zones[i];
+      var el = rt.zoneEls[zone.id];
+      while (el.firstChild) el.removeChild(el.firstChild);
+      var content = slide.contents[zone.id];
+      if (!content) continue;
+      if (content.type === "text") {
+        el.textContent = content.text; // never innerHTML
+      } else if (content.type === "image") {
+        var img = document.createElement("img");
+        img.alt = "";
+        img.draggable = false;
+        img.style.objectFit = zone.fit;
+        img.src = content.url;
+        el.appendChild(img);
+      } else if (content.type === "video") {
+        var video = document.createElement("video");
+        video.muted = true; // autoplay is only allowed without sound in the apps' browsers
+        video.setAttribute("playsinline", "");
+        video.setAttribute("webkit-playsinline", "");
+        video.preload = "auto";
+        video.loop = false;
+        video.style.objectFit = zone.fit;
+        video.src = content.url;
+        el.appendChild(video);
+      }
+    }
+    rt.rendered = idx;
+  }
+
+  // ------------------------------------------------------------------------------------------------------ animations
+
+  function transformOf(type) {
+    switch (type) {
+      case "slide-left":
+        return "translateX(-100%)";
+      case "slide-right":
+        return "translateX(100%)";
+      case "slide-up":
+        return "translateY(100%)";
+      case "slide-down":
+        return "translateY(-100%)";
+      case "zoom":
+        return "scale(0.9)";
+      default:
+        return "none";
+    }
+  }
+
+  function transitionCss(t) {
+    return t.type === "none" ? "none" : "opacity " + t.durationMs + "ms ease, transform " + t.durationMs + "ms ease";
+  }
+
+  function playVideos(rt) {
+    var videos = rt.el.getElementsByTagName("video");
+    for (var i = 0; i < videos.length; i++) {
+      try {
+        videos[i].currentTime = 0;
+        var p = videos[i].play();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  function show(rt, idx, animate) {
+    clearTimeout(rt.hideTimer);
+    renderSlide(rt, idx);
+    var t = rt.def.transition["in"];
+    var el = rt.el;
+    el.style.transition = "none";
+    el.style.visibility = "visible";
+    if (animate && t.type !== "none") {
+      el.style.opacity = "0";
+      el.style.transform = transformOf(t.type);
+      void el.offsetWidth; // the start position must be painted before the transition begins
+    }
+    el.style.transition = transitionCss(t);
+    el.style.opacity = "1";
+    el.style.transform = "none";
+    rt.shown = true;
+    rt.slide = idx;
+    playVideos(rt);
+  }
+
+  function hide(rt) {
+    if (!rt.shown) return;
+    var t = rt.def.transition.out;
+    var el = rt.el;
+    el.style.transition = transitionCss(t);
+    el.style.opacity = "0";
+    el.style.transform = transformOf(t.type);
+    rt.shown = false;
+    clearTimeout(rt.hideTimer);
+    rt.hideTimer = setTimeout(function () {
+      el.style.visibility = "hidden";
+      rt.rendered = null;
+      stopMedia(rt);
+    }, (t.type === "none" ? 0 : t.durationMs) + 60);
+  }
+
+  // ----------------------------------------------------------------------------------------------------------- loop
+
+  function tick() {
+    if (!view) return;
+    var now = serverNow();
+    for (var i = 0; i < order.length; i++) {
+      var rt = layers[order[i]];
+      var def = rt.def;
+      var layer = { timing: def.timing, slides: def.slides };
+      var v = revoked ? { visible: false } : core.layerView(layer, def.state, now);
+      var outMs = def.transition.out.type === "none" ? 0 : def.transition.out.durationMs;
+      var inMs = def.transition["in"].type === "none" ? 0 : def.transition["in"].durationMs;
+      // The window of a showing includes its own transitions: the way out starts early so it ends where the window ends.
+      var leaving = v.visible && v.until !== null && def.timing.mode !== "always" && now >= Math.max(v.since + inMs, v.until - outMs);
+      if (v.visible && !leaving && rt.suppress !== v.since) {
+        if (!rt.shown) show(rt, v.slide, !rt.redrawn);
+        else if (rt.slide !== v.slide) show(rt, v.slide, true); // the next slide of a layer that stays up
+        rt.redrawn = false;
+      } else {
+        if (leaving) rt.suppress = v.since; // do not bring this showing back during its last milliseconds
+        if (rt.shown) hide(rt);
+        // About to appear: load its pictures and videos now, so the first frame is not an empty box.
+        if (!rt.shown && !revoked && rt.el.style.visibility !== "visible") {
+          var next = core.nextChange(layer, def.state, now);
+          if (next !== null && next - now < 4000) {
+            var upcoming = core.layerView(layer, def.state, next + 1);
+            if (upcoming.visible) renderSlide(rt, upcoming.slide);
+          }
+        }
+      }
+    }
+    if (!debugEl.hidden) debugEl.textContent = status + " · rev " + (view.rev || 0) + " · reloj " + (offset >= 0 ? "+" : "") + offset + " ms";
+  }
+
+  /** A new state from the server: keep the layers whose layout did not change (so a switch does not make them blink). */
+  function onState(next) {
+    view = next;
+    offset = next.now - Date.now();
+    revoked = false;
+    var seen = {};
+    order = [];
+    for (var i = 0; i < next.layers.length; i++) {
+      var def = next.layers[i];
+      seen[def.id] = true;
+      order.push(def.id);
+      var rt = layers[def.id];
+      var wasShown = rt ? rt.shown : false;
+      if (rt && rt.key !== layoutKey(def)) {
+        destroyLayer(rt);
+        rt = null;
+      }
+      if (!rt) {
+        rt = buildLayer(def);
+        layers[def.id] = rt;
+        // An edit while the layer was on screen redraws it in place, without a new entrance.
+        rt.redrawn = wasShown;
+      }
+      rt.def = def; // the live state travels with the definition
+    }
+    for (var id in layers) {
+      if (!seen[id]) {
+        destroyLayer(layers[id]);
+        delete layers[id];
+      }
+    }
+    applyGeometry();
+    preloadImages(next);
+    tick();
+  }
+
+  var preloaded = {};
+  function preloadImages(v) {
+    var count = 0;
+    for (var i = 0; i < v.layers.length && count < 60; i++) {
+      for (var s = 0; s < v.layers[i].slides.length; s++) {
+        var contents = v.layers[i].slides[s].contents;
+        for (var zone in contents) {
+          var c = contents[zone];
+          if (c && c.type === "image" && !preloaded[c.url]) {
+            preloaded[c.url] = new Image();
+            preloaded[c.url].src = c.url;
+            count++;
+          }
+        }
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------------------------------------- the live channel
+
+  function setStatus(text) {
+    status = text;
+  }
+
+  function connect() {
+    var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/overlay?key=" + encodeURIComponent(key);
+    try {
+      ws = new WebSocket(url);
+    } catch (e) {
+      return retry();
+    }
+    ws.onopen = function () {
+      attempts = 0;
+      setStatus("conectado");
+    };
+    ws.onmessage = function (event) {
+      var message;
+      try {
+        message = JSON.parse(event.data);
+      } catch (e) {
+        return;
+      }
+      if (message.type === "state") onState(message.view);
+    };
+    ws.onclose = function (event) {
+      ws = null;
+      setStatus("sin conexión");
+      if (event && event.code === 1008) {
+        // The link was regenerated or the overlay deleted: show nothing, and look again now and then.
+        revoked = true;
+        tick();
+      }
+      retry();
+    };
+    ws.onerror = function () {
+      try {
+        ws.close();
+      } catch (e) {}
+    };
+  }
+
+  function retry() {
+    attempts += 1;
+    setTimeout(connect, Math.min(30000, 1000 * Math.pow(2, Math.min(attempts, 5))));
+  }
+
+  /** The safety net: a socket that died quietly delays an update, never loses it. */
+  function poll() {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/o/" + encodeURIComponent(key) + "/state");
+    xhr.onload = function () {
+      if (xhr.status === 200) {
+        try {
+          var next = JSON.parse(xhr.responseText);
+          if (!view || next.rev !== view.rev) onState(next);
+        } catch (e) {}
+      } else if (xhr.status === 404) {
+        revoked = true;
+        tick();
+      }
+    };
+    xhr.send();
+  }
+
+  window.addEventListener("resize", applyGeometry);
+  setInterval(tick, 100);
+  setInterval(function () {
+    if (!ws || ws.readyState !== 1) poll();
+  }, 5000);
+  setInterval(poll, 60000);
+  connect();
+  poll();
+})();

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#14122b">
+<title>Control del overlay</title>
+<style>
+  :root { --bg: #14122b; --card: #1e1b3d; --line: #332f66; --text: #f3f2fb; --muted: #a9a6cf; --accent: #6c5ce7; --ok: #2ecc71; --off: #5a5788; --danger: #ff5c7a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 680px; margin: 0 auto; padding: 14px 14px 80px; }
+  header { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; }
+  header h1 { flex: 1; margin: 0; font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); flex: none; }
+  .dot.on { background: var(--ok); }
+  h2 { margin: 18px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .scenes { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-height: 46px; padding: 0 16px; cursor: pointer; touch-action: manipulation; }
+  button:active { transform: scale(.98); }
+  button.primary { background: var(--accent); border-color: var(--accent); }
+  button.scene.active { background: var(--accent); border-color: var(--accent); }
+  .layer { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .layer .top { display: flex; align-items: center; gap: 10px; }
+  .layer .name { flex: 1; min-width: 0; }
+  .layer .name b { display: block; overflow-wrap: anywhere; }
+  .layer .name small { color: var(--muted); }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--off); white-space: nowrap; }
+  .chip.live { background: var(--ok); color: #06240f; font-weight: 700; }
+  .chip.wait { background: #3d3a78; }
+  .switch { width: 56px; min-height: 32px; height: 32px; padding: 0; border-radius: 999px; position: relative; background: var(--off); border: 0; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch[aria-checked="true"] { background: var(--ok); }
+  .switch[aria-checked="true"]::after { transform: translateX(24px); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .actions button { flex: 1 1 110px; }
+  .text { margin-top: 12px; display: flex; gap: 8px; }
+  .text input { flex: 1; min-width: 0; min-height: 46px; border-radius: 12px; border: 1px solid var(--line); background: #100e26; color: var(--text); padding: 0 12px; font: inherit; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+  #toast { position: fixed; left: 14px; right: 14px; bottom: 18px; max-width: 652px; margin: 0 auto; background: var(--danger); color: #fff; padding: 12px 14px; border-radius: 12px; display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header><span class="dot" id="dot" title="Conexión"></span><h1 id="title">Overlay</h1></header>
+  <div id="scenesBox" hidden><h2>Escenas</h2><div class="scenes" id="scenes"></div></div>
+  <h2>Capas</h2>
+  <div id="layers"><p class="empty">Conectando…</p></div>
+</main>
+<div id="toast" role="alert"></div>
+<script src="/o/assets/core.js"></script>
+<script src="/o/assets/control.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+/* The output page: a transparent canvas. Nothing here may paint a background unless ?bg= asks for one (a chroma colour). */
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body.out { -webkit-user-select: none; user-select: none; cursor: none; }
+#stage { position: absolute; overflow: hidden; background: transparent; }
+.layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; visibility: hidden; will-change: opacity, transform; pointer-events: none; }
+.zone { position: absolute; box-sizing: border-box; overflow: hidden; }
+.zone img, .zone video { width: 100%; height: 100%; display: block; background: transparent; }
+.zone.text { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; word-break: break-word; }
+.zone.window { border: 2px dashed rgba(255, 255, 255, .7); display: none; }
+body.debug .zone.window { display: block; }
+#debug { position: fixed; left: 6px; top: 6px; padding: 3px 7px; font: 12px/1.3 monospace; color: #fff; background: rgba(0, 0, 0, .6); border-radius: 4px; z-index: 9; }

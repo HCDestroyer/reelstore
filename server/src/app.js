@@ -571,6 +571,7 @@ export async function createApp({
     server,
     db,
     live,
+    overlays,
     priorityWatcher,
     adminToken: admin,
     adminUser,
