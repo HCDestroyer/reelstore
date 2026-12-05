@@ -212,6 +212,49 @@ export function createOverlays({ db, save }) {
     return { ok: true };
   }
 
+
+  const ACTIONS = new Set(["show", "hide", "toggle", "next", "reset", "text"]);
+
+  /** A layer by id or, failing that, by name (ignoring case): { layer } or { error }. */
+  function pick(list, wanted, what) {
+    const exact = list.find((x) => x.id === wanted);
+    if (exact) return { found: exact };
+    const named = list.filter((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === wanted.trim().toLowerCase());
+    if (named.length === 1) return { found: named[0] };
+    return { error: named.length > 1 ? `more than one ${what} is called "${wanted}": use its id` : `${what} not found` };
+  }
+
+  /**
+   * The trigger links: /do/layer/<layer>/<show|hide|toggle|next|reset|text> and /do/scene/<scene>, written so a Stream Deck, a phone shortcut or
+   * Companion can fire a command with one request. `query` may carry `cid` (safe retries), `slide` (index, for show), `text` (and `zone`).
+   * Returns { cmd } for command() or { error }.
+   */
+  function trigger(overlay, segments, query) {
+    const [kind, name, action] = segments;
+    const cid = query.get("cid") || undefined;
+    if (kind === "scene" && name && segments.length === 2) {
+      const r = pick(overlay.scenes ?? [], name, "scene");
+      return r.error ? { error: r.error } : { cmd: { cmd: "scene", sceneId: r.found.id, cid } };
+    }
+    if (kind === "layer" && name && action && segments.length === 3) {
+      if (!ACTIONS.has(action)) return { error: `unknown action "${action}"` };
+      const r = pick(overlay.layers, name, "layer");
+      if (r.error) return { error: r.error };
+      const layer = r.found;
+      const cmd = { cmd: action, layerId: layer.id, cid };
+      if (action === "show" && query.has("slide")) cmd.slide = Number(query.get("slide"));
+      if (action === "text") {
+        const text = query.get("text");
+        if (text === null) return { error: "text is required" };
+        const zoneId = query.get("zone") ?? layer.zones.find((z) => z.role === "text")?.id;
+        if (!zoneId) return { error: "this layer has no text zone" };
+        Object.assign(cmd, { zoneId, text });
+      }
+      return { cmd };
+    }
+    return { error: "use /do/layer/<layer>/<action> or /do/scene/<scene>" };
+  }
+
   /** A new WebSocket for the link in `key`; false when the link is wrong or the overlay has too many viewers already. */
   function accept(ws, key) {
     const found = byKey(key);
@@ -273,5 +316,5 @@ export function createOverlays({ db, save }) {
     return overlay.layers.map((layer) => ({ layerId: layer.id, windows: core.timeline(layer, overlay.live.layers[layer.id], from, to) }));
   }
 
-  return { byKey, mediaIdsOf, sponsorIdsOf, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()) };
+  return { byKey, mediaIdsOf, sponsorIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()) };
 }

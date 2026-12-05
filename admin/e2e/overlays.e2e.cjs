@@ -150,6 +150,12 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check((await page.evaluate(() => navigator.clipboard.readText())) === outLink, "the copy button puts the link on the clipboard");
   await links.getByLabel("Fondo de color para apps sin transparencia").fill("00ff00");
   check((await links.getByTestId("link-output").inputValue()) === `${outLink}?bg=00ff00`, "a chroma colour is added to the output link only");
+  await links.getByTestId("triggers").getByRole("button", { name: /^Copiar: Alternar/ }).first().click();
+  const triggerUrl = await page.evaluate(() => navigator.clipboard.readText());
+  check(triggerUrl.startsWith(`${base}/c/oc_`) && /\/do\/layer\/.+\/toggle$/.test(triggerUrl), `a trigger link is copied (${triggerUrl.replace(/oc_[^/]+/, "oc_…")})`);
+  const fired = await fetch(triggerUrl);
+  check(fired.status === 200 && (await fired.json()).ok === true, "and opening it runs the command");
+  await fetch(triggerUrl); // toggled twice: the layer is back as it was for the checks below
   await links.getByLabel("Dirección del servidor").fill("http://localhost:8080");
   await links.getByText("solo funciona en este equipo", { exact: false }).waitFor();
   check(true, "an address that other devices cannot reach is flagged");

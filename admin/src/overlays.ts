@@ -79,6 +79,39 @@ export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ct
   };
 }
 
+export type TriggerAction = "show" | "hide" | "toggle" | "next" | "reset" | "text";
+export interface TriggerGroup {
+  kind: "layer" | "scene";
+  id: string;
+  name: string;
+  /** The label of each action and the address that fires it. */
+  links: { action: TriggerAction | "scene"; url: string }[];
+}
+
+/**
+ * The trigger links of an overlay (`/c/<control>/do/...`): one address per action, for Stream Deck, phone shortcuts and Companion.
+ * A layer or scene is named by its name when it is unique (readable in a button's settings) and by its id otherwise.
+ */
+export function triggerLinks(base: string, overlay: Pick<Overlay, "ctlKey" | "layers" | "scenes">): TriggerGroup[] {
+  if (!overlay.ctlKey) return [];
+  const root = `${base.trim().replace(/\/+$/, "")}/c/${overlay.ctlKey}/do`;
+  const ref = (list: { id: string; name: string }[], item: { id: string; name: string }) =>
+    encodeURIComponent(list.filter((x) => x.name.trim().toLowerCase() === item.name.trim().toLowerCase()).length === 1 && item.name.trim() ? item.name.trim() : item.id);
+  const groups: TriggerGroup[] = overlay.layers.map((layer) => {
+    const actions: TriggerAction[] = ["show", "hide", "toggle"];
+    if (layer.slides.length > 1 || layer.timing.mode === "recurring" || layer.timing.mode === "cycle") actions.push("next", "reset");
+    if (layer.zones.some((z) => z.role === "text")) actions.push("text");
+    return {
+      kind: "layer" as const,
+      id: layer.id,
+      name: layer.name,
+      links: actions.map((action) => ({ action, url: `${root}/layer/${ref(overlay.layers, layer)}/${action}${action === "text" ? "?text=" : ""}` })),
+    };
+  });
+  for (const scene of overlay.scenes) groups.push({ kind: "scene", id: scene.id, name: scene.name, links: [{ action: "scene", url: `${root}/scene/${ref(overlay.scenes, scene)}` }] });
+  return groups;
+}
+
 /** The address the panel is served from, as a starting point for the links (mixed content: `http` links do not load on an `https` page). */
 export const defaultBase = (): string => (typeof location === "undefined" ? "" : location.origin);
 

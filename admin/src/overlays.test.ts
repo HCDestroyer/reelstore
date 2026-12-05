@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import { triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
 import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -143,4 +143,29 @@ describe("toOverlayDraft", () => {
     expect(stored.layers[0]!.name).toBe("Logo"); // a copy, not the same object
   });
   it("starts an empty overlay at 1920x1080", () => expect(emptyOverlayDraft().canvas).toEqual({ w: 1920, h: 1080 }));
+});
+
+describe("triggerLinks", () => {
+  const layer = (id: string, name: string, extra: Partial<OverlayLayer> = {}) =>
+    ({ id, name, format: "custom", zones: [{ id: "z", role: "box" }], slides: [{ id: "s", durationMs: 1000, contents: {} }], timing: { mode: "always", delayMs: 0, everyMs: 1000, gapMs: 0 }, ...extra }) as unknown as OverlayLayer;
+  const overlay = (layers: OverlayLayer[], scenes: { id: string; name: string; layers: Record<string, boolean> }[] = []) => ({ ctlKey: "oc_key", layers, scenes });
+
+  it("names a layer by its name when it is unique, escaped, and by its id when two share a name", () => {
+    const g = triggerLinks("https://tv.example.com/", overlay([layer("a1", "Banda inferior"), layer("b2", "Logo"), layer("c3", "logo")]));
+    expect(g[0]!.links[0]).toEqual({ action: "show", url: "https://tv.example.com/c/oc_key/do/layer/Banda%20inferior/show" });
+    expect(g[1]!.links[0]!.url).toContain("/layer/b2/");
+    expect(g[2]!.links[0]!.url).toContain("/layer/c3/");
+  });
+  it("offers next and reset only where they mean something, and text only with a text zone", () => {
+    const plain = triggerLinks("http://h", overlay([layer("a", "A")]))[0]!.links.map((l) => l.action);
+    expect(plain).toEqual(["show", "hide", "toggle"]);
+    const rich = triggerLinks("http://h", overlay([layer("a", "A", { timing: { mode: "recurring", delayMs: 0, everyMs: 1000, gapMs: 0 }, zones: [{ id: "t", role: "text" } as OverlayZone] })]))[0]!.links;
+    expect(rich.map((l) => l.action)).toEqual(["show", "hide", "toggle", "next", "reset", "text"]);
+    expect(rich[5]!.url.endsWith("/text?text=")).toBe(true);
+  });
+  it("lists the scenes and gives nothing without a control link", () => {
+    const g = triggerLinks("http://h", overlay([layer("a", "A")], [{ id: "p", name: "Pausa", layers: {} }]));
+    expect(g[1]!).toMatchObject({ kind: "scene", links: [{ action: "scene", url: "http://h/c/oc_key/do/scene/Pausa" }] });
+    expect(triggerLinks("http://h", { ctlKey: undefined as unknown as string, layers: [], scenes: [] })).toEqual([]);
+  });
 });

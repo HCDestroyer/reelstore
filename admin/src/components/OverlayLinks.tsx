@@ -5,7 +5,7 @@ import { Copy, KeyRound } from "lucide-react";
 import { api, ApiError } from "../api";
 import { useBackToClose } from "../hooks/useBackToClose";
 import { t } from "../i18n/es";
-import { baseProblem, defaultBase, overlayLinks } from "../overlays";
+import { baseProblem, defaultBase, overlayLinks, triggerLinks } from "../overlays";
 import type { Overlay } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
 
@@ -138,6 +138,38 @@ function LinksBody({ state, overlay, onChanged }: Props) {
             <p className="-mt-3 text-xs text-[var(--muted)]">{t.overlays.chromaHelp}</p>
 
             <LinkRow label={t.overlays.controlLink} help={t.overlays.controlHelp} value={links.control} testId="link-control" />
+
+            {current.ctlKey ? (
+              <div className="flex flex-col gap-3" data-testid="triggers">
+                <div>
+                  <p className="text-base font-semibold">{t.overlays.triggersTitle}</p>
+                  <p className="text-xs text-[var(--muted)]">{t.overlays.triggersHelp}</p>
+                </div>
+                {triggerLinks(base, current).map((group) => (
+                  <div key={`${group.kind}-${group.id}`} className="flex flex-col gap-1.5">
+                    <p className="min-w-0 truncate text-sm font-medium">{group.name}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.links.map((l) => (
+                        <Button
+                          key={l.action}
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`${t.overlays.copy}: ${t.overlays.triggerAction[l.action]} · ${group.name}`}
+                          onPress={async () => {
+                            if (await copyText(l.url)) toast.success(t.overlays.copied);
+                            else toast.danger(t.overlays.copyFailed);
+                          }}
+                        >
+                          <Copy size={14} aria-hidden />
+                          {t.overlays.triggerAction[l.action]}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <p className="text-xs text-[var(--muted)]">{t.overlays.triggerText}</p>
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-2 rounded-lg bg-[var(--surface-secondary)] p-3 text-xs">
               <p className="text-sm font-semibold">{t.overlays.howTitle}</p>

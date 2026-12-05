@@ -497,3 +497,78 @@ test("the compatibility page for the streaming apps is served without a link", a
   assert.match(res.headers.get("content-type"), /text\/html/);
   assert.match(await res.text(), /Prueba de compatibilidad/);
 });
+
+// ---------------------------------------------------------------------------------------------------------- trigger links
+const triggerBody = () =>
+  overlayBody({
+    layers: [
+      logoLayer(),
+      { id: "banner", name: "Banda Inferior", format: "bottom-banner", zones: [zone("t", "text", { content: { type: "text", text: "viejo" } })], slides: [slide("b1", 5000)], timing: { mode: "manual", delayMs: 0, everyMs: 60_000, gapMs: 0 } },
+    ],
+    scenes: [{ id: "pausa", name: "Pausa", layers: { banner: true } }],
+  });
+const doReq = async (key, path, method = "GET") => {
+  const res = await fetch(`${base}/c/${key}/do/${path}`, { method });
+  return { status: res.status, cache: res.headers.get("cache-control"), body: await res.json().catch(() => null) };
+};
+
+test("a trigger link fires one command, by id or by name, with GET or POST, and is never cached", async () => {
+  const o = await create(root, triggerBody());
+  const r = await doReq(o.ctlKey, "layer/logo/toggle");
+  assert.equal(r.status, 200);
+  assert.equal(r.cache, "no-store");
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false);
+  assert.equal((await doReq(o.ctlKey, "layer/LOGO/toggle", "POST")).status, 200, "a name, ignoring case, and POST too");
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, true);
+  assert.equal((await doReq(o.ctlKey, "layer/banda%20inferior/show")).status, 200, "a name with spaces");
+  assert.notEqual((await getJson(`/c/${o.ctlKey}/state`)).body.layers[1].state.triggeredAt, null);
+  assert.equal((await doReq(o.ctlKey, "layer/banner/hide")).status, 200);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[1].state.triggeredAt, null);
+  assert.equal((await doReq(o.ctlKey, "scene/pausa")).status, 200);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.scene, "pausa");
+  assert.equal((await doReq(o.ctlKey, "layer/logo/reset")).status, 200);
+  assert.equal((await doReq(o.ctlKey, "layer/logo/next")).status, 200);
+});
+
+test("a trigger link sets a text, with the first text zone by default, and rejects what makes no sense", async () => {
+  const o = await create(root, triggerBody());
+  const res = await fetch(`${base}/c/${o.ctlKey}/do/layer/banner/text?text=${encodeURIComponent("Gol de Pérez, 23'")}`);
+  assert.equal(res.status, 200);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[1].texts[0].text, "Gol de Pérez, 23'");
+  assert.equal((await doReq(o.ctlKey, "layer/banner/text")).status, 400, "no text given");
+  assert.equal((await doReq(o.ctlKey, "layer/logo/text?text=x")).status, 400, "a layer with no text zone");
+  assert.equal((await doReq(o.ctlKey, "layer/nope/show")).status, 404);
+  assert.equal((await doReq(o.ctlKey, "layer/logo/explode")).status, 400);
+  assert.equal((await doReq(o.ctlKey, "scene/nada")).status, 404);
+  assert.equal((await doReq(o.ctlKey, "logo/show")).status, 400, "the path must say layer or scene");
+  assert.equal((await doReq(o.ctlKey, "layer/%E0%A4%A/show")).status, 400, "a broken escape");
+});
+
+test("trigger links need the control link: the output link and a wrong link find nothing, HEAD and PUT do nothing", async () => {
+  const o = await create(root, triggerBody());
+  assert.equal((await doReq(o.outKey, "layer/logo/toggle")).status, 404);
+  assert.equal((await doReq(`${o.ctlKey}x`, "layer/logo/toggle")).status, 404);
+  assert.equal((await doReq(o.ctlKey, "layer/logo/toggle", "HEAD")).status, 404);
+  assert.equal((await doReq(o.ctlKey, "layer/logo/toggle", "PUT")).status, 404);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, true, "nothing changed");
+});
+
+test("a trigger link with a cid is safe to repeat, two layers with one name must be asked by id, and the throttle answers 429", async () => {
+  const o = await create(root, overlayBody({ layers: [logoLayer(), logoLayer({ id: "logo2" })] }));
+  assert.equal((await doReq(o.ctlKey, "layer/logo/toggle?cid=t1")).status, 200);
+  assert.equal((await doReq(o.ctlKey, "layer/logo/toggle?cid=t1")).status, 200);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false, "applied once");
+  const r = await doReq(o.ctlKey, "layer/Logo/toggle");
+  assert.equal(r.status, 400, "both layers are called Logo");
+  assert.match(r.body.error, /more than one/);
+  let last = 200;
+  for (let i = 0; i < 40 && last !== 429; i++) last = (await doReq(o.ctlKey, "layer/logo/reset")).status;
+  assert.equal(last, 429, "past the limit the answer is 429");
+});
+
+test("a second user's overlay cannot be triggered with another overlay's link", async () => {
+  const a = await create(root, triggerBody());
+  const b = await create(root, triggerBody());
+  await doReq(a.ctlKey, "layer/logo/toggle");
+  assert.equal((await getJson(`/c/${b.ctlKey}/state`)).body.layers[0].enabled, true, "B was not touched by A's link");
+});

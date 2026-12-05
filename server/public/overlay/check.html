@@ -73,8 +73,6 @@
     tryFn("JavaScript moderno (?. y ??) — no hace falta, solo informa", "var a={}; return a?.b ?? 1;", false);
     add("WebSocket disponible", "WebSocket" in window ? "ok" : "no");
     add("fetch / XMLHttpRequest", typeof XMLHttpRequest === "function" ? "ok" : "no", typeof fetch === "function" ? "con fetch" : "solo XHR");
-    var bg = getComputedStyle(document.documentElement).backgroundColor;
-    add("Fondo transparente posible (el motor lo permite)", "na", "esta página usa fondo propio; en el overlay: transparente. Mira que el programa no pinte blanco o negro tras la página.");
     var v = document.createElement("video");
     add("Vídeo MP4 (H.264)", v.canPlayType && v.canPlayType('video/mp4; codecs="avc1.42E01E"') ? "ok" : "no", String(v.canPlayType && v.canPlayType('video/mp4; codecs="avc1.42E01E"')));
     add("Vídeo WebM (para transparencia)", v.canPlayType && v.canPlayType('video/webm; codecs="vp9"') ? "ok" : "na", String(v.canPlayType && v.canPlayType('video/webm; codecs="vp9"')));
@@ -133,7 +131,7 @@
     out.hidden = false;
     out.textContent = text;
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function () {});
     } catch (e) {}
     var range = document.createRange();
     range.selectNodeContents(out);

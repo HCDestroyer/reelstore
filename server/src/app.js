@@ -425,6 +425,21 @@ export async function createApp({
       const result = await overlays.command(overlay, await readJson(req));
       return sendJson(res, result.ok ? 200 : 400, result);
     }
+    if (rest === "do" && role === "ctl" && (req.method === "GET" || req.method === "POST")) {
+      // One request, one command: for Stream Deck, phone shortcuts, Companion. Never cached; the link is the credential.
+      const segments = parts.slice(3).map((p) => {
+        try {
+          return decodeURIComponent(p);
+        } catch {
+          throw new HttpError(400, "bad path");
+        }
+      });
+      const made = overlays.trigger(overlay, segments, new URL(req.url, "http://x").searchParams);
+      res.setHeader("Cache-Control", "no-store");
+      if (made.error) return sendJson(res, made.error.endsWith("not found") ? 404 : 400, { ok: false, error: made.error });
+      const result = await overlays.command(overlay, made.cmd);
+      return sendJson(res, result.ok ? 200 : result.error?.startsWith("too many") ? 429 : 400, result);
+    }
     throw new HttpError(404, "not found");
   }
 
