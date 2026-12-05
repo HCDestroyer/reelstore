@@ -428,7 +428,7 @@ export async function createApp({
     throw new HttpError(404, "not found");
   }
 
-  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"] };
+  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"] };
 
   async function serveOverlayAsset(res, name) {
     const entry = OVERLAY_ASSETS[name];

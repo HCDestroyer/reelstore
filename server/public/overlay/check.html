@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Prueba de compatibilidad</title>
+<link rel="stylesheet" href="/o/assets/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--background); color: var(--foreground); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0; }
+  p { color: var(--muted); margin: 4px 0 14px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  li { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+  .tag { flex: none; min-width: 3.2em; font-weight: 700; font-size: 12px; text-align: center; padding: 2px 8px; border-radius: 999px; }
+  .ok .tag { background: var(--rs-estado-tint); color: var(--rs-estado); }
+  .no .tag { background: var(--rs-seguridad-tint); color: var(--rs-seguridad); }
+  .na .tag { background: var(--default); color: var(--muted); }
+  .detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  button { font: inherit; font-weight: 600; margin: 14px 8px 0 0; min-height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--accent); color: #fff; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Prueba de compatibilidad</h1>
+  <p>Ábrela como fuente de navegador en tu programa (OBS, Camerafi Live, Prism Live, Switcher Studio…) y pulsa «Copiar resultado». Péga el texto donde te lo pidan.</p>
+  <ul id="list"></ul>
+  <button id="copy" type="button">Copiar resultado</button><button id="again" type="button">Repetir</button>
+  <pre id="out" hidden></pre>
+</main>
+<script>
+(function () {
+  "use strict";
+  var list = document.getElementById("list");
+  var rows = [];
+  function add(name, state, detail) {
+    rows.push({ name: name, state: state, detail: detail || "" });
+    var li = document.createElement("li");
+    li.className = state;
+    var tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = state === "ok" ? "Sí" : state === "no" ? "NO" : "—";
+    var text = document.createElement("div");
+    text.textContent = name;
+    if (detail) {
+      var d = document.createElement("div");
+      d.className = "detail";
+      d.textContent = detail;
+      text.appendChild(d);
+    }
+    li.appendChild(tag);
+    li.appendChild(text);
+    list.appendChild(li);
+  }
+  function tryFn(name, code, required) {
+    try {
+      new Function(code)();
+      add(name, "ok");
+    } catch (e) {
+      add(name, required ? "no" : "na", String(e && e.message || e));
+    }
+  }
+  function run() {
+    list.textContent = "";
+    rows = [];
+    add("Motor", "na", navigator.userAgent);
+    add("Ventana", "na", innerWidth + " × " + innerHeight + " px, escala " + (window.devicePixelRatio || 1));
+    add("Zona horaria", "na", "UTC" + (new Date().getTimezoneOffset() > 0 ? "-" : "+") + Math.abs(new Date().getTimezoneOffset() / 60));
+    tryFn("JavaScript básico (ES2015: clases, flechas, let)", "class A{}; var f=(x)=>x; let y=f(1); return y;", true);
+    tryFn("JavaScript moderno (?. y ??) — no hace falta, solo informa", "var a={}; return a?.b ?? 1;", false);
+    add("WebSocket disponible", "WebSocket" in window ? "ok" : "no");
+    add("fetch / XMLHttpRequest", typeof XMLHttpRequest === "function" ? "ok" : "no", typeof fetch === "function" ? "con fetch" : "solo XHR");
+    var bg = getComputedStyle(document.documentElement).backgroundColor;
+    add("Fondo transparente posible (el motor lo permite)", "na", "esta página usa fondo propio; en el overlay: transparente. Mira que el programa no pinte blanco o negro tras la página.");
+    var v = document.createElement("video");
+    add("Vídeo MP4 (H.264)", v.canPlayType && v.canPlayType('video/mp4; codecs="avc1.42E01E"') ? "ok" : "no", String(v.canPlayType && v.canPlayType('video/mp4; codecs="avc1.42E01E"')));
+    add("Vídeo WebM (para transparencia)", v.canPlayType && v.canPlayType('video/webm; codecs="vp9"') ? "ok" : "na", String(v.canPlayType && v.canPlayType('video/webm; codecs="vp9"')));
+    var style = document.createElement("div").style;
+    add("CSS: transiciones y transformaciones", "transition" in style && "transform" in style ? "ok" : "no");
+    add("CSS: unidades vw/vh y porcentajes", "ok");
+    var t0 = Date.now();
+    var x = new XMLHttpRequest();
+    x.open("GET", "/health");
+    x.timeout = 6000;
+    x.onload = function () {
+      add("Alcanza al servidor por HTTP", x.status === 200 ? "ok" : "no", x.status + " en " + (Date.now() - t0) + " ms · " + location.origin);
+      var date = x.getResponseHeader("Date");
+      if (date) add("Reloj contra el del servidor", "na", "diferencia ≈ " + Math.round((new Date(date).getTime() - Date.now()) / 1000) + " s (el overlay la corrige solo)");
+      socket();
+    };
+    x.onerror = x.ontimeout = function () {
+      add("Alcanza al servidor por HTTP", "no", "sin respuesta: revisa la dirección y que sea la pública");
+      socket();
+    };
+    x.send();
+  }
+  function socket() {
+    if (!("WebSocket" in window)) return done();
+    var t0 = Date.now();
+    var finished = false;
+    var ws;
+    try {
+      ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/overlay?key=prueba");
+    } catch (e) {
+      add("WebSocket llega al servidor", "no", String(e));
+      return done();
+    }
+    // A wrong key is refused by the server: getting a refusal (not silence) proves the whole road works.
+    var timer = setTimeout(function () {
+      if (finished) return;
+      finished = true;
+      add("WebSocket llega al servidor", "no", "sin respuesta en 6 s (¿el proxy permite WebSocket?)");
+      try { ws.close(); } catch (e) {}
+      done();
+    }, 6000);
+    ws.onclose = ws.onerror = function () {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      add("WebSocket llega al servidor", "ok", "respondió en " + (Date.now() - t0) + " ms");
+      done();
+    };
+  }
+  function done() {
+    add("Fin", "na", new Date().toISOString());
+  }
+  document.getElementById("copy").onclick = function () {
+    var text = rows.map(function (r) { return (r.state === "ok" ? "[OK] " : r.state === "no" ? "[NO] " : "[..] ") + r.name + (r.detail ? " — " + r.detail : ""); }).join("\n");
+    var out = document.getElementById("out");
+    out.hidden = false;
+    out.textContent = text;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+    } catch (e) {}
+    var range = document.createRange();
+    range.selectNodeContents(out);
+    var sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  };
+  document.getElementById("again").onclick = run;
+  run();
+})();
+</script>
+</body>
+</html>

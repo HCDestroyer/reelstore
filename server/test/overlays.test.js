@@ -490,3 +490,10 @@ test("a command id over a socket is deduplicated too, and a very long id is igno
   assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false, "an over-long id is not remembered: both copies applied (off to on to off)");
   ctl.ws.close();
 });
+
+test("the compatibility page for the streaming apps is served without a link", async () => {
+  const res = await fetch(`${base}/o/assets/check.html`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  assert.match(await res.text(), /Prueba de compatibilidad/);
+});
