@@ -239,6 +239,30 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - No schedule windows by design (possible extension). Tests: `server/test/priority.test.js`, `app/src/core/priority.test.ts`,
   `admin/src/priority.test.ts`, the priority steps of `app/e2e/live.e2e.cjs` and `admin/e2e/panel.e2e.cjs`.
 
+## Overlays (browser-source graphics for OBS, Camerafi Live, Prism Live, Switcher Studio...)
+
+- **What it is**: an *overlay* is a web page with a transparent background that a streaming app loads as a browser source, controlled live from the panel or from a
+  phone. It does **not** touch the players (`app/`, `native/`, `desktop/`) and has no `caps` gate: the manifest is untouched. Branch `claude/overlays`.
+- **Two secret links per overlay** (the apps cannot log in, so the link is the credential): output `/o/<outKey>` (`ou_...`, read only) and control `/c/<ctlKey>` (`oc_...`,
+  may send commands, no account). Compared in constant time (`sameSecret`), regenerable (`POST /api/admin/overlays/<id>/regenerate`, which also closes the sockets of the old
+  link); only whoever *manages* an overlay sees the keys (a member of a shared overlay can operate and edit it, not hand it out). The output data never contains a key or an owner.
+- **Model** (`server/src/overlay-model.js`, validated like everything else): `overlay { name, canvas, layers[], scenes[] }`; `layer { id, name, format, zones[], slides[], timing, transition }`;
+  a *zone* is a rectangle in percent of the canvas (roles `box|image|video|text|window`); a *slide* gives the content of each zone and its duration (0 = until hidden, only on the
+  last slide of a manual layer); `timing.mode` = `always` (fixed, or slides in turns) | `cycle` (each slide, then a gap) | `recurring` (W s every P, one slide per period, after a delay)
+  | `manual` (only when shown). The 7 formats of the sales catalogue (recurring logo, bottom banner, L frame, spot, segment sponsor, sponsor break, thanks) + `custom` are starting points
+  (`defaultLayer`, `GET /api/admin/overlays/formats`); the **L frame's `window` zone is not drawn**: it is where the programme goes, and the editor shows its pixel size because an
+  overlay cannot shrink the video underneath (the streaming app scales it). *Sponsors* (`/api/admin/sponsors`: name, logos, colour) are what the `image` zones point at.
+- **The rules** (`server/src/overlay-core.cjs`, ONE file for the server and for the pages: ES2015, no `?.`/`??`/object spread/modules, for the old browsers inside phone apps):
+  `layerView` (what is on screen at a time), `nextChange`, `timeline`, and `applyCommand` (toggle, show, hide, next, reset, scene, text). The **server's clock is the authority**: each layer's
+  live state holds an `epoch` (and `triggeredAt` for "show now"), every page *computes* what to show from it, so several outputs agree, a reconnecting one resumes in place and a page
+  without network keeps its cycle. The tests compare `timeline` against a naive reference (the first version of `cycle` was wrong and only a hand-written oracle caught it: keep it).
+- **Live channel**: WebSocket `/ws/overlay?key=<link>`; the server sends `{type:"state", view}` (full state: output view or control view) on connect and on every change, the control
+  link sends `{type:"cmd", id, cmd}` and gets `{type:"ack"}`; commands are throttled per overlay (30 / 10 s). HTTP twins: `GET /o/<key>/state`, `GET /c/<key>/state`, `POST /c/<key>/cmd`.
+- **Media for the pages**: `GET /media/<file>?ov=<link>` serves a file **only if that overlay uses it** (directly or as a sponsor's logo); `Referrer-Policy: no-referrer`, private cache.
+  A page draws texts with `textContent`, never as markup (a text can be anything a control link typed).
+- Tests: `server/test/overlay-core.test.js` (pure rules, oracle), `server/test/overlays.test.js` (API, links, scoping, sockets, second user, restart); mutate `byKey`/`mediaIdsOf`/
+  the role checks to see them fail. The pages (`server/public/overlay/`) and the panel are phases 2 and 3.
+
 ## Screens, tokens and playlists
 
 - A **device token** (`rs_…`, made in the panel's *Pantallas*, stored in `db.json`) limits a screen to its `carouselIds`:

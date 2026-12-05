@@ -19,6 +19,7 @@ import { createProbe } from "./probe.js";
 import { buildManifest, visibleCarousels } from "./manifest.js";
 import { classify, extensionOf, ORIENTATIONS, ValidationError, viaOf } from "./model.js";
 import { hashPassword } from "./passwords.js";
+import { createOverlays } from "./overlays.js";
 
 const HEARTBEAT_MS = 30_000;
 
@@ -121,6 +122,9 @@ export async function createApp({
   /** Players connected through WebSocket: socket -> { orientation, version }. */
   const sockets = new Map();
 
+  /** Overlays: the output and control links, and their live channel. */
+  const overlays = createOverlays({ db, save: () => db.save() });
+
   /**
    * Who is really calling. Behind a trusted reverse proxy that is the LAST X-Forwarded-For entry: the proxy appends
    * the address it saw, while anything before it was written by the client and can be forged. Without `trustProxy`
@@ -217,11 +221,12 @@ export async function createApp({
   async function commit() {
     await db.save();
     broadcast();
+    overlays.broadcastChanged();
   }
 
   const version = await readVersion();
   const pairing = createPairing();
-  const adminApi = createAdmin({ pairing, db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
+  const adminApi = createAdmin({ pairing, db, auth, commit, overlays, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -236,6 +241,17 @@ export async function createApp({
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://x");
+    // The overlay channel: the link in `?key=` is the credential (OBS and the phone apps cannot log in).
+    if (url.pathname === "/ws/overlay") {
+      const key = url.searchParams.get("key") ?? "";
+      if (!overlays.byKey(key)) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+        return socket.destroy();
+      }
+      return wss.handleUpgrade(req, socket, head, (ws) => {
+        if (!overlays.accept(ws, key)) ws.close(1008, "not accepted");
+      });
+    }
     const access = url.pathname === "/ws" ? playerAccess(req, url) : null;
     if (!access) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
@@ -273,6 +289,7 @@ export async function createApp({
 
   // Dead connections (a player that lost power) are found with ping/pong, so they do not pile up.
   const heartbeat = setInterval(() => {
+    overlays.heartbeat();
     for (const [socket, state] of sockets) {
       if (!state.alive) {
         socket.terminate();
@@ -347,6 +364,11 @@ export async function createApp({
       }));
       return sendJson(res, 200, list);
     }
+    // The overlay pages cannot send headers: their media is asked with the link (`?ov=`), and only what THAT overlay uses is served.
+    if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD") && url.searchParams.has("ov")) {
+      return serveOverlayMedia(req, res, path.slice("/media/".length), url.searchParams.get("ov") ?? "");
+    }
+    if (path.startsWith("/o/") || path.startsWith("/c/")) return serveOverlayPublic(req, res, url, path);
     if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) {
       const access = playerAccess(req, url);
       if (!access) throw new HttpError(401, "invalid token");
@@ -371,6 +393,68 @@ export async function createApp({
   }
 
   /** The built admin panel: static files, HTML never cached, hashed assets cached for a year. */
+  /** A media file for an overlay page: only if the link is valid and that overlay really uses the file. */
+  async function serveOverlayMedia(req, res, file, key) {
+    const found = overlays.byKey(key);
+    const id = file.replace(/\.[^.]+$/, "");
+    if (!found || !overlays.mediaIdsOf(found.overlay).has(id)) throw new HttpError(404, "not found");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    // Not "immutable" for a whole year as for screens: the link can be regenerated and the file removed from the overlay.
+    return serveMedia(req, res, file, null, "private, max-age=3600");
+  }
+
+  /** The pages and the small API of the two links: /o/<outKey>[/state] and /c/<ctlKey>[/state | /cmd]. */
+  async function serveOverlayPublic(req, res, url, path) {
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const parts = path.split("/").filter(Boolean); // ["o", key, "state"]
+    const kind = parts[0];
+    // Shared scripts of the pages (the same rules file the server uses).
+    if (kind === "o" && parts[1] === "assets" && parts.length === 3 && req.method === "GET") return serveOverlayAsset(res, parts[2]);
+    const found = overlays.byKey(decodeURIComponent(parts[1] ?? ""));
+    const role = kind === "o" ? "out" : "ctl";
+    if (!found || found.role !== role) throw new HttpError(404, "not found");
+    const { overlay } = found;
+    const rest = parts[2];
+    if (!rest && (req.method === "GET" || req.method === "HEAD")) return serveOverlayPage(req, res, role);
+    if (rest === "state" && req.method === "GET") {
+      res.setHeader("Cache-Control", "no-store");
+      return sendJson(res, 200, role === "out" ? overlays.outputView(overlay) : overlays.controlView(overlay));
+    }
+    if (rest === "cmd" && role === "ctl" && req.method === "POST") {
+      const result = await overlays.command(overlay, await readJson(req));
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+    throw new HttpError(404, "not found");
+  }
+
+  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"] };
+
+  async function serveOverlayAsset(res, name) {
+    const entry = OVERLAY_ASSETS[name];
+    if (!entry) throw new HttpError(404, "not found");
+    const file = entry[1] === "src" ? fileURLToPath(new URL(`./${entry[0]}`, import.meta.url)) : join(publicDir, "overlay", entry[0]);
+    const data = await readFile(file).catch(() => {
+      throw new HttpError(404, "not found");
+    });
+    res.writeHead(200, { "Content-Type": STATIC_TYPES[extname(name)] ?? "application/octet-stream", "Content-Length": data.length, "Cache-Control": "no-cache" });
+    res.end(data);
+  }
+
+  async function serveOverlayPage(req, res, role) {
+    const data = await readFile(join(publicDir, "overlay", role === "out" ? "output.html" : "control.html")).catch(() => {
+      throw new HttpError(404, "not found");
+    });
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Length": data.length,
+      "Cache-Control": "no-store",
+      // The page may be embedded by any streaming app; it loads only from this server and never runs anything it was handed.
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'",
+    });
+    res.end(req.method === "HEAD" ? undefined : data);
+  }
+
   async function servePanel(req, res, path) {
     const relative = path === "/admin/" ? "index.html" : path.slice("/admin/".length);
     const root = resolve(publicDir, "admin");
@@ -440,7 +524,7 @@ export async function createApp({
   }
 
   /** `actor` is set when the caller is a panel user: they may only open files they can see (or that sit in a playlist they see). */
-  async function serveMedia(req, res, file, actor) {
+  async function serveMedia(req, res, file, actor, cacheControl = "public, max-age=31536000, immutable") {
     const id = file.replace(/\.[^.]+$/, "");
     const media = db.media.find((m) => m.id === id);
     // The extension is checked too, so only the exact URL from the manifest works.
@@ -455,7 +539,7 @@ export async function createApp({
       "Content-Type": classify(media.filename)?.mime ?? "application/octet-stream",
       "Accept-Ranges": "bytes",
       ETag: etag,
-      "Cache-Control": "public, max-age=31536000, immutable", // the file name never changes for the same content
+      "Cache-Control": cacheControl, // for screens: the file name never changes for the same content
     };
     if (req.headers["if-none-match"] === etag) return void res.writeHead(304, headers).end();
 
@@ -499,6 +583,7 @@ export async function createApp({
       priorityWatcher.close();
       await live.close();
       for (const socket of sockets.keys()) socket.terminate();
+      overlays.closeAll();
       wss.close();
       await new Promise((resolve) => {
         server.close(resolve);

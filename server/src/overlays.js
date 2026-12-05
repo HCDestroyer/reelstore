@@ -1,0 +1,253 @@
+import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
+import { sameSecret } from "./auth.js";
+import { extensionOf } from "./model.js";
+
+const core = createRequire(import.meta.url)("./overlay-core.cjs");
+
+/**
+ * The live side of overlays: the two secret links of each overlay, what the output page and the control page are told, and the
+ * WebSocket channel that keeps them in step.
+ *
+ *   output link  /o/<outKey>   read only: what OBS, Camerafi Live, Prism Live, Switcher Studio... load as a browser source
+ *   control link /c/<ctlKey>   may send commands (show, hide, next, scenes, texts) from a phone or a tablet, no account needed
+ *
+ * Those apps cannot log in, so the link IS the credential: long, random and regenerable. The output key can only read; it can
+ * ask for the media of THAT overlay (`/media/<file>?ov=<key>`) and nothing else of the library.
+ */
+
+export const newOutKey = () => `ou_${randomBytes(18).toString("base64url")}`;
+export const newCtlKey = () => `oc_${randomBytes(18).toString("base64url")}`;
+
+const MAX_SOCKETS_PER_OVERLAY = 24;
+/** Commands per overlay in a window: a control page that goes wild cannot flood everybody. */
+const COMMANDS_PER_WINDOW = 30;
+const COMMAND_WINDOW_MS = 10_000;
+
+export function createOverlays({ db, save }) {
+  /** socket -> { overlayId, role: "out" | "ctl", alive, rev } */
+  const sockets = new Map();
+  const windows = new Map(); // overlayId -> { start, count }
+
+  /** The overlay behind a link and what the link allows: { overlay, role } or null. Compared in constant time. */
+  function byKey(key) {
+    if (typeof key !== "string" || key.length < 20 || key.length > 80) return null;
+    for (const overlay of db.overlays) {
+      if (sameSecret(key, overlay.outKey)) return { overlay, role: "out" };
+      if (sameSecret(key, overlay.ctlKey)) return { overlay, role: "ctl" };
+    }
+    return null;
+  }
+
+  /** Every media file an overlay uses: directly, or as the logo of a sponsor. */
+  function mediaIdsOf(overlay) {
+    const ids = new Set();
+    const add = (content) => {
+      if (!content) return;
+      if (content.type === "media") ids.add(content.mediaId);
+      if (content.type === "sponsor") for (const m of db.sponsors.find((s) => s.id === content.sponsorId)?.logoMediaIds ?? []) ids.add(m);
+    };
+    for (const layer of overlay.layers) {
+      for (const zone of layer.zones) add(zone.content);
+      for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
+    }
+    return ids;
+  }
+
+  /** The sponsors an overlay points at (an editor may keep using them even when they cannot see them). */
+  function sponsorIdsOf(overlay) {
+    const ids = new Set();
+    const add = (content) => content?.type === "sponsor" && ids.add(content.sponsorId);
+    for (const layer of overlay.layers) {
+      for (const zone of layer.zones) add(zone.content);
+      for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
+    }
+    return ids;
+  }
+
+  const mediaUrl = (media, key) => `/media/${media.id}${extensionOf(media.filename)}?ov=${encodeURIComponent(key)}`;
+
+  /** A zone's content as the page needs it: ready to draw, with the address of the file. */
+  function resolve(content, key) {
+    if (!content) return null;
+    if (content.type === "text") return { type: "text", text: content.text };
+    if (content.type === "media") {
+      const media = db.media.find((m) => m.id === content.mediaId);
+      return media ? { type: media.type, url: mediaUrl(media, key) } : null;
+    }
+    if (content.type === "sponsor") {
+      const sponsor = db.sponsors.find((s) => s.id === content.sponsorId);
+      const media = db.media.find((m) => m.id === sponsor?.logoMediaIds[content.logoIndex ?? 0]);
+      return media ? { type: "image", url: mediaUrl(media, key), name: sponsor.name } : null;
+    }
+    return null;
+  }
+
+  /** What the output page draws from: layout, contents resolved, timing and the live state. Never any key or owner. */
+  function outputView(overlay, now = Date.now()) {
+    core.ensureLive(overlay, now);
+    return {
+      id: overlay.id,
+      name: overlay.name,
+      rev: overlay.rev ?? 0,
+      now,
+      canvas: overlay.canvas,
+      layers: overlay.layers.map((layer) => ({
+        id: layer.id,
+        format: layer.format,
+        timing: layer.timing,
+        transition: layer.transition,
+        zones: layer.zones.map((zone) => ({ id: zone.id, role: zone.role, x: zone.x, y: zone.y, w: zone.w, h: zone.h, fit: zone.fit, bg: zone.bg, radius: zone.radius, opacity: zone.opacity, style: zone.style ?? null })),
+        // Each slide carries the content of EVERY zone: the slide's own, or else the zone's default.
+        slides: layer.slides.map((slide) => ({
+          id: slide.id,
+          durationMs: slide.durationMs,
+          contents: Object.fromEntries(
+            layer.zones.map((zone) => [zone.id, resolve(Object.hasOwn(slide.contents, zone.id) ? slide.contents[zone.id] : zone.content, overlay.outKey)]),
+          ),
+        })),
+        state: overlay.live.layers[layer.id],
+      })),
+    };
+  }
+
+  /** What the control page shows: the layers with their switches, the scenes, and the texts that can be edited live. */
+  function controlView(overlay, now = Date.now()) {
+    core.ensureLive(overlay, now);
+    return {
+      id: overlay.id,
+      name: overlay.name,
+      rev: overlay.rev ?? 0,
+      now,
+      scene: overlay.live.scene ?? null,
+      scenes: overlay.scenes.map((s) => ({ id: s.id, name: s.name })),
+      layers: overlay.layers.map((layer) => {
+        const state = overlay.live.layers[layer.id];
+        const view = core.layerView(layer, state, now);
+        return {
+          id: layer.id,
+          name: layer.name,
+          format: layer.format,
+          mode: layer.timing.mode,
+          enabled: state.enabled,
+          visible: view.visible,
+          forced: view.forced,
+          slide: view.slide,
+          slides: layer.slides.map((s) => ({ id: s.id, durationMs: s.durationMs })),
+          texts: layer.zones
+            .filter((z) => z.role === "text")
+            .map((z) => ({ zoneId: z.id, text: z.content?.type === "text" ? z.content.text : "" })),
+        };
+      }),
+    };
+  }
+
+  const viewFor = (overlay, role) => (role === "out" ? outputView(overlay) : controlView(overlay));
+
+  const send = (ws, message) => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+  };
+
+  /** Tells everyone connected to `overlay` its new state (each role gets its own view). */
+  function broadcast(overlay) {
+    for (const [ws, info] of sockets) {
+      if (info.overlayId !== overlay.id) continue;
+      info.rev = overlay.rev ?? 0;
+      send(ws, { type: "state", view: viewFor(overlay, info.role) });
+    }
+  }
+
+  /** After any change of the stored data (an edit in the panel, a deleted file): tell the overlays whose revision moved. */
+  function broadcastChanged() {
+    for (const overlay of db.overlays) {
+      if ([...sockets.values()].some((i) => i.overlayId === overlay.id && i.rev !== (overlay.rev ?? 0))) broadcast(overlay);
+    }
+  }
+
+  /** Throttle for control commands. */
+  function allowCommand(overlay) {
+    const now = Date.now();
+    const w = windows.get(overlay.id);
+    if (!w || now - w.start > COMMAND_WINDOW_MS) {
+      windows.set(overlay.id, { start: now, count: 1 });
+      return true;
+    }
+    w.count += 1;
+    return w.count <= COMMANDS_PER_WINDOW;
+  }
+
+  /**
+   * Applies a command (from the control link, a control socket or the panel). Returns { ok, error? } and, when something changed,
+   * saves it and tells everybody.
+   */
+  async function command(overlay, cmd) {
+    if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
+    const result = core.applyCommand(overlay, cmd, Date.now());
+    if (!result.ok) return result;
+    overlay.rev = (overlay.rev ?? 0) + 1;
+    await save();
+    broadcast(overlay);
+    return { ok: true };
+  }
+
+  /** A new WebSocket for the link in `key`; false when the link is wrong or the overlay has too many viewers already. */
+  function accept(ws, key) {
+    const found = byKey(key);
+    if (!found) return false;
+    const { overlay, role } = found;
+    if ([...sockets.values()].filter((i) => i.overlayId === overlay.id).length >= MAX_SOCKETS_PER_OVERLAY) return false;
+    const info = { overlayId: overlay.id, role, alive: true, rev: overlay.rev ?? 0 };
+    sockets.set(ws, info);
+    ws.on("pong", () => (info.alive = true));
+    ws.on("close", () => sockets.delete(ws));
+    ws.on("error", () => sockets.delete(ws));
+    ws.on("message", async (raw) => {
+      let message;
+      try {
+        message = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      const current = db.overlays.find((o) => o.id === info.overlayId);
+      if (!current) return ws.close(1008, "overlay deleted");
+      if (message?.type === "sync") return send(ws, { type: "state", view: viewFor(current, info.role) });
+      if (message?.type === "cmd") {
+        // Only the control link may change anything; the output link is read only.
+        const result = info.role === "ctl" ? await command(current, message.cmd) : { ok: false, error: "this link cannot control" };
+        send(ws, { type: "ack", id: message.id ?? null, ok: result.ok, error: result.error });
+      }
+    });
+    send(ws, { type: "state", view: viewFor(overlay, role) });
+    return true;
+  }
+
+  /** Called with the server's heartbeat: dead connections (an app that lost the network) do not pile up. */
+  function heartbeat() {
+    for (const [ws, info] of sockets) {
+      if (!info.alive) {
+        ws.terminate();
+        sockets.delete(ws);
+        continue;
+      }
+      info.alive = false;
+      ws.ping();
+    }
+  }
+
+  /** The overlay was deleted or its links were regenerated: those connections must go. */
+  function drop(overlayId, reason = "link revoked") {
+    for (const [ws, info] of sockets) {
+      if (info.overlayId !== overlayId) continue;
+      sockets.delete(ws);
+      ws.close(1008, reason);
+    }
+  }
+
+  /** When each layer is visible between `from` and `to`: what the panel's timeline draws. */
+  function timeline(overlay, from, to) {
+    core.ensureLive(overlay, from);
+    return overlay.layers.map((layer) => ({ layerId: layer.id, windows: core.timeline(layer, overlay.live.layers[layer.id], from, to) }));
+  }
+
+  return { byKey, mediaIdsOf, sponsorIdsOf, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()) };
+}

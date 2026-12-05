@@ -1,0 +1,440 @@
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+import { createApp } from "../src/app.js";
+
+const STATIC = "static-admin-token";
+let dir, app, base, root;
+
+const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+const jsonInit = (token, method, body) => ({ method, headers: { ...bearer(token), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const api = async (token, path, method = "GET", body) => {
+  const res = await fetch(`${base}/api/admin/${path}`, body === undefined ? { method, headers: bearer(token) } : jsonInit(token, method, body));
+  return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
+};
+const login = async (username, password) => (await (await fetch(`${base}/api/admin/login`, jsonInit("", "POST", { username, password }))).json()).token;
+const upload = async (token, name) => {
+  const res = await fetch(`${base}/api/admin/media?name=${name}`, { method: "PUT", headers: bearer(token), body: Buffer.from(`data-${name}-${Math.random()}`) });
+  return res.json();
+};
+const get = async (path) => {
+  const res = await fetch(`${base}${path}`);
+  return { status: res.status, headers: res.headers, text: await res.text() };
+};
+const getJson = async (path) => {
+  const r = await get(path);
+  return { status: r.status, body: JSON.parse(r.text || "null") };
+};
+const post = async (path, body) => {
+  const res = await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+
+async function start(options = {}) {
+  app = await createApp({ dataDir: dir, adminToken: STATIC, adminUser: "root", adminPassword: "root password", playerToken: "player", ...options });
+  const { port } = await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${port}`;
+}
+
+async function newUser(username, role = "user") {
+  const created = await api(root, "users", "POST", { username, name: username, role, password: `password-${username}` });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  return { id: created.body.id, token: await login(username, `password-${username}`) };
+}
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "reelstore-overlays-"));
+  await start();
+  root = await login("root", "root password");
+});
+afterEach(async () => {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const slide = (id, durationMs, contents = {}) => ({ id, durationMs, contents });
+const zone = (id, role, extra = {}) => ({ id, role, x: 10, y: 10, w: 30, h: 20, ...extra });
+const logoLayer = (extra = {}) => ({
+  id: "logo",
+  name: "Logo",
+  format: "recurring-logo",
+  zones: [zone("brand", "image")],
+  slides: [slide("s1", 10_000)],
+  timing: { mode: "recurring", delayMs: 0, everyMs: 60_000, gapMs: 0 },
+  ...extra,
+});
+const overlayBody = (extra = {}) => ({ name: "Partido", layers: [logoLayer()], ...extra });
+const create = async (token, body = overlayBody()) => {
+  const r = await api(token, "overlays", "POST", body);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return r.body;
+};
+
+/** A WebSocket on the overlay channel that remembers what it was told. */
+function connect(key) {
+  const ws = new WebSocket(`${base.replace("http", "ws")}/ws/overlay?key=${key}`);
+  const messages = [];
+  const waiting = [];
+  ws.on("message", (raw) => {
+    const message = JSON.parse(String(raw));
+    messages.push(message);
+    for (const w of [...waiting]) if (w.test(message)) { waiting.splice(waiting.indexOf(w), 1); w.resolve(message); }
+  });
+  const next = (test) =>
+    new Promise((resolve, reject) => {
+      const found = messages.find(test);
+      if (found) return resolve(found);
+      const entry = { test, resolve };
+      waiting.push(entry);
+      setTimeout(() => reject(new Error("timed out waiting for a message")), 3000).unref();
+    });
+  const opened = new Promise((resolve, reject) => {
+    ws.on("open", () => resolve());
+    ws.on("unexpected-response", (_, res) => reject(Object.assign(new Error(`status ${res.statusCode}`), { status: res.statusCode })));
+    ws.on("error", reject);
+  });
+  return { ws, messages, next, opened };
+}
+
+test("every format of the catalogue is a valid layer", async () => {
+  const formats = (await api(root, "overlays/formats")).body;
+  assert.deepEqual(
+    formats.map((f) => f.format),
+    ["recurring-logo", "bottom-banner", "l-frame", "spot", "segment-sponsor", "sponsor-break", "thanks", "custom"],
+  );
+  const made = await create(root, { name: "Todo", layers: formats });
+  assert.equal(made.layers.length, 8);
+  const l = made.layers.find((x) => x.format === "l-frame");
+  assert.ok(l.zones.some((z) => z.role === "window"), "the L has its window");
+  const waiting = made.layers.find((x) => x.format === "sponsor-break");
+  assert.equal(waiting.slides[0].durationMs, 0, "a waiting screen stays until someone takes it off");
+});
+
+test("an overlay is created with two different secret links and a live state", async () => {
+  const o = await create(root);
+  assert.match(o.outKey, /^ou_[\w-]{20,}$/);
+  assert.match(o.ctlKey, /^oc_[\w-]{20,}$/);
+  assert.notEqual(o.outKey, o.ctlKey);
+  assert.deepEqual(Object.keys(o.live.layers), ["logo"]);
+  assert.equal(o.live.layers.logo.enabled, true);
+});
+
+test("what the server refuses (bad geometry, bad timing, foreign zones, wrong media, reserved ids)", async () => {
+  const image = await upload(root, "a.png");
+  const video = await upload(root, "v.mp4");
+  const bad = async (patch, why) => {
+    const r = await api(root, "overlays", "POST", overlayBody(patch));
+    assert.equal(r.status, 400, `${why}: ${JSON.stringify(r.body)}`);
+  };
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { x: 80, w: 30 })] })] }, "a zone outside the canvas");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { w: 0 })] })] }, "a zone with no size");
+  await bad({ layers: [logoLayer({ slides: [slide("s1", 0)] })] }, "0 seconds on a recurring layer");
+  await bad({ layers: [logoLayer({ slides: [slide("s1", 500)] })] }, "less than a second");
+  await bad({ layers: [logoLayer({ slides: [slide("s1", 5000, { nope: null })] })] }, "a slide with a zone that does not exist");
+  await bad({ layers: [logoLayer({ timing: { mode: "sometimes" } })] }, "an unknown mode");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "media", mediaId: video.id } })] })] }, "a video in an image zone");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "video", { content: { type: "media", mediaId: image.id } })] })] }, "an image in a video zone");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "media", mediaId: "nope" } })] })] }, "a file that does not exist");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "sponsor", sponsorId: "nope" } })] })] }, "a sponsor that does not exist");
+  await bad({ layers: [logoLayer({ zones: [zone("t", "text", { content: { type: "text", text: "x".repeat(501) } })] })] }, "a text that is too long");
+  await bad({ layers: [logoLayer({ id: "__proto__" })] }, "a reserved id");
+  await bad({ layers: [logoLayer({ zones: [zone("a", "box"), zone("a", "box")] })] }, "two zones with the same id");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "box", { bg: "red" })] })] }, "a colour that is not hex");
+  await bad({ layers: Array.from({ length: 13 }, (_, i) => logoLayer({ id: `l${i}` })) }, "too many layers");
+  await bad({ scenes: [{ id: "x", name: "X", layers: { ghost: true } }] }, "a scene with a layer that does not exist");
+  await bad({ layers: [logoLayer({ transition: { in: { type: "teleport", durationMs: 100 }, out: { type: "fade", durationMs: 100 } } })] }, "an unknown transition");
+  // A waiting screen may have no end, but only its last slide, and only on a manual layer.
+  await bad({ layers: [logoLayer({ timing: { mode: "manual" }, slides: [slide("a", 0), slide("b", 5000)] })] }, "0 seconds before the last slide");
+  assert.equal((await api(root, "overlays", "POST", overlayBody({ layers: [logoLayer({ timing: { mode: "manual" }, slides: [slide("a", 5000), slide("b", 0)] })] }))).status, 201);
+});
+
+test("the output page's data holds the layout and the resolved files, and never a key or an owner", async () => {
+  const logo = await upload(root, "logo.png");
+  const sponsor = (await api(root, "sponsors", "POST", { name: "ACME", logoMediaIds: [logo.id], color: "#ff6600" })).body;
+  const o = await create(
+    root,
+    overlayBody({
+      layers: [
+        logoLayer({
+          zones: [zone("brand", "image", { content: { type: "sponsor", sponsorId: sponsor.id } }), zone("t", "text", { content: { type: "text", text: "Gracias a:" } })],
+          slides: [slide("s1", 8000, { t: { type: "text", text: "Hola" } }), slide("s2", 8000)],
+        }),
+      ],
+    }),
+  );
+  const { status, body } = await getJson(`/o/${o.outKey}/state`);
+  assert.equal(status, 200);
+  assert.equal(body.name, "Partido");
+  const layer = body.layers[0];
+  assert.deepEqual(layer.slides[0].contents.t, { type: "text", text: "Hola" }, "a slide's own content wins");
+  assert.deepEqual(layer.slides[1].contents.t, { type: "text", text: "Gracias a:" }, "otherwise the zone's default");
+  assert.equal(layer.slides[0].contents.brand.type, "image");
+  assert.match(layer.slides[0].contents.brand.url, new RegExp(`^/media/${logo.id}\\.png\\?ov=${o.outKey}$`));
+  assert.equal(layer.state.enabled, true);
+  const text = JSON.stringify(body);
+  for (const secret of [o.ctlKey, o.ownerId, "ownerId", "ctlKey"]) assert.ok(!text.includes(secret), `the page's data must not contain ${secret}`);
+});
+
+test("the two links are not interchangeable and a wrong link finds nothing", async () => {
+  const o = await create(root);
+  assert.equal((await get(`/o/${o.outKey}/state`)).status, 200);
+  assert.equal((await get(`/c/${o.ctlKey}/state`)).status, 200);
+  assert.equal((await get(`/o/${o.ctlKey}/state`)).status, 404, "the control link is not an output link");
+  assert.equal((await get(`/c/${o.outKey}/state`)).status, 404, "the output link cannot be used to control");
+  assert.equal((await post(`/c/${o.outKey}/cmd`, { cmd: "toggle", layerId: "logo" })).status, 404);
+  assert.equal((await get(`/o/${o.outKey}x/state`)).status, 404);
+  assert.equal((await get(`/o/short/state`)).status, 404);
+  assert.equal((await get(`/o/${"a".repeat(30)}/state`)).status, 404);
+});
+
+test("the control link needs no account: it operates the overlay, and the output reads the change", async () => {
+  const o = await create(root);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", enabled: false })).status, 200);
+  assert.equal((await getJson(`/o/${o.outKey}/state`)).body.layers[0].state.enabled, false);
+  assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].enabled, false);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "nope" })).status, 400);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "explode" })).status, 400);
+});
+
+test("media is served by the link, and only what THAT overlay uses", async () => {
+  const used = await upload(root, "used.png");
+  const unused = await upload(root, "unused.png");
+  const o = await create(root, overlayBody({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "media", mediaId: used.id } })] })] }));
+  const other = await create(root, overlayBody({ name: "Otro" }));
+  assert.equal((await get(`/media/${used.id}.png?ov=${o.outKey}`)).status, 200);
+  assert.equal((await get(`/media/${used.id}.png?ov=${o.ctlKey}`)).status, 200, "the control page may show thumbnails");
+  assert.equal((await get(`/media/${unused.id}.png?ov=${o.outKey}`)).status, 404, "a file of the library the overlay does not use");
+  assert.equal((await get(`/media/${used.id}.png?ov=${other.outKey}`)).status, 404, "another overlay's link");
+  assert.equal((await get(`/media/${used.id}.png?ov=wrong-wrong-wrong-wrong-wrong`)).status, 404);
+  assert.equal((await get(`/media/${used.id}.png`)).status, 401, "without a link it still needs a token");
+  const res = await get(`/media/${used.id}.png?ov=${o.outKey}`);
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer", "the link must not leak in a Referer");
+  assert.match(res.headers.get("cache-control"), /private/);
+  assert.notEqual(res.headers.get("access-control-allow-origin"), null);
+  // Take the file out of the overlay: the same link no longer gets it.
+  await api(root, `overlays/${o.id}`, "PUT", overlayBody({ layers: [logoLayer()] }));
+  assert.equal((await get(`/media/${used.id}.png?ov=${o.outKey}`)).status, 404);
+});
+
+test("the sponsor's logos reach the overlay through the sponsor", async () => {
+  const logo = await upload(root, "logo.png");
+  const sponsor = (await api(root, "sponsors", "POST", { name: "ACME", logoMediaIds: [logo.id] })).body;
+  const o = await create(root, overlayBody({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "sponsor", sponsorId: sponsor.id } })] })] }));
+  assert.equal((await get(`/media/${logo.id}.png?ov=${o.outKey}`)).status, 200);
+});
+
+test("the live channel: a control socket changes the state and the output socket is told at once", async () => {
+  const o = await create(root);
+  const out = connect(o.outKey);
+  const ctl = connect(o.ctlKey);
+  await Promise.all([out.opened, ctl.opened]);
+  const first = await out.next((m) => m.type === "state");
+  assert.equal(first.view.layers[0].state.enabled, true);
+  assert.ok(typeof first.view.now === "number", "the server's clock, so the page can correct its own");
+  ctl.ws.send(JSON.stringify({ type: "cmd", id: 7, cmd: { cmd: "toggle", layerId: "logo", enabled: false } }));
+  const ack = await ctl.next((m) => m.type === "ack");
+  assert.deepEqual([ack.id, ack.ok], [7, true]);
+  const changed = await out.next((m) => m.type === "state" && m.view.layers[0].state.enabled === false);
+  assert.ok(changed.view.rev > first.view.rev);
+  // The output link is read only.
+  out.ws.send(JSON.stringify({ type: "cmd", id: 8, cmd: { cmd: "toggle", layerId: "logo", enabled: true } }));
+  const refused = await out.next((m) => m.type === "ack");
+  assert.equal(refused.ok, false);
+  assert.equal((await getJson(`/o/${o.outKey}/state`)).body.layers[0].state.enabled, false, "and nothing changed");
+  // A bad command is answered, not thrown.
+  ctl.ws.send(JSON.stringify({ type: "cmd", id: 9, cmd: { cmd: "explode" } }));
+  assert.equal((await ctl.next((m) => m.type === "ack" && m.id === 9)).ok, false);
+  out.ws.close();
+  ctl.ws.close();
+});
+
+test("a socket with a wrong link is refused", async () => {
+  await create(root);
+  const bad = connect("ou_" + "z".repeat(24));
+  await assert.rejects(bad.opened, (e) => e.status === 401);
+});
+
+test("an edit in the panel reaches the connected pages, and regenerating a link cuts the old one", async () => {
+  const o = await create(root);
+  const out = connect(o.outKey);
+  await out.opened;
+  await out.next((m) => m.type === "state");
+  const edited = await api(root, `overlays/${o.id}`, "PUT", overlayBody({ name: "Final", layers: [logoLayer({ timing: { mode: "always" } })] }));
+  assert.equal(edited.status, 200);
+  const told = await out.next((m) => m.type === "state" && m.view.name === "Final");
+  assert.equal(told.view.layers[0].timing.mode, "always");
+  // New links: the old socket is closed and the old link finds nothing.
+  const closed = new Promise((resolve) => out.ws.on("close", (code) => resolve(code)));
+  const fresh = (await api(root, `overlays/${o.id}/regenerate`, "POST", { which: "out" })).body;
+  assert.equal(await closed, 1008);
+  assert.notEqual(fresh.outKey, o.outKey);
+  assert.equal(fresh.ctlKey, o.ctlKey, "only the output link was regenerated");
+  assert.equal((await get(`/o/${o.outKey}/state`)).status, 404);
+  assert.equal((await get(`/o/${fresh.outKey}/state`)).status, 200);
+});
+
+test("deleting an overlay closes its pages and its links stop working", async () => {
+  const o = await create(root);
+  const out = connect(o.outKey);
+  await out.opened;
+  const closed = new Promise((resolve) => out.ws.on("close", (code) => resolve(code)));
+  assert.equal((await api(root, `overlays/${o.id}`, "DELETE")).status, 204);
+  assert.equal(await closed, 1008);
+  assert.equal((await get(`/o/${o.outKey}/state`)).status, 404);
+  assert.equal((await get(`/c/${o.ctlKey}/state`)).status, 404);
+});
+
+test("commands are throttled, so a control page that goes wild cannot flood the viewers", async () => {
+  const o = await create(root);
+  let refused = 0;
+  for (let i = 0; i < 40; i++) {
+    const r = await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo" });
+    if (r.status === 400) refused++;
+  }
+  assert.ok(refused >= 9, `${refused} refused out of 40`);
+});
+
+test("a second user cannot see or touch somebody else's overlay or sponsor", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const logo = await upload(ana.token, "l.png");
+  const sponsor = (await api(ana.token, "sponsors", "POST", { name: "Mio", logoMediaIds: [logo.id] })).body;
+  const o = await create(ana.token);
+  assert.equal(o.canManage, true);
+  assert.ok(o.outKey && o.ctlKey, "the owner sees the links");
+  // Bob sees none of it.
+  assert.deepEqual((await api(bob.token, "overlays")).body, []);
+  assert.deepEqual((await api(bob.token, "sponsors")).body, []);
+  for (const [method, path, body] of [
+    ["GET", `overlays/${o.id}`],
+    ["PUT", `overlays/${o.id}`, overlayBody()],
+    ["DELETE", `overlays/${o.id}`],
+    ["POST", `overlays/${o.id}/regenerate`, {}],
+    ["POST", `overlays/${o.id}/control`, { cmd: "toggle", layerId: "logo" }],
+    ["GET", `overlays/${o.id}/timeline`],
+    ["GET", `sponsors/${sponsor.id}`],
+    ["PUT", `sponsors/${sponsor.id}`, { name: "Robado", logoMediaIds: [] }],
+    ["DELETE", `sponsors/${sponsor.id}`],
+  ]) {
+    assert.equal((await api(bob.token, path, method, body)).status, 404, `${method} ${path}`);
+  }
+  // He cannot use her file or her sponsor in his own overlay.
+  const own = await api(bob.token, "overlays", "POST", overlayBody({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "media", mediaId: logo.id } })] })] }));
+  assert.equal(own.status, 400);
+  const own2 = await api(bob.token, "overlays", "POST", overlayBody({ layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "sponsor", sponsorId: sponsor.id } })] })] }));
+  assert.equal(own2.status, 400);
+  assert.equal((await get(`/o/${o.outKey}/state`)).status, 200, "the link itself is the credential, by design");
+});
+
+test("a shared overlay: members operate and edit it, but cannot hand it out, delete it or re-share it", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const group = (await api(root, "groups", "POST", { name: "Tienda", memberIds: [ana.id, bob.id] })).body;
+  const o = await create(ana.token, overlayBody({ groupIds: [group.id] }));
+  const seen = (await api(bob.token, `overlays/${o.id}`)).body;
+  assert.equal(seen.canManage, false);
+  assert.equal(seen.outKey, undefined, "a member does not get the links");
+  assert.equal(seen.ctlKey, undefined);
+  assert.equal((await api(bob.token, `overlays/${o.id}/control`, "POST", { cmd: "toggle", layerId: "logo", enabled: false })).status, 200);
+  assert.equal((await api(bob.token, `overlays/${o.id}`, "PUT", { ...overlayBody({ name: "Editado por Bob" }), groupIds: [group.id] })).status, 200);
+  assert.equal((await api(bob.token, `overlays/${o.id}`, "PUT", overlayBody({ groupIds: [] }))).status, 403, "cannot un-share");
+  assert.equal((await api(bob.token, `overlays/${o.id}/regenerate`, "POST", {})).status, 403);
+  assert.equal((await api(bob.token, `overlays/${o.id}`, "DELETE")).status, 403);
+});
+
+test("deleting a file or a sponsor empties the zones that used it, and the page is told", async () => {
+  const logo = await upload(root, "logo.png");
+  const sponsor = (await api(root, "sponsors", "POST", { name: "ACME", logoMediaIds: [logo.id] })).body;
+  const direct = await upload(root, "banner.png");
+  const o = await create(
+    root,
+    overlayBody({
+      layers: [logoLayer({ zones: [zone("a", "image", { content: { type: "sponsor", sponsorId: sponsor.id } }), zone("b", "image", { content: { type: "media", mediaId: direct.id } })] })],
+    }),
+  );
+  const out = connect(o.outKey);
+  await out.opened;
+  await out.next((m) => m.type === "state");
+  assert.equal((await api(root, `media/${direct.id}`, "DELETE")).status, 204);
+  const afterFile = await out.next((m) => m.type === "state" && m.view.layers[0].slides[0].contents.b === null);
+  assert.ok(afterFile.view.layers[0].slides[0].contents.a, "the sponsor's logo is still there");
+  assert.equal((await api(root, `sponsors/${sponsor.id}`, "DELETE")).status, 204);
+  await out.next((m) => m.type === "state" && m.view.layers[0].slides[0].contents.a === null);
+  const stored = (await api(root, `overlays/${o.id}`)).body;
+  assert.equal(stored.layers[0].zones[0].content, null);
+  out.ws.close();
+});
+
+test("a sponsor keeps its logos only while the files exist and checks they are images", async () => {
+  const image = await upload(root, "a.png");
+  const video = await upload(root, "v.mp4");
+  assert.equal((await api(root, "sponsors", "POST", { name: "X", logoMediaIds: [video.id] })).status, 400, "a logo must be an image");
+  assert.equal((await api(root, "sponsors", "POST", { name: "X", logoMediaIds: ["nope"] })).status, 400);
+  assert.equal((await api(root, "sponsors", "POST", { name: "", logoMediaIds: [] })).status, 400);
+  const s = (await api(root, "sponsors", "POST", { name: "X", logoMediaIds: [image.id], color: "#FF6600" })).body;
+  assert.equal(s.color, "#ff6600");
+  await api(root, `media/${image.id}`, "DELETE");
+  assert.deepEqual((await api(root, `sponsors/${s.id}`)).body.logoMediaIds, []);
+});
+
+test("the panel operates an overlay with the same commands, and reads its timeline", async () => {
+  const o = await create(root, overlayBody({ layers: [logoLayer({ timing: { mode: "recurring", delayMs: 0, everyMs: 30_000, gapMs: 0 } })] }));
+  const shown = await api(root, `overlays/${o.id}/control`, "POST", { cmd: "show", layerId: "logo" });
+  assert.equal(shown.status, 200);
+  assert.ok(shown.body.live.layers.logo.triggeredAt > 0);
+  assert.equal((await api(root, `overlays/${o.id}/control`, "POST", { cmd: "nope" })).status, 400);
+  const timeline = (await api(root, `overlays/${o.id}/timeline?minutes=5`)).body;
+  const windows = timeline.layers[0].windows;
+  assert.ok(windows.length >= 1, "something is on screen in five minutes");
+  assert.ok(windows.every((w) => w.end > w.start && w.end <= timeline.to));
+});
+
+test("scenes switch layers from the control link", async () => {
+  const o = await create(
+    root,
+    overlayBody({
+      layers: [logoLayer(), { ...logoLayer({ id: "break", name: "Espera", format: "sponsor-break", timing: { mode: "manual" }, slides: [slide("b", 0)] }) }],
+      scenes: [{ id: "pausa", name: "Pausa", layers: { break: true } }, { id: "normal", name: "Normal", layers: { logo: true } }],
+    }),
+  );
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "scene", sceneId: "pausa" })).status, 200);
+  const control = (await getJson(`/c/${o.ctlKey}/state`)).body;
+  assert.equal(control.scene, "pausa");
+  const by = Object.fromEntries(control.layers.map((l) => [l.id, l]));
+  assert.deepEqual([by.logo.enabled, by.break.enabled, by.break.visible], [false, true, true]);
+  assert.deepEqual(control.scenes.map((s) => s.id), ["pausa", "normal"]);
+});
+
+test("a text typed on the control link is stored and shown by the output", async () => {
+  const o = await create(root, overlayBody({ layers: [logoLayer({ zones: [zone("t", "text", { content: { type: "text", text: "Gracias a:" } })] })] }));
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "text", layerId: "logo", zoneId: "t", text: "Gracias a: ACME" })).status, 200);
+  assert.equal((await getJson(`/o/${o.outKey}/state`)).body.layers[0].slides[0].contents.t.text, "Gracias a: ACME");
+  assert.equal((await api(root, `overlays/${o.id}`)).body.layers[0].zones[0].content.text, "Gracias a: ACME", "stored, not just in memory");
+  const html = "<img src=x onerror=alert(1)>";
+  await post(`/c/${o.ctlKey}/cmd`, { cmd: "text", layerId: "logo", zoneId: "t", text: html });
+  assert.equal((await getJson(`/o/${o.outKey}/state`)).body.layers[0].slides[0].contents.t.text, html, "kept as text: the page draws it as text, never as markup");
+});
+
+test("overlays survive a restart: the links, the layout and the live state", async () => {
+  const o = await create(root);
+  await post(`/c/${o.ctlKey}/cmd`, { cmd: "toggle", layerId: "logo", enabled: false });
+  await app.close();
+  await start();
+  root = await login("root", "root password");
+  const again = (await api(root, "overlays")).body[0];
+  assert.equal(again.outKey, o.outKey);
+  assert.equal(again.live.layers.logo.enabled, false);
+  assert.equal((await get(`/o/${o.outKey}/state`)).status, 200);
+});
+
+test("the shared rules file is served to the pages", async () => {
+  const res = await get("/o/assets/core.js");
+  assert.equal(res.status, 200);
+  assert.match(res.text, /OverlayCore/);
+  assert.match(res.headers.get("content-type"), /javascript/);
+  assert.equal((await get("/o/assets/secret.js")).status, 404);
+  assert.equal((await get("/o/assets/..%2Fapp.js")).status, 404);
+});

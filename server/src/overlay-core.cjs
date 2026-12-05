@@ -1,0 +1,365 @@
+/*
+ * The rules of an overlay that do not depend on anything else: which slide of a layer is on screen at a given time, when that
+ * changes next, and what each control command does to the live state.
+ *
+ * It is ONE file used in two places: the server (tests, commands, the timeline) and the overlay page that OBS and the phone apps
+ * open. That page runs in whatever browser the streaming app embeds, some of them old: plain ES2015, no `?.`, no `??`, no spread
+ * of objects, no modules (hence .cjs and a wrapper that works with both `require` and a <script> tag).
+ *
+ * Time is always milliseconds since the epoch of the SERVER's clock; the page corrects its own clock with the offset the server tells.
+ *
+ * Shapes (validated in overlay-model.js):
+ *   layer = { id, timing: { mode, delayMs, everyMs, gapMs }, slides: [{ id, durationMs, contents }] }
+ *   state = { enabled, epoch, triggeredAt, triggerSlide }     (the live state of one layer)
+ *   view  = { visible, slide, since, until, forced }          (slide = index; until = null when it has no end)
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.OverlayCore = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  var HIDDEN = { visible: false, slide: null, since: null, until: null, forced: false };
+
+  function mod(a, n) {
+    return ((a % n) + n) % n;
+  }
+
+  function total(slides, gap) {
+    var sum = 0;
+    for (var i = 0; i < slides.length; i++) sum += slides[i].durationMs + gap;
+    return sum;
+  }
+
+  /** The showing a person asked for (Show now, a scene, a manual layer): the slides one after another, from `triggerSlide`. */
+  function forcedView(layer, st, now) {
+    var slides = layer.slides;
+    var start = st.triggeredAt;
+    if (now < start) return null;
+    var at = start;
+    for (var i = st.triggerSlide || 0; i < slides.length; i++) {
+      var d = slides[i].durationMs;
+      // 0 = stays until someone hides it (the last slide of a waiting screen).
+      if (d === 0) return { visible: true, slide: i, since: at, until: null, forced: true };
+      if (now < at + d) return { visible: true, slide: i, since: at, until: at + d, forced: true };
+      at += d;
+    }
+    return null;
+  }
+
+  /** What is on screen now. */
+  function layerView(layer, st, now) {
+    var slides = layer.slides;
+    var n = slides.length;
+    if (!st || !st.enabled || n === 0) return HIDDEN;
+    if (st.triggeredAt !== null && st.triggeredAt !== undefined) {
+      var forced = forcedView(layer, st, now);
+      if (forced) return forced;
+    }
+    var t = layer.timing;
+    var i;
+    if (t.mode === "manual") return HIDDEN;
+    if (t.mode === "always") {
+      if (n === 1) return { visible: true, slide: 0, since: st.epoch, until: null, forced: false };
+      var cycle = total(slides, 0);
+      var pos = mod(now - st.epoch, cycle);
+      var acc = 0;
+      for (i = 0; i < n; i++) {
+        if (pos < acc + slides[i].durationMs) return { visible: true, slide: i, since: now - (pos - acc), until: now - (pos - acc) + slides[i].durationMs, forced: false };
+        acc += slides[i].durationMs;
+      }
+    }
+    if (t.mode === "cycle") {
+      var gap = t.gapMs || 0;
+      var period = total(slides, gap);
+      var p = mod(now - st.epoch, period);
+      var a = 0;
+      for (i = 0; i < n; i++) {
+        var d = slides[i].durationMs;
+        if (p >= a && p < a + d) return { visible: true, slide: i, since: now - (p - a), until: now - (p - a) + d, forced: false };
+        a += d + gap;
+      }
+      return HIDDEN;
+    }
+    if (t.mode === "recurring") {
+      var every = t.everyMs;
+      var rel = now - st.epoch - (t.delayMs || 0);
+      if (rel < 0) return HIDDEN;
+      var k = Math.floor(rel / every);
+      var inside = rel - k * every;
+      var idx = k % n;
+      var dur = Math.min(slides[idx].durationMs, every);
+      if (inside < dur) {
+        var since = st.epoch + (t.delayMs || 0) + k * every;
+        return { visible: true, slide: idx, since: since, until: since + dur, forced: false };
+      }
+    }
+    return HIDDEN;
+  }
+
+  /** The next moment (> now) at which `layerView` gives something different, or null when it never changes again. */
+  function nextChange(layer, st, now) {
+    var slides = layer.slides;
+    var n = slides.length;
+    if (!st || !st.enabled || n === 0) return null;
+    var best = null;
+    var consider = function (x) {
+      if (x !== null && x > now && (best === null || x < best)) best = x;
+    };
+    var hasForced = st.triggeredAt !== null && st.triggeredAt !== undefined;
+    if (hasForced) {
+      var f = forcedView(layer, st, now);
+      if (f) {
+        consider(f.until);
+        // The forced showing hides the schedule: its end is also when the schedule shows again, which the rest decides.
+        if (f.until === null) return best;
+        return scheduleChangeAfter(layer, st, f.until, best);
+      }
+      if (now < st.triggeredAt) consider(st.triggeredAt);
+    }
+    return scheduleChangeAfter(layer, st, now, best);
+  }
+
+  /** The change of the plain schedule after `from` (the layer is not being forced at that moment). */
+  function scheduleChangeAfter(layer, st, from, best) {
+    var slides = layer.slides;
+    var n = slides.length;
+    var t = layer.timing;
+    var cand = null;
+    var i;
+    if (t.mode === "always") {
+      if (n === 1) return best;
+      var cycle = total(slides, 0);
+      var pos = mod(from - st.epoch, cycle);
+      var acc = 0;
+      for (i = 0; i < n; i++) {
+        acc += slides[i].durationMs;
+        if (pos < acc) {
+          cand = from - pos + acc;
+          break;
+        }
+      }
+    } else if (t.mode === "cycle") {
+      var gap = t.gapMs || 0;
+      var period = total(slides, gap);
+      var p = mod(from - st.epoch, period);
+      var base = from - p;
+      var a = 0;
+      for (i = 0; i < n; i++) {
+        var d = slides[i].durationMs;
+        // Boundaries of slide i: its start, its end; the gap after it ends where the next slide starts.
+        if (p < a) {
+          cand = base + a;
+          break;
+        }
+        if (p < a + d) {
+          cand = base + a + d;
+          break;
+        }
+        if (gap > 0 && p < a + d + gap) {
+          cand = base + a + d + gap;
+          break;
+        }
+        a += d + gap;
+      }
+      if (cand === null) cand = base + period;
+    } else if (t.mode === "recurring") {
+      var every = t.everyMs;
+      var delay = t.delayMs || 0;
+      var rel = from - st.epoch - delay;
+      if (rel < 0) cand = st.epoch + delay;
+      else {
+        var k = Math.floor(rel / every);
+        var inside = rel - k * every;
+        var dur = Math.min(slides[k % n].durationMs, every);
+        cand = inside < dur ? st.epoch + delay + k * every + dur : st.epoch + delay + (k + 1) * every;
+      }
+    }
+    if (cand !== null && (best === null || cand < best)) best = cand;
+    return best;
+  }
+
+  /**
+   * The windows in which the layer is visible between `from` and `to`: [{ start, end, slide, forced }].
+   * It walks the boundaries `nextChange` finds, so it is exact and cheap; the panel draws its timeline from it.
+   */
+  function timeline(layer, st, from, to) {
+    var out = [];
+    var at = from;
+    var guard = 0;
+    while (at < to && guard++ < 5000) {
+      var v = layerView(layer, st, at);
+      var next = nextChange(layer, st, at);
+      var end = next === null ? to : Math.min(next, to);
+      if (v.visible) {
+        var last = out[out.length - 1];
+        if (last && last.end === at && last.slide === v.slide && last.forced === v.forced) last.end = end;
+        else out.push({ start: at, end: end, slide: v.slide, forced: v.forced });
+      }
+      if (next === null) break;
+      at = next;
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------------------------------------ live state and commands
+
+  function freshState(now) {
+    return { enabled: true, epoch: now, triggeredAt: null, triggerSlide: 0 };
+  }
+
+  /** Makes sure every layer has a live state and removes the state of layers that are gone. Returns true when it changed anything. */
+  function ensureLive(overlay, now) {
+    var changed = false;
+    if (!overlay.live) {
+      overlay.live = { layers: {}, scene: null };
+      changed = true;
+    }
+    var ids = {};
+    for (var i = 0; i < overlay.layers.length; i++) {
+      var id = overlay.layers[i].id;
+      ids[id] = true;
+      if (!overlay.live.layers[id]) {
+        overlay.live.layers[id] = freshState(now);
+        changed = true;
+      }
+    }
+    for (var key in overlay.live.layers) {
+      if (!ids[key]) {
+        delete overlay.live.layers[key];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  function findLayer(overlay, id) {
+    for (var i = 0; i < overlay.layers.length; i++) if (overlay.layers[i].id === id) return overlay.layers[i];
+    return null;
+  }
+
+  /** Start offset of slide `j` inside one repetition of an `always` / `cycle` layer. */
+  function offsetOf(layer, j, gap) {
+    var acc = 0;
+    for (var i = 0; i < j; i++) acc += layer.slides[i].durationMs + gap;
+    return acc;
+  }
+
+  /** Moves the schedule so that the next showing starts right now (the `next` command). */
+  function skipToNext(layer, st, now) {
+    var t = layer.timing;
+    var n = layer.slides.length;
+    if (st.triggeredAt !== null && st.triggeredAt !== undefined) {
+      var f = forcedView(layer, st, now);
+      if (f && f.slide + 1 < n) {
+        st.triggeredAt = now;
+        st.triggerSlide = f.slide + 1;
+        return;
+      }
+      st.triggeredAt = null; // the forced showing was at its last slide: back to the schedule
+    }
+    if (t.mode === "manual") {
+      st.triggeredAt = now;
+      st.triggerSlide = 0;
+      return;
+    }
+    // The next showing starts after the one that is on screen (if any) has ended.
+    var plain = { enabled: true, epoch: st.epoch, triggeredAt: null, triggerSlide: 0 };
+    var current = layerView(layer, plain, now);
+    if (current.visible && current.until === null) return; // a fixed layer has nothing to skip to
+    var from = current.visible ? current.until : now + 1;
+    var windows = timeline(layer, plain, from, from + 7 * 24 * 3600 * 1000);
+    if (!windows.length) return;
+    var w = windows[0];
+    if (t.mode === "recurring") {
+      var k = Math.round((w.start - st.epoch - (t.delayMs || 0)) / t.everyMs);
+      st.epoch = now - (t.delayMs || 0) - k * t.everyMs;
+    } else {
+      var gap = t.mode === "cycle" ? t.gapMs || 0 : 0;
+      st.epoch = now - offsetOf(layer, w.slide, gap);
+    }
+  }
+
+  /**
+   * Applies one control command to `overlay.live`. Returns { ok, live, config } or { ok: false, error }.
+   *   live   = the live state changed (everybody must be told)
+   *   config = a text was edited (the stored overlay changed, so it must be saved)
+   * Commands: toggle, show, hide, next, reset, scene, text.
+   */
+  function applyCommand(overlay, cmd, now) {
+    if (!cmd || typeof cmd !== "object" || typeof cmd.cmd !== "string") return { ok: false, error: "a command is required" };
+    ensureLive(overlay, now);
+    var live = overlay.live;
+    if (cmd.cmd === "scene") {
+      var scene = null;
+      for (var s = 0; s < (overlay.scenes || []).length; s++) if (overlay.scenes[s].id === cmd.sceneId) scene = overlay.scenes[s];
+      if (!scene) return { ok: false, error: "scene not found" };
+      for (var i = 0; i < overlay.layers.length; i++) {
+        var layer = overlay.layers[i];
+        var st = live.layers[layer.id];
+        var on = scene.layers[layer.id] === true;
+        st.enabled = on;
+        st.epoch = now;
+        st.triggeredAt = null;
+        st.triggerSlide = 0;
+        // A waiting screen or a spot has no schedule: putting it in a scene is what puts it on air.
+        if (on && layer.timing.mode === "manual") st.triggeredAt = now;
+      }
+      live.scene = scene.id;
+      return { ok: true, live: true, config: false };
+    }
+    var target = findLayer(overlay, cmd.layerId);
+    if (!target) return { ok: false, error: "layer not found" };
+    var state = live.layers[target.id];
+    live.scene = null;
+    if (cmd.cmd === "toggle") {
+      var enabled = typeof cmd.enabled === "boolean" ? cmd.enabled : !state.enabled;
+      if (enabled && !state.enabled) {
+        state.epoch = now;
+        state.triggeredAt = null;
+        state.triggerSlide = 0;
+      }
+      state.enabled = enabled;
+      return { ok: true, live: true, config: false };
+    }
+    if (cmd.cmd === "show") {
+      state.enabled = true;
+      state.triggeredAt = now;
+      state.triggerSlide = Number.isInteger(cmd.slide) && cmd.slide >= 0 && cmd.slide < target.slides.length ? cmd.slide : 0;
+      return { ok: true, live: true, config: false };
+    }
+    if (cmd.cmd === "hide") {
+      state.triggeredAt = null;
+      return { ok: true, live: true, config: false };
+    }
+    if (cmd.cmd === "next") {
+      state.enabled = true;
+      skipToNext(target, state, now);
+      return { ok: true, live: true, config: false };
+    }
+    if (cmd.cmd === "reset") {
+      state.epoch = now;
+      state.triggeredAt = null;
+      state.triggerSlide = 0;
+      return { ok: true, live: true, config: false };
+    }
+    if (cmd.cmd === "text") {
+      if (typeof cmd.text !== "string" || cmd.text.length > 500) return { ok: false, error: "text must be a string of at most 500 characters" };
+      var zone = null;
+      for (var z = 0; z < target.zones.length; z++) if (target.zones[z].id === cmd.zoneId) zone = target.zones[z];
+      if (!zone || zone.role !== "text") return { ok: false, error: "zone not found or not a text zone" };
+      var slide = null;
+      if (cmd.slideId !== undefined) {
+        for (var q = 0; q < target.slides.length; q++) if (target.slides[q].id === cmd.slideId) slide = target.slides[q];
+        if (!slide) return { ok: false, error: "slide not found" };
+      }
+      var content = { type: "text", text: cmd.text };
+      if (slide) slide.contents[zone.id] = content;
+      else zone.content = content;
+      return { ok: true, live: true, config: true };
+    }
+    return { ok: false, error: "unknown command" };
+  }
+
+  return { layerView: layerView, nextChange: nextChange, timeline: timeline, ensureLive: ensureLive, applyCommand: applyCommand, freshState: freshState };
+});

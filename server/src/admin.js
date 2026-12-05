@@ -25,6 +25,8 @@ import {
   viaOf,
 } from "./model.js";
 import { hashPassword, passwordProblem, verifyPassword } from "./passwords.js";
+import { defaultLayer, OVERLAY_FORMATS, parseOverlay, parseSponsor } from "./overlay-model.js";
+import { newCtlKey, newOutKey } from "./overlays.js";
 
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -34,7 +36,7 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
  *
  * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }
  */
-export function createAdmin({ pairing, db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
+export function createAdmin({ pairing, db, auth, commit, overlays, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
   const ownerName = (id) => db.user(id)?.name ?? "—";
   const publicUser = (u) => ({
     id: u.id,
@@ -182,6 +184,51 @@ export function createAdmin({ pairing, db, auth, commit, sockets, playerToken, m
   }
 
   /** Re-checks a carousel body: playlists may only use media the editor can see (or that were already in it). */
+  const sponsorView = (actor, s) => ({
+    ...s,
+    ownerName: ownerName(s.ownerId),
+    mine: s.ownerId === actor.id,
+    canManage: canManage(actor, s),
+    usedIn: db.overlays.filter((o) => overlays.sponsorIdsOf(o).has(s.id)).length,
+  });
+
+  /** Everything an overlay shows; its two links only to whoever manages it (a member of a shared overlay can operate it, not hand it out). */
+  const overlayView = (actor, o) => {
+    overlays.ensureLive(o);
+    const { outKey, ctlKey, ...rest } = o;
+    return {
+      ...rest,
+      ownerName: ownerName(o.ownerId),
+      mine: o.ownerId === actor.id,
+      canManage: canManage(actor, o),
+      ...(canManage(actor, o) ? { outKey, ctlKey } : {}),
+    };
+  };
+
+  /** What an editor may put in an overlay: media and sponsors they can see, plus the ones it already had. */
+  function overlayContext(actor, existing) {
+    const mediaTypes = new Map(db.media.filter((m) => canSee(actor, m)).map((m) => [m.id, m.type]));
+    const sponsorIds = new Set(db.sponsors.filter((s) => canSee(actor, s)).map((s) => s.id));
+    if (existing) {
+      for (const id of overlays.mediaIdsOf(existing)) {
+        const media = db.media.find((m) => m.id === id);
+        if (media) mediaTypes.set(id, media.type);
+      }
+      for (const id of overlays.sponsorIdsOf(existing)) sponsorIds.add(id);
+    }
+    // A sponsor's logos are usable through the sponsor even if the editor cannot see the files themselves.
+    return { mediaTypes, sponsorIds };
+  }
+
+  function sponsorContext(actor, existing) {
+    const mediaTypes = new Map(db.media.filter((m) => canSee(actor, m)).map((m) => [m.id, m.type]));
+    for (const id of existing?.logoMediaIds ?? []) {
+      const media = db.media.find((m) => m.id === id);
+      if (media) mediaTypes.set(id, media.type);
+    }
+    return { mediaTypes };
+  }
+
   function carouselFields(actor, body, existing) {
     const usable = new Set(db.media.filter((m) => canSee(actor, m)).map((m) => m.id));
     const usableStreams = new Set(db.streams.filter((s) => canSee(actor, s)).map((s) => s.id));
@@ -522,6 +569,125 @@ export function createAdmin({ pairing, db, auth, commit, sockets, playerToken, m
     }
 
     // ---- screen tokens (each belongs to one user)
+    if (collection === "sponsors") {
+      if (!id && method === "GET") return sendJson(res, 200, db.sponsors.filter((x) => canSee(actor, x)).map((x) => sponsorView(actor, x)));
+      if (!id && method === "POST") {
+        const body = await readJson(req);
+        const sponsor = {
+          id: Db.newId(),
+          ownerId: actor.id,
+          groupIds: parseShare(body?.groupIds, shareableGroupIds(db, actor)) ?? [],
+          ...parseSponsor(body, sponsorContext(actor)),
+          createdAt: new Date().toISOString(),
+        };
+        db.sponsors.push(sponsor);
+        await commit();
+        return sendJson(res, 201, sponsorView(actor, sponsor));
+      }
+      const sponsor = id ? db.sponsors.find((x) => x.id === id) : undefined;
+      if (id && (!sponsor || !canSee(actor, sponsor))) throw new HttpError(404, "sponsor not found");
+      if (id && method === "GET") return sendJson(res, 200, sponsorView(actor, sponsor));
+      if (id && method === "PUT") {
+        const body = await readJson(req);
+        const fields = parseSponsor(body, sponsorContext(actor, sponsor));
+        let groupIds = sponsor.groupIds;
+        const requested = parseShare(body?.groupIds, canManage(actor, sponsor) ? shareableGroupIds(db, actor) : new Set(sponsor.groupIds));
+        if (requested !== undefined) {
+          if (!canManage(actor, sponsor)) {
+            if (!sameSet(requested, sponsor.groupIds)) throw new HttpError(403, "only the owner can change who a sponsor is shared with");
+          } else {
+            groupIds = mergeShare(actor, sponsor.groupIds, requested);
+          }
+        }
+        Object.assign(sponsor, fields, { groupIds });
+        // The logos of a sponsor feed the overlays that use it: they must redraw.
+        for (const overlay of db.overlays) if (overlays.sponsorIdsOf(overlay).has(sponsor.id)) overlay.rev = (overlay.rev ?? 0) + 1;
+        await commit();
+        return sendJson(res, 200, sponsorView(actor, sponsor));
+      }
+      if (id && method === "DELETE") {
+        if (!canManage(actor, sponsor)) throw new HttpError(403, "only the owner can delete this sponsor");
+        db.removeSponsor(id);
+        await commit();
+        return noContent();
+      }
+    }
+
+    if (collection === "overlays") {
+      // The starting point of each format of the catalogue (fresh ids every time), for the editor's "add a layer".
+      if (id === "formats" && method === "GET") return sendJson(res, 200, OVERLAY_FORMATS.map((format) => defaultLayer(format)));
+      if (!id && method === "GET") return sendJson(res, 200, db.overlays.filter((o) => canSee(actor, o)).map((o) => overlayView(actor, o)));
+      if (!id && method === "POST") {
+        const body = await readJson(req);
+        const overlay = {
+          id: Db.newId(),
+          ownerId: actor.id,
+          groupIds: parseShare(body?.groupIds, shareableGroupIds(db, actor)) ?? [],
+          ...parseOverlay(body, overlayContext(actor)),
+          outKey: newOutKey(),
+          ctlKey: newCtlKey(),
+          rev: 1,
+          live: null,
+          createdAt: new Date().toISOString(),
+        };
+        overlays.ensureLive(overlay);
+        db.overlays.push(overlay);
+        await commit();
+        return sendJson(res, 201, overlayView(actor, overlay));
+      }
+      const overlay = id ? db.overlays.find((o) => o.id === id) : undefined;
+      if (id && (!overlay || !canSee(actor, overlay))) throw new HttpError(404, "overlay not found");
+      if (id && !sub && method === "GET") return sendJson(res, 200, overlayView(actor, overlay));
+      if (id && !sub && method === "PUT") {
+        const body = await readJson(req);
+        const fields = parseOverlay(body, overlayContext(actor, overlay));
+        let groupIds = overlay.groupIds;
+        const requested = parseShare(body?.groupIds, canManage(actor, overlay) ? shareableGroupIds(db, actor) : new Set(overlay.groupIds));
+        if (requested !== undefined) {
+          if (!canManage(actor, overlay)) {
+            // Members of a shared overlay can edit it, but not change who it is shared with.
+            if (!sameSet(requested, overlay.groupIds)) throw new HttpError(403, "only the owner can change who an overlay is shared with");
+          } else {
+            groupIds = mergeShare(actor, overlay.groupIds, requested);
+          }
+        }
+        Object.assign(overlay, fields, { groupIds, rev: (overlay.rev ?? 0) + 1 });
+        overlays.ensureLive(overlay); // new layers get a live state, removed ones lose it
+        await commit();
+        return sendJson(res, 200, overlayView(actor, overlay));
+      }
+      if (id && !sub && method === "DELETE") {
+        if (!canManage(actor, overlay)) throw new HttpError(403, "only the owner can delete this overlay");
+        db.overlays.splice(db.overlays.indexOf(overlay), 1);
+        overlays.drop(overlay.id, "overlay deleted");
+        await commit();
+        return noContent();
+      }
+      // New secret links: the old ones stop working at once (a link that was shared too widely).
+      if (id && sub === "regenerate" && method === "POST") {
+        if (!canManage(actor, overlay)) throw new HttpError(403, "only the owner can regenerate the links");
+        const which = (await readJson(req).catch(() => ({})))?.which ?? "both";
+        if (!["out", "ctl", "both"].includes(which)) throw new HttpError(400, "which must be out, ctl or both");
+        if (which !== "ctl") overlay.outKey = newOutKey();
+        if (which !== "out") overlay.ctlKey = newCtlKey();
+        overlay.rev = (overlay.rev ?? 0) + 1;
+        overlays.drop(overlay.id);
+        await commit();
+        return sendJson(res, 200, overlayView(actor, overlay));
+      }
+      // The panel operates an overlay with the same commands as the control link.
+      if (id && sub === "control" && method === "POST") {
+        const result = await overlays.command(overlay, await readJson(req));
+        return sendJson(res, result.ok ? 200 : 400, result.ok ? overlayView(actor, overlay) : result);
+      }
+      // When each layer will be on screen in the next minutes (the panel draws its timeline from this).
+      if (id && sub === "timeline" && method === "GET") {
+        const minutes = Math.min(Math.max(Number(url.searchParams.get("minutes") ?? 10) || 10, 1), 240);
+        const now = Date.now();
+        return sendJson(res, 200, { now, to: now + minutes * 60_000, layers: overlays.timeline(overlay, now, now + minutes * 60_000) });
+      }
+    }
+
     if (collection === "tokens") {
       const usable = () => new Set(db.carousels.filter((c) => canSee(actor, c)).map((c) => c.id));
       if (!id && method === "GET") return sendJson(res, 200, db.tokens.filter((t) => canManage(actor, t)).map(tokenView));

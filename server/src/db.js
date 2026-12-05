@@ -21,6 +21,8 @@ export class Db {
     this.streams = [];
     this.carousels = [];
     this.tokens = [];
+    this.sponsors = [];
+    this.overlays = [];
     this.#queue = Promise.resolve();
   }
   #queue;
@@ -29,7 +31,7 @@ export class Db {
     await mkdir(this.mediaDir, { recursive: true });
     try {
       const data = JSON.parse(await readFile(this.file, "utf8"));
-      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens"]) {
+      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens", "sponsors", "overlays"]) {
         this[key] = Array.isArray(data[key]) ? data[key] : [];
       }
     } catch (error) {
@@ -58,6 +60,10 @@ export class Db {
       c.groupIds ??= [];
     }
     for (const t of this.tokens) t.ownerId ??= ownerId;
+    for (const r of [...this.sponsors, ...this.overlays]) {
+      r.ownerId ??= ownerId;
+      r.groupIds ??= [];
+    }
   }
 
   save() {
@@ -70,6 +76,8 @@ export class Db {
         streams: this.streams,
         carousels: this.carousels,
         tokens: this.tokens,
+        sponsors: this.sponsors,
+        overlays: this.overlays,
       },
       null,
       2,
@@ -111,6 +119,40 @@ export class Db {
     if (index < 0) return null;
     const [removed] = this.media.splice(index, 1);
     for (const carousel of this.carousels) carousel.items = carousel.items.filter((i) => i.mediaId !== id);
+    // Overlays and sponsors that used the file keep working: the zone is just empty (or the logo gone from the sponsor).
+    for (const sponsor of this.sponsors) sponsor.logoMediaIds = sponsor.logoMediaIds.filter((m) => m !== id);
+    for (const overlay of this.overlays) this.#clearContent(overlay, (c) => c?.type === "media" && c.mediaId === id);
+    return removed;
+  }
+
+  /** Sets to null every zone content of an overlay for which `matches(content)` is true (default of the zone or of a slide). */
+  #clearContent(overlay, matches) {
+    let changed = false;
+    for (const layer of overlay.layers) {
+      for (const zone of layer.zones) {
+        if (matches(zone.content)) {
+          zone.content = null;
+          changed = true;
+        }
+      }
+      for (const slide of layer.slides) {
+        for (const zoneId of Object.keys(slide.contents)) {
+          if (matches(slide.contents[zoneId])) {
+            slide.contents[zoneId] = null;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) overlay.rev = (overlay.rev ?? 0) + 1;
+  }
+
+  /** Removes a sponsor; the zones that pointed at it become empty. */
+  removeSponsor(id) {
+    const index = this.sponsors.findIndex((s) => s.id === id);
+    if (index < 0) return null;
+    const [removed] = this.sponsors.splice(index, 1);
+    for (const overlay of this.overlays) this.#clearContent(overlay, (c) => c?.type === "sponsor" && c.sponsorId === id);
     return removed;
   }
 
@@ -137,7 +179,7 @@ export class Db {
     const index = this.groups.findIndex((g) => g.id === id);
     if (index < 0) return null;
     const [removed] = this.groups.splice(index, 1);
-    for (const r of [...this.media, ...this.streams, ...this.carousels]) r.groupIds = r.groupIds.filter((g) => g !== id);
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.sponsors, ...this.overlays]) r.groupIds = r.groupIds.filter((g) => g !== id);
     return removed;
   }
 
@@ -155,7 +197,7 @@ export class Db {
     const index = this.users.findIndex((u) => u.id === id);
     if (index < 0) return null;
     const [removed] = this.users.splice(index, 1);
-    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories]) if (r.ownerId === id) r.ownerId = successorId;
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories, ...this.sponsors, ...this.overlays]) if (r.ownerId === id) r.ownerId = successorId;
     for (const g of this.groups) g.memberIds = g.memberIds.filter((m) => m !== id);
     return removed;
   }
