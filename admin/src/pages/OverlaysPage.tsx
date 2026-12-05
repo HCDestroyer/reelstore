@@ -109,7 +109,8 @@ export function OverlaysPage() {
             {(overlays.data ?? []).map((o) => (
               <Card key={o.id} data-overlay={o.name}>
                 <Card.Content className="flex flex-col gap-3">
-                  <div className="min-w-0">
+                  <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-base font-semibold">{o.name}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <Chip size="sm">{fmt(t.overlays.layers, { n: o.layers.length })}</Chip>
@@ -118,7 +119,13 @@ export function OverlaysPage() {
                       {!o.mine ? <Chip size="sm" color="warning">{fmt(t.overlays.byOwner, { owner: o.ownerName })}</Chip> : null}
                     </div>
                   </div>
-                  <div className="flex flex-wrap justify-end gap-2">
+                    {o.canManage ? (
+                      <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.overlays.delete}: ${o.name}`} onPress={() => { setToDelete(o); del.open(); }}>
+                        <Trash2 size={16} aria-hidden />
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="secondary" onPress={() => { setSelected(o); links.open(); }}>
                       <Link2 size={16} aria-hidden />
                       {t.overlays.links}
@@ -131,11 +138,6 @@ export function OverlaysPage() {
                       <Pencil size={16} aria-hidden />
                       {t.overlays.edit}
                     </Button>
-                    {o.canManage ? (
-                      <Button size="sm" variant="ghost" aria-label={`${t.overlays.delete}: ${o.name}`} onPress={() => { setToDelete(o); del.open(); }}>
-                        <Trash2 size={16} aria-hidden />
-                      </Button>
-                    ) : null}
                   </div>
                 </Card.Content>
               </Card>
@@ -173,7 +175,7 @@ export function OverlaysPage() {
                         {t.overlays.edit}
                       </Button>
                       {s.canManage ? (
-                        <Button size="sm" variant="ghost" aria-label={`${t.overlays.delete}: ${s.name}`} onPress={() => { setSponsorToDelete(s); delSponsor.open(); }}>
+                        <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.overlays.delete}: ${s.name}`} onPress={() => { setSponsorToDelete(s); delSponsor.open(); }}>
                           <Trash2 size={16} aria-hidden />
                         </Button>
                       ) : null}

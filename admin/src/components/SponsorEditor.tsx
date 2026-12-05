@@ -92,7 +92,7 @@ function Body({ state, sponsor, media, groups, onSaved }: Props) {
                     {file ? <img src={mediaUrl(file)} alt="" className="max-h-full max-w-full object-contain" /> : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm">{file?.name ?? id}{i === 0 ? " ★" : ""}</span>
-                  <Button size="sm" variant="ghost" isIconOnly aria-label={`${t.overlays.removeZone}: ${file?.name ?? id}`} onPress={() => setDraft({ ...draft, logoMediaIds: draft.logoMediaIds.filter((x) => x !== id) })}>
+                  <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.overlays.removeZone}: ${file?.name ?? id}`} onPress={() => setDraft({ ...draft, logoMediaIds: draft.logoMediaIds.filter((x) => x !== id) })}>
                     <Trash2 size={16} aria-hidden />
                   </Button>
                 </div>

@@ -97,7 +97,7 @@ function ControlBody({ state, overlay }: Props) {
                       {t.overlays.next}
                     </Button>
                   ) : null}
-                  <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void send({ cmd: "reset", layerId: layer.id })}>
+                  <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => void send({ cmd: "reset", layerId: layer.id })}>
                     <RotateCcw size={14} aria-hidden />
                     {t.overlays.reset}
                   </Button>

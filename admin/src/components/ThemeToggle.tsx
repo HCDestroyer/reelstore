@@ -8,7 +8,7 @@ export function ThemeToggle() {
   const setTheme = usePrefs((s) => s.setTheme);
   const dark = resolveTheme(theme) === "dark";
   return (
-    <Button isIconOnly variant="ghost" size="sm" aria-label={t.nav.theme} onPress={() => setTheme(dark ? "light" : "dark")}>
+    <Button isIconOnly variant="secondary" size="sm" aria-label={t.nav.theme} onPress={() => setTheme(dark ? "light" : "dark")}>
       {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
     </Button>
   );

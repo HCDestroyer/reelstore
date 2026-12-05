@@ -159,13 +159,13 @@ function EditorBody({ state, overlay, media, sponsors, groups, onSaved }: Props)
                     <span className="block truncate text-sm font-semibold">{l.name || t.overlays.layerName}</span>
                     <span className="block truncate text-xs text-[var(--muted)]">{t.overlays.formats[l.format]} · {t.overlays.modes[l.timing.mode]}</span>
                   </button>
-                  <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveLayer(l.id, -1)} isDisabled={i === 0}>
+                  <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveLayer(l.id, -1)} isDisabled={i === 0}>
                     <ArrowUp size={16} aria-hidden />
                   </Button>
-                  <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveLayer(l.id, 1)} isDisabled={i === draft.layers.length - 1}>
+                  <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveLayer(l.id, 1)} isDisabled={i === draft.layers.length - 1}>
                     <ArrowDown size={16} aria-hidden />
                   </Button>
-                  <Button size="sm" variant="ghost" isIconOnly aria-label={`${t.overlays.removeLayer}: ${l.name}`} onPress={() => removeLayer(l.id)}>
+                  <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.overlays.removeLayer}: ${l.name}`} onPress={() => removeLayer(l.id)}>
                     <Trash2 size={16} aria-hidden />
                   </Button>
                 </div>
@@ -210,7 +210,7 @@ function EditorBody({ state, overlay, media, sponsors, groups, onSaved }: Props)
                     <Input maxLength={80} />
                     {submitted && !scene.name.trim() ? <p className="text-xs text-[var(--danger)]">{t.overlays.sceneNameRequired}</p> : null}
                   </TextField>
-                  <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.removeScene} onPress={() => set("scenes", draft.scenes.filter((s) => s.id !== scene.id))}>
+                  <Button size="sm" variant="danger-soft" isIconOnly aria-label={t.overlays.removeScene} onPress={() => set("scenes", draft.scenes.filter((s) => s.id !== scene.id))}>
                     <Trash2 size={16} aria-hidden />
                   </Button>
                 </div>

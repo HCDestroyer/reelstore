@@ -205,7 +205,7 @@ export function Shell() {
           </a>
           <div className="flex items-center justify-between px-1">
             <ThemeToggle />
-            <Button size="sm" variant="ghost" onPress={signOut}>
+            <Button size="sm" variant="secondary" onPress={signOut}>
               <LogOut size={16} aria-hidden />
               {t.nav.logout}
             </Button>
