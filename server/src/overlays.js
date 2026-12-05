@@ -3,6 +3,8 @@ import { createRequire } from "node:module";
 import { sameSecret } from "./auth.js";
 import { extensionOf } from "./model.js";
 
+import { createHistory } from "./overlay-history.js";
+import { buildReport, snapshot } from "./overlay-report.js";
 const core = createRequire(import.meta.url)("./overlay-core.cjs");
 
 /**
@@ -26,11 +28,30 @@ const COMMAND_WINDOW_MS = 10_000;
 /** How many command ids per overlay are remembered to recognise a repeated one. */
 const RECENT_COMMANDS = 64;
 
-export function createOverlays({ db, save }) {
+export function createOverlays({ db, save, historyDir = null }) {
+  const history = historyDir ? createHistory(historyDir) : null;
   /** socket -> { overlayId, role: "out" | "ctl", alive, rev } */
   const sockets = new Map();
   const windows = new Map(); // overlayId -> { start, count }
   const recent = new Map(); // overlayId -> Map(cid -> result promise), see command()
+
+  let closing = false; // the server is stopping: sockets going away then are not 'outputs leaving' (the next start closes the open stretch)
+  const outputsOf = (overlayId) => [...sockets.values()].filter((i) => i.overlayId === overlayId && i.role === "out").length;
+  /** One history line for the overlay as it is now (state of every layer and how many outputs are connected): what the report replays. */
+  const record = (overlay) => {
+    if (history && overlay?.live) history.append(overlay.id, snapshot(overlay, outputsOf(overlay.id), Date.now()));
+  };
+  // A restart disconnects every output: close the open stretch of each overlay that was being watched.
+  if (history) {
+    for (const overlay of db.overlays) {
+      history.read(overlay.id).then((entries) => {
+        if (entries.length && entries[entries.length - 1].o > 0) {
+          core.ensureLive(overlay, Date.now());
+          record(overlay);
+        }
+      });
+    }
+  }
 
   /** The overlay behind a link and what the link allows: { overlay, role } or null. Compared in constant time. */
   function byKey(key) {
@@ -209,6 +230,7 @@ export function createOverlays({ db, save }) {
     overlay.rev = (overlay.rev ?? 0) + 1;
     await save();
     broadcast(overlay);
+    record(overlay);
     return { ok: true };
   }
 
@@ -263,9 +285,15 @@ export function createOverlays({ db, save }) {
     if ([...sockets.values()].filter((i) => i.overlayId === overlay.id).length >= MAX_SOCKETS_PER_OVERLAY) return false;
     const info = { overlayId: overlay.id, role, alive: true, rev: overlay.rev ?? 0 };
     sockets.set(ws, info);
+    if (role === "out") record(overlay);
+    const gone = () => {
+      if (!sockets.delete(ws) || role !== "out" || closing) return;
+      const current = db.overlays.find((o) => o.id === info.overlayId);
+      if (current) record(current);
+    };
     ws.on("pong", () => (info.alive = true));
-    ws.on("close", () => sockets.delete(ws));
-    ws.on("error", () => sockets.delete(ws));
+    ws.on("close", gone);
+    ws.on("error", gone);
     ws.on("message", async (raw) => {
       let message;
       try {
@@ -290,8 +318,7 @@ export function createOverlays({ db, save }) {
   function heartbeat() {
     for (const [ws, info] of sockets) {
       if (!info.alive) {
-        ws.terminate();
-        sockets.delete(ws);
+        ws.terminate(); // its "close" event records the change
         continue;
       }
       info.alive = false;
@@ -308,6 +335,16 @@ export function createOverlays({ db, save }) {
       sockets.delete(ws);
       ws.close(1008, reason);
     }
+    const current = db.overlays.find((o) => o.id === overlayId);
+    if (!current) history?.remove(overlayId); // the overlay is gone: so is its history
+    else record(current);
+  }
+
+  /** The broadcast report for [from, to] (never into the future). */
+  async function report(overlay, from, to) {
+    const now = Date.now();
+    const entries = history ? await history.read(overlay.id) : [];
+    return buildReport({ overlay, sponsors: db.sponsors, entries, from, to: Math.min(to, now) });
   }
 
   /** When each layer is visible between `from` and `to`: what the panel's timeline draws. */
@@ -316,5 +353,12 @@ export function createOverlays({ db, save }) {
     return overlay.layers.map((layer) => ({ layerId: layer.id, windows: core.timeline(layer, overlay.live.layers[layer.id], from, to) }));
   }
 
-  return { byKey, mediaIdsOf, sponsorIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()) };
+  return { report, byKey, mediaIdsOf, sponsorIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
+    /** Stopping the server: close the sockets without recording them as outputs leaving, and wait for the history to be written. */
+    shutdown: async () => {
+      closing = true;
+      [...sockets.keys()].forEach((ws) => ws.terminate());
+      await history?.flush();
+    },
+  };
 }

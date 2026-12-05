@@ -572,3 +572,83 @@ test("a second user's overlay cannot be triggered with another overlay's link", 
   await doReq(a.ctlKey, "layer/logo/toggle");
   assert.equal((await getJson(`/c/${b.ctlKey}/state`)).body.layers[0].enabled, true, "B was not touched by A's link");
 });
+
+// ---------------------------------------------------------------------------------------------------------- broadcast report
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const reportOf = async (token, id, query = "") => api(token, `overlays/${id}/report${query}`);
+
+test("the report counts the time an output was connected and what was on screen, and survives a restart", async () => {
+  const o = await create(root, overlayBody({ layers: [logoLayer({ timing: { mode: "always", delayMs: 0, everyMs: 60_000, gapMs: 0 } })] }));
+  const before = Date.now() - 1000;
+  const out = connect(o.outKey);
+  await out.next((m) => m.type === "state");
+  await sleep(900);
+  out.ws.close();
+  await sleep(300);
+  const r = await reportOf(root, o.id, `?from=${before}&to=${Date.now() + 5000}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(r.body.connectedMs >= 700 && r.body.connectedMs < 3000, `connected ${r.body.connectedMs} ms`);
+  const logo = r.body.layers.find((l) => l.id === "logo");
+  assert.ok(logo.ms >= 700 && logo.ms <= r.body.connectedMs + 50, `the always-on layer was on screen about as long as the output was connected (${logo.ms})`);
+  assert.equal(logo.showings, 1);
+  // Nobody is connected now: the report does not keep counting.
+  const later = await reportOf(root, o.id, `?from=${before}&to=${Date.now() + 5000}`);
+  assert.ok(Math.abs(later.body.connectedMs - r.body.connectedMs) < 300, "time after the output left is not counted");
+  // A restart keeps the history (and an output that was connected when the server stopped is closed).
+  const out2 = connect(o.outKey);
+  await out2.next((m) => m.type === "state");
+  await sleep(300);
+  await app.close();
+  await start({});
+  root = await login("root", "root password");
+  const afterRestart = await reportOf(root, o.id, `?from=${before}&to=${Date.now() + 5000}`);
+  assert.ok(afterRestart.body.connectedMs >= r.body.connectedMs, "the history survived the restart");
+});
+
+test("commands show up in the report: a forced spot counts its own seconds", async () => {
+  const spot = { id: "spot", name: "Spot", format: "spot", zones: [zone("v", "box")], slides: [slide("s", 2000)], timing: { mode: "manual", delayMs: 0, everyMs: 60_000, gapMs: 0 } };
+  const o = await create(root, overlayBody({ layers: [spot] }));
+  const from = Date.now() - 100;
+  const out = connect(o.outKey);
+  await out.next((m) => m.type === "state");
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "show", layerId: "spot" })).status, 200);
+  await sleep(2600);
+  out.ws.close();
+  await sleep(200);
+  const r = await reportOf(root, o.id, `?from=${from}&to=${Date.now() + 1000}`);
+  const row = r.body.layers[0];
+  assert.ok(row.ms >= 1900 && row.ms <= 2100, `the 2 s spot counts about 2 s, not the time the output stayed (${row.ms})`);
+  assert.equal(row.showings, 1);
+});
+
+test("the report as CSV, with a sensible range, and nobody else can read it", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const o = await create(ana.token, overlayBody({ name: "Solo de Ana" }));
+  const res = await fetch(`${base}/api/admin/overlays/${o.id}/report?format=csv`, { headers: bearer(ana.token) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/csv/);
+  assert.match(res.headers.get("content-disposition"), /attachment/);
+  const text = await res.text();
+  assert.ok(text.startsWith("overlay,from,to,kind,name,seconds_on_screen,showings"));
+  assert.match(text, /Solo de Ana/);
+  assert.equal((await reportOf(ana.token, o.id, "?from=10&to=5")).status, 400, "from must be before to");
+  assert.equal((await reportOf(ana.token, o.id, `?from=0&to=${400 * 24 * 3600 * 1000}`)).status, 400, "no more than a year");
+  assert.equal((await reportOf(ana.token, o.id, "?from=abc")).status, 400);
+  assert.ok([403, 404].includes((await reportOf(bob.token, o.id)).status), "a user who cannot see the overlay cannot read its report");
+  assert.equal((await fetch(`${base}/api/admin/overlays/${o.id}/report`)).status, 401, "and a request with no session cannot either");
+});
+
+test("deleting an overlay deletes its history", async () => {
+  const o = await create(root);
+  const out = connect(o.outKey);
+  await out.next((m) => m.type === "state");
+  out.ws.close();
+  await sleep(300);
+  const { readdir } = await import("node:fs/promises");
+  const dirOf = join(dir, "overlay-history");
+  assert.ok((await readdir(dirOf)).some((f) => f.startsWith(o.id)), "a history file exists");
+  assert.equal((await api(root, `overlays/${o.id}`, "DELETE")).status, 204);
+  await sleep(300);
+  assert.ok(!(await readdir(dirOf)).some((f) => f.startsWith(o.id)), "and it is removed with the overlay");
+});

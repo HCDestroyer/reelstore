@@ -161,6 +161,22 @@ export function durationLabel(ms: number): string {
   return s % 60 === 0 ? `${m} min` : `${m} min ${s % 60} s`;
 }
 
+/** A long time for a report: "45 s", "12 min 05 s", "3 h 02 min". */
+export function longDuration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ${String(s % 60).padStart(2, "0")} s`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
+/** The ranges the report offers, ending now. */
+export const REPORT_RANGES = [
+  { key: "24h", hours: 24 },
+  { key: "7d", hours: 24 * 7 },
+  { key: "30d", hours: 24 * 30 },
+] as const;
+
 /** The bars of a layer's timeline: where each window of visibility goes on a strip that spans `from`..`to`, in percent. */
 export function timelineBars(windows: OverlayTimeline["layers"][number]["windows"], from: number, to: number) {
   const span = Math.max(1, to - from);

@@ -123,7 +123,7 @@ export async function createApp({
   const sockets = new Map();
 
   /** Overlays: the output and control links, and their live channel. */
-  const overlays = createOverlays({ db, save: () => db.save() });
+  const overlays = createOverlays({ db, save: () => db.save(), historyDir: join(dataDir, "overlay-history") });
 
   /**
    * Who is really calling. Behind a trusted reverse proxy that is the LAST X-Forwarded-For entry: the proxy appends
@@ -599,7 +599,7 @@ export async function createApp({
       priorityWatcher.close();
       await live.close();
       for (const socket of sockets.keys()) socket.terminate();
-      overlays.closeAll();
+      await overlays.shutdown();
       wss.close();
       await new Promise((resolve) => {
         server.close(resolve);

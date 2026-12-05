@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
-import { Link2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { BarChart3, Link2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, ApiError, mediaUrl } from "../api";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
+import { OverlayReport } from "../components/OverlayReport";
 import { OverlayControl } from "../components/OverlayControl";
 import { OverlayEditor } from "../components/OverlayEditor";
 import { OverlayLinks } from "../components/OverlayLinks";
@@ -24,6 +25,7 @@ export function OverlaysPage() {
   const editor = useOverlayState();
   const links = useOverlayState();
   const control = useOverlayState();
+  const report = useOverlayState();
   const sponsorEditor = useOverlayState();
   const del = useOverlayState();
   const delSponsor = useOverlayState();
@@ -134,6 +136,10 @@ export function OverlaysPage() {
                       <SlidersHorizontal size={16} aria-hidden />
                       {t.overlays.control}
                     </Button>
+                    <Button size="sm" variant="secondary" onPress={() => { setSelected(o); report.open(); }}>
+                      <BarChart3 size={16} aria-hidden />
+                      {t.overlays.report}
+                    </Button>
                     <Button size="sm" variant="secondary" onPress={() => { setEditing(o); editor.open(); }}>
                       <Pencil size={16} aria-hidden />
                       {t.overlays.edit}
@@ -191,6 +197,7 @@ export function OverlaysPage() {
       <OverlayEditor state={editor} overlay={editing} media={mediaList} sponsors={sponsorList} groups={groups.data ?? []} onSaved={() => void overlays.reload()} />
       {selected ? <OverlayLinks state={links} overlay={selected} onChanged={() => void overlays.reload()} /> : null}
       {selected ? <OverlayControl state={control} overlay={selected} /> : null}
+      {selected ? <OverlayReport state={report} overlay={selected} /> : null}
       <SponsorEditor state={sponsorEditor} sponsor={editingSponsor} media={mediaList} groups={groups.data ?? []} onSaved={() => void Promise.all([sponsors.reload(), overlays.reload()])} />
 
       <AlertDialog isOpen={del.isOpen} onOpenChange={del.setOpen}>

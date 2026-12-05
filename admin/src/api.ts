@@ -1,6 +1,6 @@
 // All network access of the panel goes through this module.
 import { useSession } from "./store/session";
-import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, Overlay, OverlayCommand, OverlayDraft, OverlayLayer, OverlayTimeline, ServerStatus, Sponsor, SponsorDraft, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
+import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, Overlay, OverlayCommand, OverlayDraft, OverlayLayer, OverlayReport, OverlayTimeline, ServerStatus, Sponsor, SponsorDraft, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
 import { fileExtension } from "./format";
 
 export class ApiError extends Error {
@@ -102,6 +102,21 @@ export const api = {
   /** New secret links: the old ones stop working at once. */
   regenerateOverlay: (id: string, which: "out" | "ctl" | "both") => call<Overlay>(`overlays/${id}/regenerate`, { method: "POST", body: JSON.stringify({ which }) }),
   controlOverlay: (id: string, command: OverlayCommand) => call<Overlay>(`overlays/${id}/control`, { method: "POST", body: JSON.stringify(command) }),
+  overlayReport: (id: string, from: number, to: number) => call<OverlayReport>(`overlays/${id}/report?from=${from}&to=${to}`),
+  /** The report as a CSV file: fetched with the session (a plain link cannot send it) and handed to the browser as a download. */
+  downloadOverlayReport: async (id: string, from: number, to: number) => {
+    const res = await fetch(`/api/admin/overlays/${id}/report?from=${from}&to=${to}&format=csv`, { headers: { Authorization: `Bearer ${useSession.getState().token}` } });
+    if (res.status === 401) useSession.getState().signOut();
+    if (!res.ok) throw await failure(res);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "overlay-report.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   overlayTimeline: (id: string, minutes = 10) => call<OverlayTimeline>(`overlays/${id}/timeline?minutes=${minutes}`),
   listSponsors: () => call<Sponsor[]>("sponsors"),
   createSponsor: (draft: SponsorDraft) => call<Sponsor>("sponsors", { method: "POST", body: JSON.stringify(draft) }),

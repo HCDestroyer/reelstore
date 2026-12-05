@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import { longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
 import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -167,5 +167,14 @@ describe("triggerLinks", () => {
     const g = triggerLinks("http://h", overlay([layer("a", "A")], [{ id: "p", name: "Pausa", layers: {} }]));
     expect(g[1]!).toMatchObject({ kind: "scene", links: [{ action: "scene", url: "http://h/c/oc_key/do/scene/Pausa" }] });
     expect(triggerLinks("http://h", { ctlKey: undefined as unknown as string, layers: [], scenes: [] })).toEqual([]);
+  });
+});
+
+describe("longDuration", () => {
+  it("reads seconds, minutes and hours", () => {
+    expect(longDuration(0)).toBe("0 s");
+    expect(longDuration(45_400)).toBe("45 s");
+    expect(longDuration(725_000)).toBe("12 min 05 s");
+    expect(longDuration(3 * 3_600_000 + 2 * 60_000 + 59_000)).toBe("3 h 02 min");
   });
 });

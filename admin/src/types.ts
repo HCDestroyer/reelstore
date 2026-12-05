@@ -331,6 +331,20 @@ export interface OverlayTimeline {
   layers: { layerId: string; windows: { start: number; end: number; slide: number; forced: boolean }[] }[];
 }
 
+export interface OverlayReportRow {
+  id: string;
+  name: string;
+  ms: number;
+  showings: number;
+}
+export interface OverlayReport {
+  from: number;
+  to: number;
+  connectedMs: number;
+  layers: OverlayReportRow[];
+  sponsors: OverlayReportRow[];
+}
+
 export interface Sponsor {
   id: string;
   name: string;

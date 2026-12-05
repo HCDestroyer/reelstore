@@ -181,6 +181,17 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check((await api("overlays")).body[0].live.scene !== null, "a scene is applied from the panel");
   await control.getByRole("button", { name: "Cerrar", exact: true }).last().click();
 
+  // The broadcast report: the output page above has been connected for a while.
+  await page.waitForTimeout(1200);
+  await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Informe" }).click();
+  const report = page.getByRole("dialog");
+  await report.getByText("Con salida conectada", { exact: false }).waitFor();
+  check(!(await report.getByText("no hubo ninguna salida conectada", { exact: false }).isVisible()), "the report sees the output that is connected");
+  check((await report.locator("tbody tr").count()) >= 2, "and lists the sponsor and the layers with their time");
+  const [download] = await Promise.all([page.waitForEvent("download"), report.getByRole("button", { name: "Descargar CSV" }).click()]);
+  check(/\.csv$/.test(download.suggestedFilename()), "the CSV downloads as a file");
+  await report.getByRole("button", { name: "Cerrar" }).last().click();
+
   // ----------------------------------------------------------------------------------------- regenerate a link
   await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Enlaces" }).click();
   await links.getByRole("button", { name: "Nuevo enlace de salida" }).click();
@@ -228,9 +239,14 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     console.error(error);
     failures += 1;
   })
-  .finally(() => {
-    server?.kill();
-    rmSync(work, { recursive: true, force: true });
+  .finally(async () => {
+    // Wait for the server to be gone before deleting its folder: it may still be writing a history line.
+    if (server && server.exitCode === null) {
+      const gone = new Promise((resolve) => server.once("exit", resolve));
+      server.kill();
+      await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]);
+    }
+    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     console.log(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
     process.exit(failures === 0 ? 0 : 1);
   });

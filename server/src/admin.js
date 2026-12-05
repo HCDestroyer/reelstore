@@ -4,6 +4,7 @@ import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { reportCsv } from "./overlay-report.js";
 import { canManage, canSee, makeActor, shareableGroupIds } from "./access.js";
 import { Db, displayName } from "./db.js";
 import { HttpError, readJson, sendJson } from "./http.js";
@@ -679,6 +680,20 @@ export function createAdmin({ pairing, db, auth, commit, overlays, sockets, play
       if (id && sub === "control" && method === "POST") {
         const result = await overlays.command(overlay, await readJson(req));
         return sendJson(res, result.ok ? 200 : 400, result.ok ? overlayView(actor, overlay) : result);
+      }
+      // How long and how many times each layer and sponsor were on screen while an output was connected (JSON, or CSV with ?format=csv).
+      if (id && sub === "report" && method === "GET") {
+        const now = Date.now();
+        const to = Number(url.searchParams.get("to") ?? now);
+        const from = Number(url.searchParams.get("from") ?? to - 24 * 3_600_000);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw new HttpError(400, "from and to must be times in milliseconds, from before to");
+        if (to - from > 366 * 24 * 3_600_000) throw new HttpError(400, "the range may not be longer than a year");
+        const report = await overlays.report(overlay, from, to);
+        if (url.searchParams.get("format") === "csv") {
+          res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="overlay-report.csv"', "Cache-Control": "no-store" });
+          return res.end(reportCsv(report, overlay.name));
+        }
+        return sendJson(res, 200, report);
       }
       // When each layer will be on screen in the next minutes (the panel draws its timeline from this).
       if (id && sub === "timeline" && method === "GET") {
