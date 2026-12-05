@@ -207,3 +207,145 @@ export interface ServerStatus {
   version: { ref: string; commit: string; installedAt: string; app: string } | null;
   players: { orientation: "portrait" | "landscape"; address: string; since: number; tokenId: string | null; tokenName: string | null }[];
 }
+
+// ------------------------------------------------------------------------------------------------------------ overlays
+// Mirrors server/src/overlay-model.js.
+
+export const OVERLAY_FORMATS = ["recurring-logo", "bottom-banner", "l-frame", "spot", "segment-sponsor", "sponsor-break", "thanks", "custom"] as const;
+export type OverlayFormat = (typeof OVERLAY_FORMATS)[number];
+export type ZoneRole = "box" | "image" | "video" | "text" | "window";
+export const TIMING_MODES = ["always", "cycle", "recurring", "manual"] as const;
+export type TimingMode = (typeof TIMING_MODES)[number];
+export const OVERLAY_TRANSITIONS = ["none", "fade", "slide-left", "slide-right", "slide-up", "slide-down", "zoom"] as const;
+export type OverlayTransitionType = (typeof OVERLAY_TRANSITIONS)[number];
+
+export type ZoneContent = { type: "media"; mediaId: string } | { type: "sponsor"; sponsorId: string; logoIndex?: number } | { type: "text"; text: string } | null;
+
+export interface TextStyle {
+  color: string;
+  /** Percent of the canvas height. */
+  size: number;
+  weight: "normal" | "bold";
+  italic: boolean;
+  align: "left" | "center" | "right";
+  font: "sans" | "serif" | "mono";
+}
+
+/** A rectangle of the canvas, in percent. */
+export interface OverlayZone {
+  id: string;
+  role: ZoneRole;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fit: "contain" | "cover";
+  bg: string | null;
+  radius: number;
+  opacity: number;
+  content: ZoneContent;
+  style?: TextStyle;
+}
+
+export interface OverlaySlide {
+  id: string;
+  /** 0 = until it is taken off (only the last slide of a manual layer). */
+  durationMs: number;
+  contents: Record<string, ZoneContent>;
+}
+
+export interface OverlayTiming {
+  mode: TimingMode;
+  delayMs: number;
+  everyMs: number;
+  gapMs: number;
+}
+
+export interface OverlayTransition {
+  in: { type: OverlayTransitionType; durationMs: number };
+  out: { type: OverlayTransitionType; durationMs: number };
+}
+
+export interface OverlayLayer {
+  id: string;
+  name: string;
+  format: OverlayFormat;
+  zones: OverlayZone[];
+  slides: OverlaySlide[];
+  timing: OverlayTiming;
+  transition: OverlayTransition;
+}
+
+export interface OverlayScene {
+  id: string;
+  name: string;
+  layers: Record<string, boolean>;
+}
+
+export interface LayerState {
+  enabled: boolean;
+  epoch: number;
+  triggeredAt: number | null;
+  triggerSlide: number;
+}
+
+export interface Overlay {
+  id: string;
+  name: string;
+  canvas: { w: number; h: number };
+  layers: OverlayLayer[];
+  scenes: OverlayScene[];
+  rev: number;
+  live: { layers: Record<string, LayerState>; scene: string | null };
+  ownerId: string;
+  ownerName: string;
+  groupIds: string[];
+  mine: boolean;
+  canManage: boolean;
+  createdAt: string;
+  /** Only for whoever manages it. */
+  outKey?: string;
+  ctlKey?: string;
+}
+
+export interface OverlayDraft {
+  name: string;
+  canvas: { w: number; h: number };
+  layers: OverlayLayer[];
+  scenes: OverlayScene[];
+  groupIds?: string[];
+}
+
+export type OverlayCommand =
+  | { cmd: "toggle"; layerId: string; enabled?: boolean }
+  | { cmd: "show"; layerId: string; slide?: number }
+  | { cmd: "hide"; layerId: string }
+  | { cmd: "next"; layerId: string }
+  | { cmd: "reset"; layerId: string }
+  | { cmd: "scene"; sceneId: string }
+  | { cmd: "text"; layerId: string; zoneId: string; text: string; slideId?: string };
+
+export interface OverlayTimeline {
+  now: number;
+  to: number;
+  layers: { layerId: string; windows: { start: number; end: number; slide: number; forced: boolean }[] }[];
+}
+
+export interface Sponsor {
+  id: string;
+  name: string;
+  logoMediaIds: string[];
+  color: string | null;
+  ownerName: string;
+  groupIds: string[];
+  mine: boolean;
+  canManage: boolean;
+  usedIn: number;
+}
+
+export interface SponsorDraft {
+  name: string;
+  logoMediaIds: string[];
+  color: string | null;
+  groupIds?: string[];
+}

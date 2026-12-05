@@ -1,0 +1,235 @@
+import { useState } from "react";
+import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
+import { Link2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { api, ApiError, mediaUrl } from "../api";
+import { Loading, LoadError, PageHeader } from "../components/PageHeader";
+import { OverlayControl } from "../components/OverlayControl";
+import { OverlayEditor } from "../components/OverlayEditor";
+import { OverlayLinks } from "../components/OverlayLinks";
+import { SponsorEditor } from "../components/SponsorEditor";
+import { useAsync } from "../hooks/useAsync";
+import { useBackToClose } from "../hooks/useBackToClose";
+import { fmt, t } from "../i18n/es";
+import type { Overlay, Sponsor } from "../types";
+
+type Tab = "overlays" | "sponsors";
+
+export function OverlaysPage() {
+  const [tab, setTab] = useState<Tab>("overlays");
+  const overlays = useAsync(api.listOverlays);
+  const sponsors = useAsync(api.listSponsors);
+  const media = useAsync(api.listMedia);
+  const groups = useAsync(api.listGroups);
+
+  const editor = useOverlayState();
+  const links = useOverlayState();
+  const control = useOverlayState();
+  const sponsorEditor = useOverlayState();
+  const del = useOverlayState();
+  const delSponsor = useOverlayState();
+  useBackToClose(del.isOpen, del.close);
+  useBackToClose(delSponsor.isOpen, delSponsor.close);
+  const [editing, setEditing] = useState<Overlay | undefined>();
+  const [selected, setSelected] = useState<Overlay | null>(null);
+  const [editingSponsor, setEditingSponsor] = useState<Sponsor | undefined>();
+  const [toDelete, setToDelete] = useState<Overlay | null>(null);
+  const [sponsorToDelete, setSponsorToDelete] = useState<Sponsor | null>(null);
+
+  const fail = (e: unknown) => toast.danger(e instanceof ApiError ? e.message : String(e));
+  const removeOverlay = async () => {
+    if (!toDelete) return;
+    try {
+      await api.deleteOverlay(toDelete.id);
+      toast.success(t.overlays.deleted);
+      del.close();
+      await overlays.reload();
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const removeSponsor = async () => {
+    if (!sponsorToDelete) return;
+    try {
+      await api.deleteSponsor(sponsorToDelete.id);
+      toast.success(t.overlays.sponsorDeleted);
+      delSponsor.close();
+      await Promise.all([sponsors.reload(), overlays.reload()]);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const mediaList = media.data ?? [];
+  const sponsorList = sponsors.data ?? [];
+  const mediaById = new Map(mediaList.map((m) => [m.id, m]));
+
+  const tabButton = (value: Tab, label: string) => (
+    <button
+      key={value}
+      type="button"
+      aria-pressed={tab === value}
+      onClick={() => setTab(value)}
+      className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-medium ${tab === value ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--surface-secondary)] text-[var(--muted)]"}`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t.overlays.title}
+        subtitle={tab === "overlays" ? t.overlays.subtitle : t.overlays.sponsorsSubtitle}
+        actions={
+          tab === "overlays" ? (
+            <Button variant="primary" onPress={() => { setEditing(undefined); editor.open(); }}>
+              <Plus size={18} aria-hidden />
+              {t.overlays.new}
+            </Button>
+          ) : (
+            <Button variant="primary" onPress={() => { setEditingSponsor(undefined); sponsorEditor.open(); }}>
+              <Plus size={18} aria-hidden />
+              {t.overlays.newSponsor}
+            </Button>
+          )
+        }
+      />
+
+      <div className="flex flex-wrap gap-2">
+        {tabButton("overlays", t.overlays.tabOverlays)}
+        {tabButton("sponsors", t.overlays.tabSponsors)}
+      </div>
+
+      {tab === "overlays" ? (
+        <>
+          {overlays.loading && !overlays.data ? <Loading /> : null}
+          {overlays.error && !overlays.data ? <LoadError error={overlays.error} onRetry={() => void overlays.reload()} /> : null}
+          {overlays.data && overlays.data.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.overlays.empty}</p> : null}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {(overlays.data ?? []).map((o) => (
+              <Card key={o.id} data-overlay={o.name}>
+                <Card.Content className="flex flex-col gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-semibold">{o.name}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <Chip size="sm">{fmt(t.overlays.layers, { n: o.layers.length })}</Chip>
+                      {o.scenes.length > 0 ? <Chip size="sm">{fmt(t.overlays.scenes, { n: o.scenes.length })}</Chip> : null}
+                      <Chip size="sm">{o.canvas.w} × {o.canvas.h}</Chip>
+                      {!o.mine ? <Chip size="sm" color="warning">{fmt(t.overlays.byOwner, { owner: o.ownerName })}</Chip> : null}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="secondary" onPress={() => { setSelected(o); links.open(); }}>
+                      <Link2 size={16} aria-hidden />
+                      {t.overlays.links}
+                    </Button>
+                    <Button size="sm" variant="secondary" onPress={() => { setSelected(o); control.open(); }}>
+                      <SlidersHorizontal size={16} aria-hidden />
+                      {t.overlays.control}
+                    </Button>
+                    <Button size="sm" variant="secondary" onPress={() => { setEditing(o); editor.open(); }}>
+                      <Pencil size={16} aria-hidden />
+                      {t.overlays.edit}
+                    </Button>
+                    {o.canManage ? (
+                      <Button size="sm" variant="ghost" aria-label={`${t.overlays.delete}: ${o.name}`} onPress={() => { setToDelete(o); del.open(); }}>
+                        <Trash2 size={16} aria-hidden />
+                      </Button>
+                    ) : null}
+                  </div>
+                </Card.Content>
+              </Card>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          {sponsors.loading && !sponsors.data ? <Loading /> : null}
+          {sponsors.error && !sponsors.data ? <LoadError error={sponsors.error} onRetry={() => void sponsors.reload()} /> : null}
+          {sponsors.data && sponsorList.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.overlays.sponsorsEmpty}</p> : null}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {sponsorList.map((s) => {
+              const logo = mediaById.get(s.logoMediaIds[0] ?? "");
+              return (
+                <Card key={s.id} data-sponsor={s.name}>
+                  <Card.Content className="flex flex-col gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-14 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--surface-secondary)]">
+                        {logo ? <img src={mediaUrl(logo)} alt="" className="max-h-full max-w-full object-contain" /> : null}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-base font-semibold">{s.name}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <Chip size="sm">{fmt(t.overlays.logoCount, { n: s.logoMediaIds.length })}</Chip>
+                          <Chip size="sm" color={s.usedIn > 0 ? "success" : "default"}>{s.usedIn > 0 ? fmt(t.overlays.usedIn, { n: s.usedIn }) : t.overlays.unused}</Chip>
+                          {!s.mine ? <Chip size="sm" color="warning">{fmt(t.overlays.byOwner, { owner: s.ownerName })}</Chip> : null}
+                        </div>
+                      </div>
+                      {s.color ? <span className="h-6 w-6 shrink-0 rounded-full border border-[var(--border)]" style={{ background: s.color }} aria-hidden /> : null}
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button size="sm" variant="secondary" onPress={() => { setEditingSponsor(s); sponsorEditor.open(); }}>
+                        <Pencil size={16} aria-hidden />
+                        {t.overlays.edit}
+                      </Button>
+                      {s.canManage ? (
+                        <Button size="sm" variant="ghost" aria-label={`${t.overlays.delete}: ${s.name}`} onPress={() => { setSponsorToDelete(s); delSponsor.open(); }}>
+                          <Trash2 size={16} aria-hidden />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </Card.Content>
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <OverlayEditor state={editor} overlay={editing} media={mediaList} sponsors={sponsorList} groups={groups.data ?? []} onSaved={() => void overlays.reload()} />
+      {selected ? <OverlayLinks state={links} overlay={selected} onChanged={() => void overlays.reload()} /> : null}
+      {selected ? <OverlayControl state={control} overlay={selected} /> : null}
+      <SponsorEditor state={sponsorEditor} sponsor={editingSponsor} media={mediaList} groups={groups.data ?? []} onSaved={() => void Promise.all([sponsors.reload(), overlays.reload()])} />
+
+      <AlertDialog isOpen={del.isOpen} onOpenChange={del.setOpen}>
+        <AlertDialog.Backdrop>
+          <AlertDialog.Container>
+            <AlertDialog.Dialog>
+              <AlertDialog.Header>
+                <AlertDialog.Icon status="danger" />
+                <AlertDialog.Heading>{t.overlays.deleteTitle}</AlertDialog.Heading>
+              </AlertDialog.Header>
+              <AlertDialog.Body>
+                <p>{t.overlays.deleteBody}</p>
+              </AlertDialog.Body>
+              <AlertDialog.Footer>
+                <Button variant="tertiary" onPress={del.close}>{t.common.cancel}</Button>
+                <Button variant="danger" onPress={() => void removeOverlay()}>{t.overlays.delete}</Button>
+              </AlertDialog.Footer>
+            </AlertDialog.Dialog>
+          </AlertDialog.Container>
+        </AlertDialog.Backdrop>
+      </AlertDialog>
+
+      <AlertDialog isOpen={delSponsor.isOpen} onOpenChange={delSponsor.setOpen}>
+        <AlertDialog.Backdrop>
+          <AlertDialog.Container>
+            <AlertDialog.Dialog>
+              <AlertDialog.Header>
+                <AlertDialog.Icon status="danger" />
+                <AlertDialog.Heading>{t.overlays.sponsorDeleteTitle}</AlertDialog.Heading>
+              </AlertDialog.Header>
+              <AlertDialog.Body>
+                <p>{t.overlays.sponsorDeleteBody}</p>
+              </AlertDialog.Body>
+              <AlertDialog.Footer>
+                <Button variant="tertiary" onPress={delSponsor.close}>{t.common.cancel}</Button>
+                <Button variant="danger" onPress={() => void removeSponsor()}>{t.overlays.delete}</Button>
+              </AlertDialog.Footer>
+            </AlertDialog.Dialog>
+          </AlertDialog.Container>
+        </AlertDialog.Backdrop>
+      </AlertDialog>
+    </div>
+  );
+}

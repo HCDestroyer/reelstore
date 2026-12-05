@@ -1,0 +1,350 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Input, Label, Switch, TextField } from "@heroui/react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { mediaUrl } from "../api";
+import { fmt, t } from "../i18n/es";
+import { durationLabel, newId, toMs, toSeconds, windowPixels, zonePixels } from "../overlays";
+import {
+  OVERLAY_TRANSITIONS,
+  TIMING_MODES,
+  type Media,
+  type OverlayLayer,
+  type OverlaySlide,
+  type OverlayTransition,
+  type OverlayTransitionType,
+  type OverlayZone,
+  type Sponsor,
+  type TextStyle,
+  type TimingMode,
+  type ZoneContent,
+  type ZoneRole,
+} from "../types";
+import { ContentField } from "./ContentField";
+import { OverlayCanvas } from "./OverlayCanvas";
+import { SelectField } from "./SelectField";
+
+const ROLES: ZoneRole[] = ["box", "image", "video", "text", "window"];
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const DEFAULT_STYLE: TextStyle = { color: "#ffffff", size: 4, weight: "normal", italic: false, align: "center", font: "sans" };
+
+/** A number field that lets the person type freely (an empty or half-typed value does not fight back). */
+function NumField({ label, value, onChange, min, max, step = 1, className }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; className?: string }) {
+  const [text, setText] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(String(value));
+  }, [value, focused]);
+  return (
+    <TextField
+      value={text}
+      onChange={(v) => {
+        setText(v);
+        const n = Number(v);
+        if (v.trim() !== "" && Number.isFinite(n)) onChange(clamp(n, min, max));
+      }}
+      className={className}
+    >
+      <Label>{label}</Label>
+      <Input type="number" inputMode="decimal" min={min} max={max} step={step} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+    </TextField>
+  );
+}
+
+function ColorField({ label, value, onChange, allowNone }: { label: string; value: string | null; onChange: (v: string | null) => void; allowNone?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium">{label}</span>
+      <div className="flex items-center gap-2">
+        <input type="color" aria-label={label} value={value ?? "#000000"} onChange={(e) => onChange(e.target.value)} className="h-10 w-14 cursor-pointer rounded-lg border border-[var(--border)] bg-transparent p-1" />
+        {allowNone ? (
+          <Button size="sm" variant={value === null ? "primary" : "secondary"} onPress={() => onChange(value === null ? "#1f1f1f" : null)}>
+            {t.overlays.zoneNoBg}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Switch isSelected={value} onChange={onChange} aria-label={label}>
+      <Switch.Content className="flex items-center gap-3">
+        <Switch.Control>
+          <Switch.Thumb />
+        </Switch.Control>
+        <span className="text-sm font-medium">{label}</span>
+      </Switch.Content>
+    </Switch>
+  );
+}
+
+interface Props {
+  layer: OverlayLayer;
+  canvas: { w: number; h: number };
+  onChange: (layer: OverlayLayer) => void;
+  media: readonly Media[];
+  sponsors: readonly Sponsor[];
+}
+
+export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props) {
+  const [selected, setSelected] = useState<string | null>(layer.zones[0]?.id ?? null);
+  const [snap, setSnap] = useState(true);
+  const zone = layer.zones.find((z) => z.id === selected) ?? null;
+  const patch = (change: Partial<OverlayLayer>) => onChange({ ...layer, ...change });
+  const setZones = (zones: OverlayZone[]) => patch({ zones });
+  const setZone = (id: string, change: Partial<OverlayZone>) => setZones(layer.zones.map((z) => (z.id === id ? { ...z, ...change } : z)));
+  const setSlides = (slides: OverlaySlide[]) => patch({ slides });
+
+  const mediaById = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
+  /** The picture to draw in an image zone of the canvas: its content, or the first logo of its sponsor. */
+  const thumb = (z: OverlayZone): string | null => {
+    const content = layer.slides[0]?.contents[z.id] ?? z.content;
+    const id = content?.type === "media" ? content.mediaId : content?.type === "sponsor" ? sponsors.find((s) => s.id === content.sponsorId)?.logoMediaIds[content.logoIndex ?? 0] : undefined;
+    const file = id ? mediaById.get(id) : undefined;
+    return file ? mediaUrl(file) : null;
+  };
+  const textOf = (z: OverlayZone): string => {
+    const content = layer.slides[0]?.contents[z.id] ?? z.content;
+    return content?.type === "text" ? content.text : "";
+  };
+
+  // ------------------------------------------------------------------------------------------------------- zones
+  const addZone = (role: ZoneRole) => {
+    const id = `z${newId().slice(0, 6)}`;
+    const base: OverlayZone = { id, role, x: 20, y: 20, w: 30, h: 20, fit: "contain", bg: role === "box" ? "#1f1f1f" : null, radius: 0, opacity: 1, content: role === "text" ? { type: "text", text: "" } : null };
+    setZones([...layer.zones, role === "text" ? { ...base, style: DEFAULT_STYLE } : base]);
+    setSelected(id);
+  };
+  const removeZone = (id: string) => {
+    if (layer.zones.length <= 1) return;
+    onChange({ ...layer, zones: layer.zones.filter((z) => z.id !== id), slides: layer.slides.map((s) => ({ ...s, contents: Object.fromEntries(Object.entries(s.contents).filter(([k]) => k !== id)) })) });
+    setSelected(layer.zones.find((z) => z.id !== id)?.id ?? null);
+  };
+  const changeRole = (z: OverlayZone, role: ZoneRole) => {
+    const next: OverlayZone = { ...z, role, content: role === "text" ? { type: "text", text: "" } : null };
+    if (role === "text") next.style = z.style ?? DEFAULT_STYLE;
+    else delete next.style;
+    onChange({ ...layer, zones: layer.zones.map((x) => (x.id === z.id ? next : x)), slides: layer.slides.map((s) => ({ ...s, contents: Object.fromEntries(Object.entries(s.contents).filter(([k]) => k !== z.id)) })) });
+  };
+  const px = zone ? zonePixels(zone, canvas) : null;
+  const win = windowPixels(layer, canvas);
+
+  // ------------------------------------------------------------------------------------------------------ slides
+  const addSlide = () => {
+    const last = layer.slides[layer.slides.length - 1];
+    // A new element after a "until hidden" one would make that one invalid: give the previous a normal time.
+    const fixed = layer.slides.map((s, i) => (i === layer.slides.length - 1 && s.durationMs === 0 ? { ...s, durationMs: 10_000 } : s));
+    setSlides([...fixed, { id: `s${newId().slice(0, 6)}`, durationMs: last && last.durationMs > 0 ? last.durationMs : 10_000, contents: {} }]);
+  };
+  const moveSlide = (i: number, by: number) => {
+    const next = [...layer.slides];
+    const j = i + by;
+    if (j < 0 || j >= next.length) return;
+    const a = next[i];
+    const b = next[j];
+    if (!a || !b) return;
+    next[i] = b;
+    next[j] = a;
+    setSlides(next);
+  };
+  const setSlide = (id: string, change: Partial<OverlaySlide>) => setSlides(layer.slides.map((s) => (s.id === id ? { ...s, ...change } : s)));
+  const setSlideContent = (slideId: string, zoneId: string, content: ZoneContent | undefined) =>
+    setSlides(
+      layer.slides.map((s) => {
+        if (s.id !== slideId) return s;
+        const contents = { ...s.contents };
+        if (content === undefined) delete contents[zoneId];
+        else contents[zoneId] = content;
+        return { ...s, contents };
+      }),
+    );
+  const contentZones = layer.zones.filter((z) => z.role === "image" || z.role === "video" || z.role === "text");
+
+  // ------------------------------------------------------------------------------------------------------ timing
+  const timing = layer.timing;
+  const setTiming = (change: Partial<typeof timing>) => patch({ timing: { ...timing, ...change } });
+  const setTransition = (which: "in" | "out", change: Partial<OverlayTransition["in"]>) => {
+    const current = layer.transition[which];
+    const type = change.type ?? current.type;
+    patch({ transition: { ...layer.transition, [which]: { type, durationMs: type === "none" ? 0 : (change.durationMs ?? (current.durationMs > 0 ? current.durationMs : 600)) } } });
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* ---- the canvas */}
+      <section className="flex flex-col gap-3">
+        <div>
+          <h4 className="text-base font-semibold">{t.overlays.zonesTitle}</h4>
+          <p className="text-xs text-[var(--muted)]">{t.overlays.zonesHelp}</p>
+        </div>
+        <OverlayCanvas canvas={canvas} zones={layer.zones} selectedId={selected} onSelect={setSelected} onChange={setZones} snap={snap ? 1 : 0} thumb={thumb} textOf={textOf} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Toggle label={t.overlays.snap} value={snap} onChange={setSnap} />
+          <div className="ml-auto flex flex-wrap gap-1.5">
+            {layer.zones.map((z, i) => (
+              <button
+                key={z.id}
+                type="button"
+                aria-pressed={z.id === selected}
+                onClick={() => setSelected(z.id)}
+                className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium ${z.id === selected ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--surface-secondary)] text-[var(--muted)]"}`}
+              >
+                {i + 1}. {t.overlays.roles[z.role]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {win ? (
+          <div className="rounded-lg bg-[var(--surface-secondary)] p-3 text-xs">
+            <p className="font-semibold">{t.overlays.windowTitle}</p>
+            <p className="mt-0.5 text-[var(--muted)]">{t.overlays.windowHelp}</p>
+            <p className="tabular mt-1 font-mono">{fmt(t.overlays.windowSize, win)}</p>
+          </div>
+        ) : null}
+
+        {zone ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3" data-zone-form={zone.id}>
+            <div className="flex flex-wrap items-end gap-3">
+              <SelectField<ZoneRole> label={t.overlays.zoneRole} className="min-w-44 flex-1" value={zone.role} options={ROLES.map((r) => ({ value: r, label: t.overlays.roles[r] }))} onChange={(r) => changeRole(zone, r)} />
+              <Button size="sm" variant="ghost" onPress={() => removeZone(zone.id)} isDisabled={layer.zones.length <= 1} aria-label={t.overlays.removeZone}>
+                <Trash2 size={16} aria-hidden />
+                {t.overlays.removeZone}
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <NumField label={t.overlays.zoneX} value={zone.x} min={0} max={100} step={0.5} onChange={(v) => setZone(zone.id, { x: Math.min(v, 100 - zone.w) })} />
+              <NumField label={t.overlays.zoneY} value={zone.y} min={0} max={100} step={0.5} onChange={(v) => setZone(zone.id, { y: Math.min(v, 100 - zone.h) })} />
+              <NumField label={t.overlays.zoneW} value={zone.w} min={0.5} max={100} step={0.5} onChange={(v) => setZone(zone.id, { w: Math.min(v, 100 - zone.x) })} />
+              <NumField label={t.overlays.zoneH} value={zone.h} min={0.5} max={100} step={0.5} onChange={(v) => setZone(zone.id, { h: Math.min(v, 100 - zone.y) })} />
+            </div>
+            {px ? <p className="tabular font-mono text-xs text-[var(--muted)]">{fmt(t.overlays.zonePixels, px)}</p> : null}
+
+            {zone.role !== "window" ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {zone.role === "image" || zone.role === "video" ? (
+                  <SelectField<"contain" | "cover"> label={t.overlays.zoneFit} value={zone.fit} options={[{ value: "contain", label: t.overlays.fitContain }, { value: "cover", label: t.overlays.fitCover }]} onChange={(fit) => setZone(zone.id, { fit })} />
+                ) : null}
+                {zone.role === "box" || zone.role === "text" || zone.role === "image" ? <ColorField label={t.overlays.zoneBg} value={zone.bg} allowNone onChange={(bg) => setZone(zone.id, { bg })} /> : null}
+                <NumField label={t.overlays.zoneRadius} value={zone.radius} min={0} max={50} onChange={(radius) => setZone(zone.id, { radius })} />
+                <NumField label={t.overlays.zoneOpacity} value={zone.opacity} min={0} max={1} step={0.05} onChange={(opacity) => setZone(zone.id, { opacity })} />
+              </div>
+            ) : null}
+
+            {zone.role === "image" || zone.role === "video" || zone.role === "text" ? (
+              <ContentField role={zone.role} label={t.overlays.content} value={zone.content} media={media} sponsors={sponsors} onChange={(content) => setZone(zone.id, { content })} />
+            ) : null}
+
+            {zone.role === "text" && zone.style ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <ColorField label={t.overlays.textColor} value={zone.style.color} onChange={(color) => color && setZone(zone.id, { style: { ...zone.style!, color } })} />
+                <NumField label={t.overlays.textSize} value={zone.style.size} min={0.5} max={40} step={0.5} onChange={(size) => setZone(zone.id, { style: { ...zone.style!, size } })} />
+                <SelectField label={t.overlays.font} value={zone.style.font} options={(["sans", "serif", "mono"] as const).map((f) => ({ value: f, label: t.overlays.fonts[f] }))} onChange={(font) => setZone(zone.id, { style: { ...zone.style!, font } })} />
+                <SelectField label={t.overlays.textAlign} value={zone.style.align} options={[{ value: "left", label: t.overlays.alignLeft }, { value: "center", label: t.overlays.alignCenter }, { value: "right", label: t.overlays.alignRight }]} onChange={(align) => setZone(zone.id, { style: { ...zone.style!, align } })} />
+                <Toggle label={t.overlays.textBold} value={zone.style.weight === "bold"} onChange={(b) => setZone(zone.id, { style: { ...zone.style!, weight: b ? "bold" : "normal" } })} />
+                <Toggle label={t.overlays.textItalic} value={zone.style.italic} onChange={(italic) => setZone(zone.id, { style: { ...zone.style!, italic } })} />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-end gap-2">
+          <SelectField<ZoneRole> label={t.overlays.addZone} hideLabel className="w-52" value="box" options={ROLES.map((r) => ({ value: r, label: `+ ${t.overlays.roles[r]}` }))} onChange={addZone} />
+        </div>
+      </section>
+
+      {/* ---- when it is on screen */}
+      <section className="flex flex-col gap-3">
+        <h4 className="text-base font-semibold">{t.overlays.timingTitle}</h4>
+        <SelectField<TimingMode> label={t.overlays.mode} value={timing.mode} options={TIMING_MODES.map((m) => ({ value: m, label: t.overlays.modes[m] }))} onChange={(mode) => setTiming({ mode })} />
+        <p className="text-xs text-[var(--muted)]">{t.overlays.modeHelp[timing.mode]}</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {timing.mode === "recurring" ? (
+            <>
+              <NumField label={t.overlays.every} value={toSeconds(timing.everyMs)} min={1} max={86_400} onChange={(s) => setTiming({ everyMs: toMs(s) })} />
+              <NumField label={t.overlays.delay} value={toSeconds(timing.delayMs)} min={0} max={86_400} onChange={(s) => setTiming({ delayMs: toMs(s) })} />
+            </>
+          ) : null}
+          {timing.mode === "cycle" ? <NumField label={t.overlays.gap} value={toSeconds(timing.gapMs)} min={0} max={86_400} onChange={(s) => setTiming({ gapMs: toMs(s) })} /> : null}
+        </div>
+        {timing.mode === "recurring" && layer.slides.some((s) => s.durationMs > timing.everyMs) ? <p className="text-xs text-[var(--danger)]">{t.overlays.everyShort}</p> : null}
+      </section>
+
+      {/* ---- the elements that take turns */}
+      <section className="flex flex-col gap-3">
+        <div className="flex items-start gap-2">
+          <div className="flex-1">
+            <h4 className="text-base font-semibold">{t.overlays.slidesTitle}</h4>
+            <p className="text-xs text-[var(--muted)]">{t.overlays.slidesHelp}</p>
+          </div>
+          <Button size="sm" variant="secondary" onPress={addSlide} isDisabled={layer.slides.length >= 40}>
+            <Plus size={16} aria-hidden />
+            {t.overlays.addSlide}
+          </Button>
+        </div>
+        {layer.slides.map((slide, i) => {
+          const last = i === layer.slides.length - 1;
+          return (
+            <div key={slide.id} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3" data-slide={slide.id}>
+              <div className="flex flex-wrap items-end gap-3">
+                <p className="mr-auto text-sm font-semibold">{fmt(t.overlays.slide, { n: i + 1 })} · {durationLabel(slide.durationMs)}</p>
+                <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveSlide(i, -1)} isDisabled={i === 0}>
+                  <ArrowUp size={16} aria-hidden />
+                </Button>
+                <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveSlide(i, 1)} isDisabled={last}>
+                  <ArrowDown size={16} aria-hidden />
+                </Button>
+                <Button size="sm" variant="ghost" isIconOnly aria-label={t.overlays.removeSlide} onPress={() => setSlides(layer.slides.filter((s) => s.id !== slide.id))} isDisabled={layer.slides.length <= 1}>
+                  <Trash2 size={16} aria-hidden />
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-end gap-4">
+                {slide.durationMs !== 0 ? <NumField label={t.overlays.slideSeconds} className="w-40" value={toSeconds(slide.durationMs)} min={1} max={3600} onChange={(s) => setSlide(slide.id, { durationMs: toMs(s) })} /> : null}
+                {timing.mode === "manual" && last ? <Toggle label={t.overlays.slideUntilHidden} value={slide.durationMs === 0} onChange={(on) => setSlide(slide.id, { durationMs: on ? 0 : 10_000 })} /> : null}
+              </div>
+              {contentZones.map((z) => {
+                const own = Object.hasOwn(slide.contents, z.id);
+                return (
+                  <div key={z.id} className="flex flex-col gap-2">
+                    <Toggle label={`${t.overlays.roles[z.role]}: ${t.overlays.slideOverride}`} value={own} onChange={(on) => setSlideContent(slide.id, z.id, on ? (z.content ?? null) : undefined)} />
+                    {own ? (
+                      <ContentField
+                        role={z.role as "image" | "video" | "text"}
+                        label={`${t.overlays.content} · ${t.overlays.roles[z.role]}`}
+                        value={slide.contents[z.id] ?? null}
+                        media={media}
+                        sponsors={sponsors}
+                        onChange={(content) => setSlideContent(slide.id, z.id, content)}
+                      />
+                    ) : (
+                      <p className="text-xs text-[var(--muted)]">{t.overlays.slideInherit}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </section>
+
+      {/* ---- how it comes in and goes out */}
+      <section className="flex flex-col gap-3">
+        <h4 className="text-base font-semibold">{t.overlays.transitionTitle}</h4>
+        {(["in", "out"] as const).map((which) => (
+          <div key={which} className="flex flex-wrap items-end gap-3">
+            <SelectField<OverlayTransitionType>
+              label={which === "in" ? t.overlays.transitionIn : t.overlays.transitionOut}
+              className="min-w-52 flex-1"
+              value={layer.transition[which].type}
+              options={OVERLAY_TRANSITIONS.map((x) => ({ value: x, label: t.overlays.transitions[x] }))}
+              onChange={(type) => setTransition(which, { type })}
+            />
+            {layer.transition[which].type !== "none" ? (
+              <NumField label={t.overlays.transitionDuration} className="w-40" value={layer.transition[which].durationMs} min={50} max={5000} step={50} onChange={(durationMs) => setTransition(which, { durationMs })} />
+            ) : null}
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}

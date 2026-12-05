@@ -1,0 +1,230 @@
+// End-to-end test of the Overlays page: real server, real Chromium, real clicks and drags.
+//   npm run build && node e2e/overlays.e2e.cjs      (needs Playwright; `npm install` in ../server)
+// It creates a sponsor and an overlay the way a person does, moves a zone with the mouse, copies the links, loads the link in another
+// page (what OBS does), operates it from the panel, regenerates a link, and checks that a second user sees nothing.
+const { spawn } = require("node:child_process");
+const { mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
+const { chromium } = require("playwright");
+
+const PORT = 8125;
+const base = `http://127.0.0.1:${PORT}`;
+const STATIC = "overlay-e2e-token";
+const work = mkdtempSync(join(tmpdir(), "reelstore-overlays-e2e-"));
+let server;
+let failures = 0;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function check(condition, message) {
+  console.log(`${condition ? "ok  " : "FAIL"} ${message}`);
+  if (!condition) failures += 1;
+}
+async function waitFor(url) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error(`${url} did not come up`);
+}
+async function api(path, method = "GET", body, token = STATIC) {
+  const res = await fetch(`${base}/api/admin/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
+}
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64");
+
+(async () => {
+  server = spawn("node", ["src/index.js"], {
+    cwd: resolve(__dirname, "../../server"),
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: join(work, "data"), REELSTORE_ADMIN_TOKEN: STATIC, REELSTORE_TOKEN: "player", REELSTORE_ADMIN_USER: "boss", REELSTORE_ADMIN_PASSWORD: "e2e pass 123" },
+    stdio: "ignore",
+  });
+  await waitFor(`${base}/health`);
+  const logo = await (await fetch(`${base}/api/admin/media?name=acme.png`, { method: "PUT", headers: { Authorization: `Bearer ${STATIC}` }, body: png })).json();
+
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1600 }, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && !/401|403|404|409|429|400/.test(m.text()) && errors.push(m.text()));
+
+  await page.goto(`${base}/admin/`);
+  await page.getByLabel("Usuario").fill("boss");
+  await page.getByLabel("Contraseña").fill("e2e pass 123");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await page.getByRole("heading", { name: "Resumen" }).waitFor();
+
+  // -------------------------------------------------------------------------------------------------- the page
+  await page.locator("aside").getByRole("link", { name: "Overlays", exact: true }).click();
+  await page.getByRole("heading", { name: "Overlays" }).waitFor();
+  check(await page.getByText("Todavía no hay overlays").isVisible(), "an empty server explains what an overlay is for");
+
+  // ---------------------------------------------------------------------------------------------- a sponsor
+  await page.getByRole("button", { name: "Patrocinadores" }).click();
+  await page.getByText("Todavía no hay patrocinadores").waitFor();
+  await page.getByRole("button", { name: "Nuevo patrocinador" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nombre de la marca").fill("ACME");
+  await dialog.getByRole("button", { name: "Añadir logo" }).last().click();
+  await dialog.getByText("acme ★").waitFor();
+  check(true, "a logo from the library is added to the sponsor (the first one is the default)");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await page.locator("[data-sponsor=ACME]").waitFor();
+  check((await api("sponsors")).body[0].logoMediaIds.length === 1, "the sponsor is saved with its logo");
+
+  // ------------------------------------------------------------------------------------------------ an overlay
+  await page.getByRole("button", { name: "Overlays", exact: true }).first().click();
+  await page.getByRole("button", { name: "Nuevo overlay" }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByLabel("Nombre", { exact: true }).fill("Partido del sábado");
+  await editor.getByRole("button", { name: "Añadir capa" }).click();
+  await editor.locator("[data-layer-editor]").waitFor();
+  check(true, "adding a layer of the catalogue opens its editor");
+  // The recurring logo starts with one image zone; choose the sponsor for it.
+  const zoneForm = editor.locator("[data-zone-form]");
+  await zoneForm.getByRole("button", { name: /Contenido/ }).first().click();
+  await page.getByRole("option", { name: "Patrocinador: ACME" }).click();
+  // Always on, so the output shows it at once.
+  await editor.getByRole("button", { name: /Modo/ }).first().click();
+  await page.getByRole("option", { name: "Siempre", exact: true }).click();
+
+  // Drag the zone with the mouse, resize it with a handle.
+  const canvas = editor.locator("[aria-label=Zonas]").first();
+  const zone = canvas.locator("[data-zone=brand]");
+  await canvas.scrollIntoViewIfNeeded(); // the dialog scrolls inside: a mouse outside the window would hit the backdrop
+  const box = await zone.boundingBox();
+  const canvasBox = await canvas.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + canvasBox.width * 0.2, box.y + box.height / 2 - canvasBox.height * 0.1, { steps: 6 });
+  await page.mouse.up();
+  const moved = await zone.boundingBox();
+  check(Math.abs(moved.x - (box.x + canvasBox.width * 0.2)) < 8 && Math.abs(moved.y - (box.y - canvasBox.height * 0.1)) < 8, `dragging a zone on the canvas moves it (${Math.round(box.x)},${Math.round(box.y)} -> ${Math.round(moved.x)},${Math.round(moved.y)})`);
+  const handle = zone.locator("[data-handle=se]");
+  const hb = await handle.boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2 + canvasBox.width * 0.1, hb.y + hb.height / 2 + canvasBox.height * 0.1, { steps: 6 });
+  await page.mouse.up();
+  const resized = await zone.boundingBox();
+  check(resized.width > moved.width + canvasBox.width * 0.05, `a handle resizes it (${Math.round(moved.width)} -> ${Math.round(resized.width)} px wide)`);
+  check((await zoneForm.getByText(/px en el lienzo/).textContent()).includes("×"), "its size is shown in pixels of the canvas");
+
+  // The L frame says where the programme goes.
+  await editor.getByRole("button", { name: /Formato de la capa/ }).first().click();
+  await page.getByRole("option", { name: "Layout en «L»" }).click();
+  await editor.getByRole("button", { name: "Añadir capa" }).click();
+  await editor.getByText("Ventana del programa", { exact: true }).first().waitFor();
+  check((await editor.getByText(/1786 × 972 px/).count()) > 0, "the L frame shows its window in pixels (1786 × 972): where the programme must be scaled to");
+
+  // Not saved without a name for a scene, then a scene that switches the layers.
+  await editor.getByRole("button", { name: "Añadir escena" }).click();
+  await editor.getByRole("button", { name: "Guardar" }).click();
+  await editor.getByText("Cada escena necesita un nombre.").waitFor();
+  check(true, "a scene without a name is caught before saving");
+  await editor.getByLabel("Nombre de la escena").fill("Normal");
+  await editor.getByRole("button", { name: "Guardar" }).click();
+  await page.locator("[data-overlay='Partido del sábado']").waitFor();
+  const saved = (await api("overlays")).body[0];
+  check(saved.layers.length === 2 && saved.scenes.length === 1, "the overlay is saved with its two layers and its scene");
+  const logoZone = saved.layers[0].zones.find((z) => z.id === "brand");
+  check(Math.abs(logoZone.x - 22) < 3, `the position chosen with the mouse was saved (x ${logoZone.x}%, it started at 2%)`);
+  check(logoZone.content?.type === "sponsor", "and the sponsor chosen for the zone");
+
+  // -------------------------------------------------------------------------------------------------- the links
+  await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Enlaces" }).click();
+  const links = page.getByRole("dialog");
+  await links.getByTestId("link-output").waitFor();
+  const outLink = await links.getByTestId("link-output").inputValue();
+  const ctlLink = await links.getByTestId("link-control").inputValue();
+  check(outLink.startsWith(`${base}/o/ou_`) && ctlLink.startsWith(`${base}/c/oc_`), "the two links are built on the server's address");
+  await links.getByRole("button", { name: /^Copiar: Enlace de salida/ }).click();
+  await page.getByText("Enlace copiado.").waitFor();
+  check((await page.evaluate(() => navigator.clipboard.readText())) === outLink, "the copy button puts the link on the clipboard");
+  await links.getByLabel("Fondo de color para apps sin transparencia").fill("00ff00");
+  check((await links.getByTestId("link-output").inputValue()) === `${outLink}?bg=00ff00`, "a chroma colour is added to the output link only");
+  await links.getByLabel("Dirección del servidor").fill("http://localhost:8080");
+  await links.getByText("solo funciona en este equipo", { exact: false }).waitFor();
+  check(true, "an address that other devices cannot reach is flagged");
+  await links.getByLabel("Dirección del servidor").fill(base);
+
+  // What OBS does: open the output link in a browser of its own.
+  const obs = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await obs.goto(outLink);
+  const shown = await obs.waitForFunction(() => { const i = document.querySelector(".zone.image img"); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 }).then(() => true, () => false);
+  check(shown, "the link opened in another browser draws the overlay with the sponsor's logo");
+
+  // ------------------------------------------------------------------------------------------- control from the panel
+  await page.keyboard.press("Escape");
+  await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Controlar" }).click();
+  const control = page.getByRole("dialog");
+  await control.locator("[data-control-layer]").first().waitFor();
+  await control.locator("[data-control-layer]").first().locator(".switch__control").click(); // the knob itself, as a finger would
+  await sleep(600);
+  check((await api("overlays")).body[0].live.layers[saved.layers[0].id].enabled === false, "the switch in the panel turns the layer off");
+  check(await obs.waitForFunction((id) => { const el = document.querySelector(`[data-layer="${id}"]`); return !!el && (getComputedStyle(el).opacity === "0" || getComputedStyle(el).visibility === "hidden"); }, saved.layers[0].id, { timeout: 6000 }).then(() => true, () => false), "and it leaves the output that is already open");
+  await control.getByRole("button", { name: "Normal" }).click();
+  await sleep(700);
+  check((await api("overlays")).body[0].live.scene !== null, "a scene is applied from the panel");
+  await control.getByRole("button", { name: "Cerrar", exact: true }).last().click();
+
+  // ----------------------------------------------------------------------------------------- regenerate a link
+  await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Enlaces" }).click();
+  await links.getByRole("button", { name: "Nuevo enlace de salida" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Generar enlaces nuevos" }).click();
+  await page.getByText("Enlace nuevo generado.").waitFor();
+  const newOut = await links.getByTestId("link-output").inputValue();
+  check(newOut !== outLink && (await fetch(outLink.replace(base, base)).then((r) => r.status)) === 404, "the old output link stops working at once");
+  check((await fetch(newOut).then((r) => r.status)) === 200, "and the new one works");
+  check((await fetch(ctlLink).then((r) => r.status)) === 200, "the control link was not touched");
+  await links.getByRole("button", { name: "Cerrar", exact: true }).last().click();
+
+  // ----------------------------------------------------------------------------------------------- permissions
+  const ana = await api("users", "POST", { username: "ana", name: "Ana", role: "user", password: "password-ana" });
+  const anaToken = (await (await fetch(`${base}/api/admin/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "ana", password: "password-ana" }) })).json()).token;
+  check(ana.status === 201 && (await api("overlays", "GET", undefined, anaToken)).body.length === 0, "another user sees none of this overlay");
+
+  // ------------------------------------------------------------------------------------------------- delete it
+  await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: /^Eliminar/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Eliminar" }).click();
+  await page.getByText("Overlay eliminado.").waitFor();
+  check((await api("overlays")).body.length === 0 && (await fetch(newOut).then((r) => r.status)) === 404, "deleting the overlay removes it and its links");
+  check(errors.length === 0, `no console errors (${errors.join("; ") || "none"})`);
+
+  // ------------------------------------------------------------------------------------------------- on a phone
+  const formats = (await api("overlays/formats")).body;
+  await api("overlays", "POST", { name: "Para el móvil", layers: [formats.find((f) => f.format === "l-frame"), formats.find((f) => f.format === "sponsor-break")] });
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+  await phone.goto(`${base}/admin/`);
+  await phone.getByLabel("Usuario").fill("boss");
+  await phone.getByLabel("Contraseña").fill("e2e pass 123");
+  await phone.getByRole("button", { name: "Entrar" }).click();
+  await phone.goto(`${base}/admin/#/overlays`);
+  await phone.locator("[data-overlay='Para el móvil']").waitFor();
+  const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check((await overflow(phone)) <= 1, "the Overlays page does not scroll sideways on a phone");
+  await phone.locator("[data-overlay='Para el móvil']").getByRole("button", { name: "Editar" }).click();
+  await phone.getByRole("dialog").locator("[data-layer-editor]").waitFor();
+  const dialogOverflow = await phone.getByRole("dialog").evaluate((d) => d.scrollWidth - d.clientWidth);
+  check(dialogOverflow <= 1 && (await overflow(phone)) <= 1, `the editor fits a phone (${dialogOverflow}px over)`);
+  await phone.screenshot({ path: join(work, "phone-editor.png") });
+
+  await browser.close();
+})()
+  .catch((error) => {
+    console.error(error);
+    failures += 1;
+  })
+  .finally(() => {
+    server?.kill();
+    rmSync(work, { recursive: true, force: true });
+    console.log(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
+    process.exit(failures === 0 ? 0 : 1);
+  });

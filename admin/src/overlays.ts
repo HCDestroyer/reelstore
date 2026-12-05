@@ -1,0 +1,145 @@
+// Pure logic of the overlay editor: what dragging does to a zone, the size of the L frame's window in pixels, the links, the checks
+// before saving. No React here, so it is tested on its own.
+import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone, OverlayTimeline } from "./types";
+
+export const MIN_ZONE = 1; // percent
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+/** Snaps to a grid of `step` percent (0 = free). */
+const snapTo = (v: number, step: number) => (step > 0 ? Math.round(v / step) * step : v);
+
+export const newId = (): string => Math.random().toString(36).slice(2, 12).padEnd(8, "0");
+
+export const emptyOverlayDraft = (): OverlayDraft => ({ name: "", canvas: { w: 1920, h: 1080 }, layers: [], scenes: [] });
+
+/** What the server accepts back: the stored overlay without what only the server owns (keys, live state, owner...). */
+export function toOverlayDraft(o: Overlay): OverlayDraft {
+  return JSON.parse(JSON.stringify({ name: o.name, canvas: o.canvas, layers: o.layers, scenes: o.scenes, groupIds: o.groupIds })) as OverlayDraft;
+}
+
+// ----------------------------------------------------------------------------------------------------- moving zones
+
+export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+/** Moves a zone by (dx, dy) percent, snapped, and keeps it inside the canvas. */
+export function dragZone(zone: OverlayZone, dx: number, dy: number, step = 0): OverlayZone {
+  const x = clamp(snapTo(zone.x + dx, step), 0, 100 - zone.w);
+  const y = clamp(snapTo(zone.y + dy, step), 0, 100 - zone.h);
+  return { ...zone, x: round3(x), y: round3(y) };
+}
+
+/** Resizes a zone from one of its eight handles by (dx, dy) percent: never smaller than MIN_ZONE, never outside the canvas. */
+export function resizeZone(zone: OverlayZone, handle: Handle, dx: number, dy: number, step = 0): OverlayZone {
+  let left = zone.x;
+  let top = zone.y;
+  let right = zone.x + zone.w;
+  let bottom = zone.y + zone.h;
+  if (handle.includes("w")) left = clamp(snapTo(left + dx, step), 0, right - MIN_ZONE);
+  if (handle.includes("e")) right = clamp(snapTo(right + dx, step), left + MIN_ZONE, 100);
+  if (handle.includes("n")) top = clamp(snapTo(top + dy, step), 0, bottom - MIN_ZONE);
+  if (handle.includes("s")) bottom = clamp(snapTo(bottom + dy, step), top + MIN_ZONE, 100);
+  return { ...zone, x: round3(left), y: round3(top), w: round3(right - left), h: round3(bottom - top) };
+}
+
+/** A zone's rectangle in pixels of the canvas. */
+export const zonePixels = (zone: Pick<OverlayZone, "x" | "y" | "w" | "h">, canvas: { w: number; h: number }) => ({
+  x: Math.round((zone.x / 100) * canvas.w),
+  y: Math.round((zone.y / 100) * canvas.h),
+  w: Math.round((zone.w / 100) * canvas.w),
+  h: Math.round((zone.h / 100) * canvas.h),
+});
+
+/**
+ * Where the programme goes in an L frame: the layer's `window` zone, in pixels. An overlay cannot shrink the video underneath, so the
+ * streaming app scales its picture to exactly this rectangle.
+ */
+export function windowPixels(layer: OverlayLayer, canvas: { w: number; h: number }) {
+  const zone = layer.zones.find((z) => z.role === "window");
+  return zone ? zonePixels(zone, canvas) : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------- the links
+
+export interface LinkOptions {
+  /** Chroma colour for apps that cannot do transparency (6 hex digits, no #). */
+  chroma?: string;
+  stretch?: boolean;
+}
+
+/** The two links of an overlay on `base` (the public address of the server, which the person can edit: the panel may be open on a LAN address). */
+export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ctlKey">, options: LinkOptions = {}) {
+  const root = base.trim().replace(/\/+$/, "");
+  const query = new URLSearchParams();
+  if (options.chroma && /^[0-9a-fA-F]{6}$/.test(options.chroma)) query.set("bg", options.chroma.toLowerCase());
+  if (options.stretch) query.set("fit", "stretch");
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return {
+    output: overlay.outKey ? `${root}/o/${overlay.outKey}${suffix}` : "",
+    control: overlay.ctlKey ? `${root}/c/${overlay.ctlKey}` : "",
+  };
+}
+
+/** The address the panel is served from, as a starting point for the links (mixed content: `http` links do not load on an `https` page). */
+export const defaultBase = (): string => (typeof location === "undefined" ? "" : location.origin);
+
+/** A warning when the address cannot work for a streaming app. */
+export function baseProblem(base: string): "empty" | "invalid" | "local" | null {
+  const text = base.trim();
+  if (!text) return "empty";
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return "invalid";
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return "invalid";
+  // Another device cannot reach "localhost", and phone apps usually refuse plain http.
+  if (/^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(url.hostname)) return "local";
+  return null;
+}
+
+// -------------------------------------------------------------------------------------------------- checks and display
+
+export type DraftProblem = "name" | "layerName" | "noSlides" | "duration" | "everyShort" | "tooMany" | null;
+
+/** The first thing wrong with a draft before it is sent (the server validates again; this saves a round trip and says it in Spanish). */
+export function draftProblem(draft: OverlayDraft): DraftProblem {
+  if (!draft.name.trim()) return "name";
+  if (draft.layers.length > 12) return "tooMany";
+  for (const layer of draft.layers) {
+    if (!layer.name.trim()) return "layerName";
+    if (layer.slides.length === 0) return "noSlides";
+    for (let i = 0; i < layer.slides.length; i++) {
+      const d = layer.slides[i]?.durationMs ?? 0;
+      const lastOfManual = layer.timing.mode === "manual" && i === layer.slides.length - 1;
+      if (!Number.isInteger(d) || d < 0 || d > 3_600_000 || (d !== 0 && d < 1000) || (d === 0 && !lastOfManual)) return "duration";
+    }
+    if (layer.timing.mode === "recurring" && layer.slides.some((s) => s.durationMs > layer.timing.everyMs)) return "everyShort";
+  }
+  return null;
+}
+
+/** "1 min 30 s" / "20 s" / "indefinida". */
+export function durationLabel(ms: number): string {
+  if (ms === 0) return "∞";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return s % 60 === 0 ? `${m} min` : `${m} min ${s % 60} s`;
+}
+
+/** The bars of a layer's timeline: where each window of visibility goes on a strip that spans `from`..`to`, in percent. */
+export function timelineBars(windows: OverlayTimeline["layers"][number]["windows"], from: number, to: number) {
+  const span = Math.max(1, to - from);
+  return windows
+    .filter((w) => w.end > from && w.start < to)
+    .map((w) => {
+      const start = Math.max(w.start, from);
+      const end = Math.min(w.end, to);
+      return { left: round3(((start - from) / span) * 100), width: round3(Math.max(((end - start) / span) * 100, 0.4)), forced: w.forced, slide: w.slide };
+    });
+}
+
+/** Seconds to ms and back for the form fields. */
+export const toMs = (seconds: number): number => Math.round(seconds * 1000);
+export const toSeconds = (ms: number): number => Math.round(ms) / 1000;

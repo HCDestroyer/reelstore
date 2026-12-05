@@ -270,6 +270,13 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `server/e2e/overlay.e2e.cjs` (`npm run e2e` in `server/`, needs Playwright; ffmpeg optional) checks what is DRAWN in Chromium: real alpha of a screenshot, geometry, schedule, control from a
   phone-sized page, markup shown as text, files only through the link, reconnection, a deleted overlay, a server that goes away. **Not verified**: OBS, Camerafi Live, Prism Live, Switcher
   Studio (only Chromium here); video with transparency (WebM alpha) is not supported by those apps' engines in general.
+- **The panel** (`admin/src/pages/OverlaysPage.tsx`, tabs *Overlays* / *Patrocinadores*; route `#/overlays` in the *Contenido* group): `OverlayEditor` (name, canvas, sharing, layers,
+  scenes) with `LayerEditor` (the visual canvas `OverlayCanvas`, zone form, slides, timing, transitions) and `ContentField`; `OverlayLinks` (links on an editable base address, chroma colour,
+  copy, regenerate with a confirmation, how-to for OBS and the phone apps), `OverlayControl` (the same commands as the control link + a 10-minute timeline from `GET .../timeline`),
+  `SponsorEditor`. Pure logic and its tests in `admin/src/overlays.ts` (dragging/resizing, the L window in pixels, links, `draftProblem`, timeline bars). Zones are **percent** of the canvas.
+  `admin/e2e/overlays.e2e.cjs` drives it with a real mouse (it found two real bugs: handles covering small zones and handles clipped by the zone's `overflow-hidden`; small zones now show
+  only their corners, and the picture is clipped by an inner element, not by the zone). Needs `npm run build` first. UI strings are in `t.overlays` (`admin/src/i18n/es.ts`); the standalone
+  control page has its own small Spanish strings object (it is not part of the React bundle).
 
 ## Screens, tokens and playlists
 

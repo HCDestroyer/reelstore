@@ -1,6 +1,6 @@
 // All network access of the panel goes through this module.
 import { useSession } from "./store/session";
-import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, ServerStatus, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
+import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, Overlay, OverlayCommand, OverlayDraft, OverlayLayer, OverlayTimeline, ServerStatus, Sponsor, SponsorDraft, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
 import { fileExtension } from "./format";
 
 export class ApiError extends Error {
@@ -92,6 +92,21 @@ export const api = {
   deleteStream: (id: string) => call<void>(`streams/${id}`, { method: "DELETE" }),
   /** Reads the source once, from the server, and says whether it works. */
   testStream: (draft: Pick<StreamDraft, "url" | "mode" | "transcode">) => call<StreamTestResult>("streams/test", { method: "POST", body: JSON.stringify(draft) }),
+  listOverlays: () => call<Overlay[]>("overlays"),
+  getOverlay: (id: string) => call<Overlay>(`overlays/${id}`),
+  /** A fresh layer of every format of the catalogue (the editor's starting points). */
+  overlayFormats: () => call<OverlayLayer[]>("overlays/formats"),
+  createOverlay: (draft: OverlayDraft) => call<Overlay>("overlays", { method: "POST", body: JSON.stringify(draft) }),
+  updateOverlay: (id: string, draft: OverlayDraft) => call<Overlay>(`overlays/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
+  deleteOverlay: (id: string) => call<void>(`overlays/${id}`, { method: "DELETE" }),
+  /** New secret links: the old ones stop working at once. */
+  regenerateOverlay: (id: string, which: "out" | "ctl" | "both") => call<Overlay>(`overlays/${id}/regenerate`, { method: "POST", body: JSON.stringify({ which }) }),
+  controlOverlay: (id: string, command: OverlayCommand) => call<Overlay>(`overlays/${id}/control`, { method: "POST", body: JSON.stringify(command) }),
+  overlayTimeline: (id: string, minutes = 10) => call<OverlayTimeline>(`overlays/${id}/timeline?minutes=${minutes}`),
+  listSponsors: () => call<Sponsor[]>("sponsors"),
+  createSponsor: (draft: SponsorDraft) => call<Sponsor>("sponsors", { method: "POST", body: JSON.stringify(draft) }),
+  updateSponsor: (id: string, draft: SponsorDraft) => call<Sponsor>(`sponsors/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
+  deleteSponsor: (id: string) => call<void>(`sponsors/${id}`, { method: "DELETE" }),
   duplicateCarousel: (id: string, name?: string) =>
     call<Carousel>(`carousels/${id}/duplicate`, { method: "POST", body: JSON.stringify(name ? { name } : {}) }),
 };

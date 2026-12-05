@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
+
+const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
+const layer = (extra: Partial<OverlayLayer> = {}): OverlayLayer => ({
+  id: "l",
+  name: "Logo",
+  format: "custom",
+  zones: [zone()],
+  slides: [{ id: "s", durationMs: 10_000, contents: {} }],
+  timing: { mode: "recurring", delayMs: 0, everyMs: 60_000, gapMs: 0 },
+  transition: { in: { type: "fade", durationMs: 600 }, out: { type: "fade", durationMs: 600 } },
+  ...extra,
+});
+const draft = (layers: OverlayLayer[] = [layer()]): OverlayDraft => ({ name: "Partido", canvas: { w: 1920, h: 1080 }, layers, scenes: [] });
+
+describe("dragZone", () => {
+  it("moves a zone by a percent and keeps it inside the canvas", () => {
+    expect(dragZone(zone(), 5, -10)).toMatchObject({ x: 15, y: 10 });
+    expect(dragZone(zone(), 500, 500)).toMatchObject({ x: 70, y: 60 });
+    expect(dragZone(zone(), -500, -500)).toMatchObject({ x: 0, y: 0 });
+  });
+  it("snaps to the grid when asked", () => {
+    expect(dragZone(zone(), 0.7, 0.2, 1)).toMatchObject({ x: 11, y: 20 });
+    expect(dragZone(zone(), 0.7, 0.2, 0)).toMatchObject({ x: 10.7, y: 20.2 });
+  });
+  it("never changes the size", () => {
+    const moved = dragZone(zone(), 3, 3, 1);
+    expect([moved.w, moved.h]).toEqual([30, 40]);
+  });
+});
+
+describe("resizeZone", () => {
+  it("resizes from the corner it is dragged by, keeping the opposite corner still", () => {
+    expect(resizeZone(zone(), "se", 10, 5)).toMatchObject({ x: 10, y: 20, w: 40, h: 45 });
+    expect(resizeZone(zone(), "nw", -5, -5)).toMatchObject({ x: 5, y: 15, w: 35, h: 45 });
+    expect(resizeZone(zone(), "e", 10, 99)).toMatchObject({ x: 10, y: 20, w: 40, h: 40 });
+    expect(resizeZone(zone(), "n", 99, -10)).toMatchObject({ x: 10, y: 10, w: 30, h: 50 });
+  });
+  it("never goes below the minimum size, nor past the canvas, nor turns inside out", () => {
+    const tiny = resizeZone(zone(), "se", -500, -500);
+    expect(tiny.w).toBeGreaterThanOrEqual(1);
+    expect(tiny.h).toBeGreaterThanOrEqual(1);
+    expect(resizeZone(zone(), "se", 500, 500)).toMatchObject({ w: 90, h: 80 });
+    const crossed = resizeZone(zone(), "w", 500, 0);
+    expect(crossed.x + crossed.w).toBeCloseTo(40);
+    expect(crossed.w).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("pixels", () => {
+  it("converts a zone to pixels of the canvas", () => {
+    expect(zonePixels(zone({ x: 10, y: 20, w: 30, h: 40 }), { w: 1920, h: 1080 })).toEqual({ x: 192, y: 216, w: 576, h: 432 });
+  });
+  it("reads the L frame's window: where the programme must be scaled to", () => {
+    const l = layer({ zones: [zone({ id: "left", x: 0, y: 0, w: 7, h: 100 }), zone({ id: "window", role: "window", x: 7, y: 0, w: 93, h: 90 })] });
+    expect(windowPixels(l, { w: 1920, h: 1080 })).toEqual({ x: 134, y: 0, w: 1786, h: 972 });
+    expect(windowPixels(layer(), { w: 1920, h: 1080 })).toBeNull();
+  });
+});
+
+describe("overlayLinks", () => {
+  const keys = { outKey: "ou_abc", ctlKey: "oc_xyz" };
+  it("builds the two links on the given address", () => {
+    expect(overlayLinks("https://tv.example.com/", keys)).toEqual({ output: "https://tv.example.com/o/ou_abc", control: "https://tv.example.com/c/oc_xyz" });
+  });
+  it("adds the chroma colour and the stretch option to the output link only", () => {
+    const links = overlayLinks("https://x.test", keys, { chroma: "00FF00", stretch: true });
+    expect(links.output).toBe("https://x.test/o/ou_abc?bg=00ff00&fit=stretch");
+    expect(links.control).toBe("https://x.test/c/oc_xyz");
+  });
+  it("ignores a chroma colour that is not 6 hex digits", () => {
+    expect(overlayLinks("https://x.test", keys, { chroma: "red" }).output).toBe("https://x.test/o/ou_abc");
+  });
+  it("gives no link for a key the person may not see", () => {
+    expect(overlayLinks("https://x.test", {})).toEqual({ output: "", control: "" });
+  });
+  it("warns about an address that cannot work from another device", () => {
+    expect(baseProblem("")).toBe("empty");
+    expect(baseProblem("tv.example.com")).toBe("invalid");
+    expect(baseProblem("ftp://x")).toBe("invalid");
+    expect(baseProblem("http://localhost:8080")).toBe("local");
+    expect(baseProblem("http://127.0.0.1:8080")).toBe("local");
+    expect(baseProblem("https://tv.example.com")).toBeNull();
+    expect(baseProblem("http://192.168.1.10:8080")).toBeNull();
+  });
+});
+
+describe("draftProblem", () => {
+  it("accepts a good draft", () => expect(draftProblem(draft())).toBeNull());
+  it("asks for a name, for layers' names and for slides", () => {
+    expect(draftProblem({ ...draft(), name: "  " })).toBe("name");
+    expect(draftProblem(draft([layer({ name: "" })]))).toBe("layerName");
+    expect(draftProblem(draft([layer({ slides: [] })]))).toBe("noSlides");
+  });
+  it("checks durations: at least a second, and 0 (until hidden) only for the last slide of a manual layer", () => {
+    const slide = (durationMs: number) => ({ id: String(durationMs), durationMs, contents: {} });
+    expect(draftProblem(draft([layer({ slides: [slide(500)] })]))).toBe("duration");
+    expect(draftProblem(draft([layer({ slides: [slide(0)] })]))).toBe("duration");
+    const manual = { mode: "manual" as const, delayMs: 0, everyMs: 60_000, gapMs: 0 };
+    expect(draftProblem(draft([layer({ timing: manual, slides: [slide(0)] })]))).toBeNull();
+    expect(draftProblem(draft([layer({ timing: manual, slides: [slide(0), slide(5000)] })]))).toBe("duration");
+  });
+  it("says when a recurring slide is longer than its period", () => {
+    expect(draftProblem(draft([layer({ slides: [{ id: "a", durationMs: 90_000, contents: {} }] })]))).toBe("everyShort");
+  });
+  it("limits the layers", () => {
+    expect(draftProblem(draft(Array.from({ length: 13 }, (_, i) => layer({ id: `l${i}` }))))).toBe("tooMany");
+  });
+});
+
+describe("display helpers", () => {
+  it("writes durations", () => {
+    expect([durationLabel(0), durationLabel(5000), durationLabel(60_000), durationLabel(90_000)]).toEqual(["∞", "5 s", "1 min", "1 min 30 s"]);
+  });
+  it("places the timeline bars in percent of the strip and cuts them at its edges", () => {
+    const bars = timelineBars(
+      [
+        { start: 1000, end: 2000, slide: 0, forced: false },
+        { start: 9000, end: 12_000, slide: 1, forced: true },
+        { start: 20_000, end: 21_000, slide: 0, forced: false },
+      ],
+      0,
+      10_000,
+    );
+    expect(bars).toEqual([
+      { left: 10, width: 10, forced: false, slide: 0 },
+      { left: 90, width: 10, forced: true, slide: 1 },
+    ]);
+  });
+  it("always draws a window, even a very short one", () => {
+    expect(timelineBars([{ start: 0, end: 1, slide: 0, forced: false }], 0, 1_000_000)[0]!.width).toBeGreaterThan(0);
+  });
+});
+
+describe("toOverlayDraft", () => {
+  it("keeps what the server accepts and drops what only it owns", () => {
+    const stored = { ...draft(), id: "o1", rev: 4, outKey: "ou_x", ctlKey: "oc_x", live: { layers: {}, scene: null }, ownerId: "u", ownerName: "Ana", groupIds: ["g"], mine: true, canManage: true, createdAt: "" } as unknown as Overlay;
+    const copy = toOverlayDraft(stored);
+    expect(Object.keys(copy).sort()).toEqual(["canvas", "groupIds", "layers", "name", "scenes"]);
+    copy.layers[0]!.name = "Cambiado";
+    expect(stored.layers[0]!.name).toBe("Logo"); // a copy, not the same object
+  });
+  it("starts an empty overlay at 1920x1080", () => expect(emptyOverlayDraft().canvas).toEqual({ w: 1920, h: 1080 }));
+});
