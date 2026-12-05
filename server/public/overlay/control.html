@@ -56,7 +56,8 @@
   .switch[aria-checked="true"] { background: var(--ok); }
   .switch[aria-checked="true"]::after { transform: translateX(24px); }
   .layer .main { display: block; width: 100%; min-height: 56px; margin-top: 12px; font-size: 17px; }
-  .layer .skip { display: block; width: 100%; margin-top: 8px; min-height: 44px; font-weight: 500; color: var(--muted); }
+  .layer .pair { display: flex; gap: 8px; margin-top: 8px; }
+  .layer .skip { flex: 1 1 0; min-height: 44px; font-weight: 500; color: var(--muted); padding: 0 8px; }
   .autorow { display: flex; align-items: center; gap: 12px; margin-top: 12px; min-height: 44px; }
   .autolabel { font-size: 14px; color: var(--muted); }
   .textbox { margin-top: 12px; }
@@ -79,7 +80,7 @@
   <header><h1 id="title">Overlay</h1><span class="conn" id="dot" role="status">Reconectando…</span><button id="hideAll" type="button">Ocultar todo</button></header>
   <p id="offline" role="status">Sin conexión: los cambios van por la red normal y pueden tardar.</p>
   <div id="scenesBox" hidden><h2>Escenas</h2><p class="hint">Una escena enciende y apaga varias capas de una vez.</p><div class="scenes" id="scenes"></div></div>
-  <details class="help"><summary>¿Cómo se usa?</summary><ul><li><b>Mostrar ahora</b> saca la capa en pantalla; <b>Ocultar</b> la quita (si sigue un horario, queda apagada hasta que la actives).</li><li><b>Sigue su horario</b>: encendido, la capa aparece sola según lo programado.</li><li>Las <b>escenas</b> cambian varias capas a la vez.</li><li>Si se va la señal, los cambios se guardan y se envían solos al volver.</li></ul></details>
+  <details class="help"><summary>¿Cómo se usa?</summary><ul><li><b>Mostrar ahora</b> saca la capa en pantalla; <b>Ocultar</b> la quita (si sigue un horario, queda apagada hasta que la actives).</li><li><b>Sigue su horario</b>: encendido, la capa aparece sola según lo programado.</li><li><b>Reiniciar</b> vuelve la capa al primer elemento y cuenta su horario desde ahora.</li><li>Las <b>escenas</b> cambian varias capas a la vez.</li><li>Si se va la señal, los cambios se guardan y se envían solos al volver.</li></ul></details>
   <h2>Capas</h2>
   <div id="layers"><p class="empty">Conectando…</p></div>
 </main>

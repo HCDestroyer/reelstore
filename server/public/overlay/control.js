@@ -26,6 +26,7 @@
     show: "Mostrar ahora",
     hide: "Ocultar",
     skip: "Pasar a la siguiente",
+    reset: "Reiniciar",
     apply: "Aplicar",
     applied: "Listo",
     sending: "Enviando…",
@@ -306,12 +307,22 @@
       }
 
       var skip = null;
+      var restart = null;
       if (layer.slides.length > 1 || layer.mode === "recurring" || layer.mode === "cycle") {
+        // "Siguiente" jumps ahead; "Reiniciar" goes back to the start: the first element and the schedule counted from now.
+        var pair = el("div", "pair");
         skip = el("button", "skip", T.skip);
         skip.onclick = function () {
           send({ cmd: "next", layerId: layer.id });
         };
-        card.appendChild(skip);
+        restart = el("button", "skip", T.reset);
+        restart.title = "Vuelve al primer elemento y cuenta el horario desde ahora";
+        restart.onclick = function () {
+          send({ cmd: "reset", layerId: layer.id });
+        };
+        pair.appendChild(skip);
+        pair.appendChild(restart);
+        card.appendChild(pair);
       }
 
       var inputs = {};
@@ -353,7 +364,7 @@
         inputs[t.zoneId] = input;
       });
       box.appendChild(card);
-      els.layers[layer.id] = { card: card, chip: chip, sw: sw, autoLabel: autoLabel, main: main, skip: skip, inputs: inputs, id: layer.id };
+      els.layers[layer.id] = { card: card, chip: chip, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, inputs: inputs, id: layer.id };
     });
     built = structureKey(v);
   }
@@ -367,6 +378,7 @@
       var on = !!(busy[id] || busy["*"]);
       ui.card.className = ui.card.className.replace(/ busy/g, "") + (on ? " busy" : "");
       ui.main.disabled = on || dead;
+      if (ui.skip) ui.skip.disabled = ui.restart.disabled = on || dead;
       if (on) ui.main.textContent = T.sending;
       else if (view) refreshLayer(ui, serverNow());
     }

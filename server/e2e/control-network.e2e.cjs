@@ -36,6 +36,7 @@ const body = () => ({
   layers: [
     layer("logo", "always", [zone("r", "box", 0, 0, 20, 20, { bg: "#0000ff" })], [slide("a", 5000)]),
     layer("spot", "manual", [zone("bg", "box", 0, 0, 100, 100, { bg: "#111111" }), zone("t", "text", 10, 10, 80, 20, { content: { type: "text", text: "Hola" } })], [slide("b", 0)]),
+    layer("turns", "cycle", [zone("c", "box", 30, 30, 20, 20, { bg: "#00ff00" })], [slide("c1", 3000), slide("c2", 3000)]),
   ],
   scenes: [{ id: "a", name: "Uno", layers: { logo: true } }, { id: "b", name: "Dos", layers: { spot: true } }],
 });
@@ -71,6 +72,12 @@ async function main() {
   await page.locator(".layer").nth(1).locator(".main").click();
   check(await until(async () => (await view(o)).layers[1].state.triggeredAt !== null), "pressing it puts the layer on air");
   check(await until(async () => (await page.locator(".layer").nth(1).locator(".main").textContent()) === "Ocultar"), "and the button turns into Ocultar once confirmed");
+  // Reiniciar: the layer goes back to its first element and its schedule counts from now.
+  const epochBefore = (await view(o)).layers[2].state.epoch;
+  check((await page.locator(".layer").nth(1).locator(".skip").count()) === 0, "a layer with one element and no schedule offers no Siguiente / Reiniciar");
+  await sleep(1200);
+  await page.locator(".layer").nth(2).getByRole("button", { name: "Reiniciar" }).click();
+  check(await until(async () => (await view(o)).layers[2].state.epoch > epochBefore), "Reiniciar restarts the layer's schedule from now");
   await page.context().close();
 
   // ---------------------------------------------------------------------------------------------------- 2. no signal at all, then it returns
@@ -102,7 +109,7 @@ async function main() {
     if (lost < 2) { lost++; return route.abort("connectionreset"); } // ...but the phone never hears back
     return route.fulfill({ response });
   });
-  await until(async () => (await page.locator(".layer").count()) === 2);
+  await until(async () => (await page.locator(".layer").count()) === 3);
   await page.locator(".layer").first().locator(".switch").click(); // toggle: applying it twice would undo it
   check(await until(async () => (await page.locator(".layer").first().locator(".chip").textContent()) === "Apagada", 20000), "after two lost answers the change is confirmed");
   check(hits >= 3, `the phone sent it again (${hits} copies)`);
@@ -193,7 +200,7 @@ async function main() {
   await page.routeWebSocket(/ws\/overlay/, (sock) => sock.close());
   await page.route(/\/c\/[^/]+\/state/, (route) => (++calls <= 2 ? route.abort("connectionrefused") : route.continue()));
   await page.goto(`${base}/c/${o.ctlKey}?fast=1`);
-  check(await until(async () => (await page.locator(".layer").count()) === 2, 20000), "if the first loads fail the page keeps trying and shows the layers when one gets through");
+  check(await until(async () => (await page.locator(".layer").count()) === 3, 20000), "if the first loads fail the page keeps trying and shows the layers when one gets through");
   await ctx10.close();
 
   await browser.close();
