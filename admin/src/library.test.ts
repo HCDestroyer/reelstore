@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countViews, filterMedia, previewSeconds, splitManageable, type LibraryQuery } from "./library";
+import { anyConverting, mediaNotice, countViews, filterMedia, previewSeconds, splitManageable, type LibraryQuery } from "./library";
 import type { Media } from "./types";
 
 let n = 0;
@@ -79,5 +79,26 @@ describe("library counters and bulk actions", () => {
     expect(previewSeconds(undefined)).toBe(10);
     expect(previewSeconds(7500)).toBe(8);
     expect(previewSeconds(100)).toBe(1);
+  });
+});
+
+describe("mediaNotice", () => {
+  const v = (extra: object) => ({ type: "video", ...extra }) as never;
+  it("says what a person should know about a video file", () => {
+    expect(mediaNotice({ type: "image" } as never)).toBeNull();
+    expect(mediaNotice(v({}))).toBeNull();
+    expect(mediaNotice(v({ processing: "checking" }))).toEqual({ kind: "checking" });
+    expect(mediaNotice(v({ processing: "converting" }))).toEqual({ kind: "converting" });
+    expect(mediaNotice(v({ processing: "failed", processingNote: "no video stream" }))).toEqual({ kind: "failed", note: "no video stream" });
+    expect(mediaNotice(v({ processing: "unavailable" }))).toEqual({ kind: "unavailable" });
+    expect(mediaNotice(v({ convertedFrom: "hevc" }))).toEqual({ kind: "converted", note: undefined });
+    expect(mediaNotice(v({ convertedFrom: "prores", alpha: false, processingNote: "Se perdió la transparencia" }))).toEqual({ kind: "converted", note: "Se perdió la transparencia" });
+    expect(mediaNotice(v({ alpha: true }))).toEqual({ kind: "alpha" });
+  });
+  it("polls only while something is converting", () => {
+    expect(anyConverting([{ processing: null }, { processing: "failed" }])).toBe(false);
+    expect(anyConverting([{ processing: null }, { processing: "converting" }])).toBe(true);
+    expect(anyConverting([{ processing: "checking" }])).toBe(true);
+    expect(anyConverting([])).toBe(false);
   });
 });

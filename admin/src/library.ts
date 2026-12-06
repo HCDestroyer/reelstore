@@ -56,3 +56,19 @@ export function splitManageable(media: readonly Media[], ids: ReadonlySet<string
 /** "3 min", "45 s": how long an item shows in a preview (images use their duration, videos their own length). */
 export const previewSeconds = (durationMs: number | undefined, fallbackMs = 10_000): number =>
   Math.max(1, Math.round((durationMs ?? fallbackMs) / 1000));
+
+export type MediaNotice = { kind: "checking" | "converting" | "failed" | "unavailable" | "converted" | "alpha"; note?: string } | null;
+
+/** What a person should know about a video's file: it is being converted, the conversion failed, there is no ffmpeg to do it, or what it was converted from. */
+export function mediaNotice(m: Pick<Media, "type" | "processing" | "processingNote" | "convertedFrom" | "alpha">): MediaNotice {
+  if (m.type !== "video") return null;
+  if (m.processing === "checking") return { kind: "checking" };
+  if (m.processing === "converting") return { kind: "converting" };
+  if (m.processing === "failed") return { kind: "failed", note: m.processingNote ?? undefined };
+  if (m.processing === "unavailable") return { kind: "unavailable" };
+  if (m.convertedFrom) return { kind: "converted", note: m.processingNote ?? undefined };
+  return m.alpha ? { kind: "alpha" } : null;
+}
+
+/** True while any video is being converted: the list is looked at again every few seconds until they are done. */
+export const anyConverting = (media: readonly Pick<Media, "processing">[]): boolean => media.some((m) => m.processing === "converting" || m.processing === "checking");

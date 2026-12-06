@@ -3,7 +3,7 @@
 // It creates a sponsor and an overlay the way a person does, moves a zone with the mouse, copies the links, loads the link in another
 // page (what OBS does), operates it from the panel, regenerates a link, and checks that a second user sees nothing.
 const { spawn } = require("node:child_process");
-const { mkdtempSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 const { chromium } = require("playwright");
@@ -64,7 +64,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // -------------------------------------------------------------------------------------------------- the page
   await page.locator("aside").getByRole("link", { name: "Overlays", exact: true }).click();
   await page.getByRole("heading", { name: "Overlays" }).waitFor();
-  check(await page.getByText("Todavía no hay overlays").isVisible(), "an empty server explains what an overlay is for");
+  check(await page.getByText("Todavía no hay overlays").waitFor({ timeout: 8000 }).then(() => true, () => false), "an empty server explains what an overlay is for");
 
   // ---------------------------------------------------------------------------------------------- a sponsor
   await page.getByRole("button", { name: "Patrocinadores" }).click();
@@ -178,9 +178,14 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check((await zoneForm.getByText(/px en el lienzo/).textContent()).includes("×"), "its size is shown in pixels of the canvas");
 
   // The L frame says where the programme goes.
-  check((await editor.locator("[data-format] span[aria-hidden] span").count()) > 10, "the formats are shown as small drawings of their zones");
-  await editor.locator("[data-format=l-frame]").click();
-  await editor.getByRole("button", { name: "Añadir capa" }).click();
+  // With a layer already there the formats hide behind one button (the page does not fill up); with none they are in plain sight.
+  check((await editor.locator("[data-format]").count()) === 0 && (await editor.getByTestId("add-layer-open").count()) === 1, "once there are layers, the format choice is a single button, not a wall of cards");
+  await editor.getByTestId("add-layer-open").click();
+  const chooser = page.getByRole("dialog");
+  await chooser.locator("[data-format=l-frame]").waitFor();
+  check((await chooser.locator("[data-format] span[aria-hidden] span").count()) > 10, "inside it the formats are small drawings of their zones");
+  await chooser.locator("[data-format=l-frame]").click();
+  await chooser.getByRole("button", { name: /Añadir capa: / }).click();
   await editor.getByText("Ventana del programa").first().waitFor({ state: "attached" });
   check((await editor.getByText(/1786 × 972 px/).count()) > 0, "the L frame shows its window in pixels (1786 × 972): where the programme must be scaled to");
 
@@ -301,6 +306,24 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await page.getByText("Overlay eliminado.").waitFor();
   check((await api("overlays")).body.length === 0 && (await fetch(newOut).then((r) => r.status)) === 404, "deleting the overlay removes it and its links");
   check(errors.length === 0, `no console errors (${errors.join("; ") || "none"})`);
+
+  // ------------------------------------------------------------------------------------------------- a phone video in the library
+  {
+    const { spawnSync } = require("node:child_process");
+    const clip = join(work, "iphone.mov");
+    const made = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25", "-t", "2", "-c:v", "libx265", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", clip]);
+    if (made.status === 0) {
+      const up = await (await fetch(`${base}/api/admin/media?name=Video%20del%20iPhone.mov`, { method: "PUT", headers: { Authorization: `Bearer ${STATIC}` }, body: readFileSync(clip) })).json();
+      await page.goto(`${base}/admin/#/media`);
+      const card = page.locator("[data-media]").filter({ hasText: "Video del iPhone" }).first();
+      await card.waitFor({ timeout: 8000 }).catch(() => {});
+      check(await page.getByText("Convertido para la web").first().waitFor({ timeout: 30000 }).then(() => true, () => false), "a video the browsers cannot show says in the library that it was converted for the web (the list updates by itself)");
+      const done = (await api("media")).body.find((m) => m.id === up.id);
+      check(done.filename === "Video del iPhone.mp4" && done.convertedFrom === "hevc", "and it was an HEVC .mov that is now an MP4");
+    } else {
+      check(true, "(no HEVC encoder in this ffmpeg: the phone video check was skipped)");
+    }
+  }
 
   // ------------------------------------------------------------------------------------------------- on a phone
   const formats = (await api("overlays/formats")).body;

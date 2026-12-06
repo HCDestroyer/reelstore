@@ -189,7 +189,7 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
           return;
         }
         if (!force && isWebSafe(streams)) {
-          if (media.processing) media.processing = null;
+          media.processing = null; // looked at, and fine as it is
           await commit();
           return;
         }
@@ -213,7 +213,7 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
   async function recover() {
     let changed = false;
     for (const m of db.media) {
-      if (m.processing === "converting") {
+      if (m.processing === "converting" || m.processing === "checking") {
         m.processing = null;
         changed = true;
         await rm(join(db.mediaDir, `${m.id}.mp4.converting`), { force: true });

@@ -1,5 +1,5 @@
 import { useBackToClose } from "../hooks/useBackToClose";
-import { useCallback, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { AlertDialog, Button, Card, Checkbox, Chip, ProgressBar, SearchField, toast, useOverlayState } from "@heroui/react";
 import { FolderCog, ListChecks, Share2, Trash2, UploadCloud, X } from "lucide-react";
 import { api, ApiError, uploadMedia } from "../api";
@@ -12,7 +12,7 @@ import { ShareGroups } from "../components/ShareGroups";
 import { Thumb } from "../components/Thumb";
 import { ACCEPTED_EXTENSIONS, formatBytes, isAccepted } from "../format";
 import { useAsync } from "../hooks/useAsync";
-import { countViews, filterMedia, splitManageable, type CategoryView, type MediaSort, type TypeFilter } from "../library";
+import { countViews, filterMedia, splitManageable, type CategoryView, type MediaSort, type TypeFilter, anyConverting, mediaNotice } from "../library";
 import { fmt, t } from "../i18n/es";
 import { useSession } from "../store/session";
 import type { Media } from "../types";
@@ -30,7 +30,11 @@ const NONE = "__none__";
 const detail = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
 export function MediaPage() {
-  const media = useAsync(api.listMedia);
+  // While a video is being converted the list is looked at again every few seconds, so its state changes by itself.
+  const [polling, setPolling] = useState(false);
+  const media = useAsync(api.listMedia, polling ? 3000 : 0);
+  const converting = anyConverting(media.data ?? []);
+  useEffect(() => setPolling(converting), [converting]);
   const categories = useAsync(api.listCategories);
   const groups = useAsync(api.listGroups);
 
@@ -375,6 +379,16 @@ export function MediaPage() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Chip size="sm">{m.type === "video" ? t.media.video : t.media.image}</Chip>
                   <span className="tabular text-xs text-[var(--muted)]">{formatBytes(m.size)}</span>
+                  {(() => {
+                    const notice = mediaNotice(m);
+                    if (!notice) return null;
+                    if (notice.kind === "checking") return <Chip size="sm">{t.media.checking}</Chip>;
+                    if (notice.kind === "converting") return <Chip size="sm" color="warning">{t.media.converting}</Chip>;
+                    if (notice.kind === "failed") return <Chip size="sm" color="danger">{t.media.convertFailed}</Chip>;
+                    if (notice.kind === "unavailable") return <Chip size="sm" color="warning">{t.media.convertUnavailable}</Chip>;
+                    if (notice.kind === "alpha") return <Chip size="sm" color="accent">{t.media.alphaChip}</Chip>;
+                    return <Chip size="sm">{t.media.converted}</Chip>;
+                  })()}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {m.mine && m.categoryName ? <Chip size="sm" color="accent">{m.categoryName}</Chip> : null}

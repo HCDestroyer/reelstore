@@ -4,6 +4,8 @@ import { Trash2 } from "lucide-react";
 import { api, ApiError, mediaUrl } from "../api";
 import { formatBytes } from "../format";
 import { fmt, t } from "../i18n/es";
+import { mediaNotice } from "../library";
+import { RsAlert } from "./rs/RsAlert";
 import type { Category, Group, Media } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
 import { SelectField } from "./SelectField";
@@ -82,6 +84,45 @@ function Body({ state, media, categories, groups, onSaved, onDelete }: Omit<Prop
         ) : (
           <img src={mediaUrl(media)} alt={media.name} className="max-h-[45dvh] w-full rounded-lg bg-black object-contain" />
         )}
+
+        {(() => {
+          const notice = mediaNotice(media);
+          if (!notice) return null;
+          const convert = async () => {
+            try {
+              await api.convertMedia(media.id);
+              toast.success(t.media.convertStarted);
+              onSaved();
+            } catch (e) {
+              toast.danger(e instanceof ApiError ? e.message : String(e));
+            }
+          };
+          if (notice.kind === "checking") return <RsAlert kind="info" title={t.media.checking}>{t.media.checkingHelp}</RsAlert>;
+          if (notice.kind === "converting") return <RsAlert kind="info" title={t.media.converting}>{t.media.convertingHelp}</RsAlert>;
+          if (notice.kind === "alpha") return <RsAlert kind="success" title={t.media.alphaChip}>{t.media.alphaHelp}</RsAlert>;
+          if (notice.kind === "converted")
+            return (
+              <RsAlert kind={notice.note ? "warning" : "success"} title={t.media.converted}>
+                {fmt(t.media.convertedFrom, { codec: media.convertedFrom ?? "?" })} {notice.note ?? ""}
+              </RsAlert>
+            );
+          return (
+            <RsAlert
+              kind={notice.kind === "failed" ? "danger" : "warning"}
+              title={notice.kind === "failed" ? t.media.convertFailed : t.media.convertUnavailable}
+              action={media.canManage ? <Button size="sm" variant="secondary" onPress={() => void convert()}>{notice.kind === "failed" ? t.media.convertAgain : t.media.convertButton}</Button> : undefined}
+            >
+              {notice.kind === "failed" ? (notice.note ?? "") : t.media.convertUnavailableHelp}
+            </RsAlert>
+          );
+        })()}
+        {media.type === "video" && !media.processing && !media.convertedFrom && media.canManage ? (
+          <div>
+            <Button size="sm" variant="secondary" onPress={async () => { try { await api.convertMedia(media.id); toast.success(t.media.convertStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
+              {t.media.convertButton}
+            </Button>
+          </div>
+        ) : null}
 
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-[var(--muted)]">{t.media.fileName}</dt>

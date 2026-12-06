@@ -49,6 +49,13 @@ export interface Media {
   /** What people see; editable. */
   name: string;
   type: "video" | "image";
+  /** A video a browser cannot show is converted on upload: `checking` (just uploaded), `converting`, `failed`, or `unavailable` (the server has no ffmpeg). */
+  processing?: "checking" | "converting" | "failed" | "unavailable" | null;
+  processingNote?: string | null;
+  /** What the file holds, for videos: the video codec, whether it has transparency, and what it was before the conversion. */
+  codec?: string | null;
+  alpha?: boolean;
+  convertedFrom?: string;
   size: number;
   sha256: string;
   uploadedAt: string;

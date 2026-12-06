@@ -179,6 +179,8 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
       categoryId,
       groupIds: [],
     };
+    // A video is looked at as soon as it is stored ("checking"), so a list loaded a moment later already knows something is going on.
+    if (entry.type === "video") entry.processing = "checking";
     db.addMedia(entry);
     await commit();
     sendJson(res, 201, mediaView(actor, entry));

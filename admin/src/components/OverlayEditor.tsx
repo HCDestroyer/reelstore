@@ -9,6 +9,7 @@ import { controlHash, designerHash, draftProblem, emptyOverlayDraft, newId, OVER
 import { OVERLAY_FORMATS, type Group, type Media, type Overlay, type OverlayDraft, type OverlayFormat, type OverlayLayer, type OverlayScene, type Sponsor } from "../types";
 import { LayerEditor } from "./LayerEditor";
 import { Fold } from "./Fold";
+import { ResponsiveOverlay } from "./ResponsiveOverlay";
 import { OverlayPreview } from "./OverlayPreview";
 import { SelectField } from "./SelectField";
 import { ShareGroups } from "./ShareGroups";
@@ -159,6 +160,30 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
   };
 
   const canvasKey = `${draft.canvas.w}x${draft.canvas.h}`;
+  const chooser = useOverlayState();
+  const formatCards = (
+  <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={t.overlays.addLayerFormat}>
+              {OVERLAY_FORMATS.map((f) => {
+                const template = formats.data?.find((l) => l.format === f);
+                const on = newFormat === f;
+                return (
+                  <li key={f}>
+                    <button
+                      type="button"
+                      data-format={f}
+                      aria-pressed={on}
+                      onClick={() => setNewFormat(f)}
+                      className={`flex h-full w-full cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left outline-offset-2 transition-colors hover:bg-[var(--surface-secondary)] ${on ? "bg-[var(--surface-secondary)] outline outline-2 outline-[var(--accent)]" : "outline outline-1 outline-[var(--border)]"}`}
+                    >
+                      {template ? <MiniLayout layer={template} canvas={draft.canvas} /> : <span className="block h-12 rounded-md bg-[var(--surface-secondary)]" aria-hidden />}
+                      <span className="text-xs font-semibold">{t.overlays.formats[f]}</span>
+                      <span className="text-[11px] leading-snug text-[var(--muted)]">{t.overlays.formatInfo[f]}</span>
+                    </button>
+                  </li>
+                );
+              })}
+  </ul>
+  );
   const problemText = problem === "name" ? null : problem === "layerName" ? t.overlays.layerNameRequired : problem === "everyShort" ? t.overlays.everyShort : problem ? t.overlays.problems[problem] : null;
 
   return (
@@ -267,39 +292,29 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
               </Fold>
             ))}
           </div>
-          <div className="flex flex-col gap-2">
-            <div>
-              <h4 className="text-sm font-semibold">{t.overlays.addLayerPick}</h4>
-              <p className="text-xs text-[var(--muted)]">{t.overlays.addLayerPickHelp}</p>
+          {/* With no layers the formats are right there; with some, one button opens them so the page does not fill up. */}
+          {draft.layers.length === 0 ? (
+            <div className="flex flex-col gap-2">
+              <div>
+                <h4 className="text-sm font-semibold">{t.overlays.addLayerPick}</h4>
+                <p className="text-xs text-[var(--muted)]">{t.overlays.addLayerPickHelp}</p>
+              </div>
+              {formatCards}
+              <div>
+                <Button variant="primary" onPress={() => addLayer()} isDisabled={!formats.data}>
+                  <Plus size={16} aria-hidden />
+                  {t.overlays.addLayer}: {t.overlays.formats[newFormat]}
+                </Button>
+              </div>
             </div>
-            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={t.overlays.addLayerFormat}>
-              {OVERLAY_FORMATS.map((f) => {
-                const template = formats.data?.find((l) => l.format === f);
-                const on = newFormat === f;
-                return (
-                  <li key={f}>
-                    <button
-                      type="button"
-                      data-format={f}
-                      aria-pressed={on}
-                      onClick={() => setNewFormat(f)}
-                      className={`flex h-full w-full cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left outline-offset-2 transition-colors hover:bg-[var(--surface-secondary)] ${on ? "bg-[var(--surface-secondary)] outline outline-2 outline-[var(--accent)]" : "outline outline-1 outline-[var(--border)]"}`}
-                    >
-                      {template ? <MiniLayout layer={template} canvas={draft.canvas} /> : <span className="block h-12 rounded-md bg-[var(--surface-secondary)]" aria-hidden />}
-                      <span className="text-xs font-semibold">{t.overlays.formats[f]}</span>
-                      <span className="text-[11px] leading-snug text-[var(--muted)]">{t.overlays.formatInfo[f]}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+          ) : (
             <div>
-              <Button variant="primary" onPress={addLayer} isDisabled={!formats.data || draft.layers.length >= 12}>
+              <Button variant="secondary" onPress={chooser.open} isDisabled={!formats.data || draft.layers.length >= 12} data-testid="add-layer-open">
                 <Plus size={16} aria-hidden />
-                {t.overlays.addLayer}: {t.overlays.formats[newFormat]}
+                {t.overlays.addLayer}
               </Button>
             </div>
-          </div>
+          )}
         </section>
 
 
@@ -356,6 +371,32 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
         </div>
       </div>
       {guard.dialog}
+      <ResponsiveOverlay
+        state={chooser}
+        size="lg"
+        title={t.overlays.addLayerPick}
+        footer={
+          <>
+            <Button variant="tertiary" onPress={chooser.close}>{t.common.cancel}</Button>
+            <Button
+              variant="primary"
+              isDisabled={!formats.data}
+              onPress={() => {
+                addLayer();
+                chooser.close();
+              }}
+            >
+              <Plus size={16} aria-hidden />
+              {t.overlays.addLayer}: {t.overlays.formats[newFormat]}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-[var(--muted)]">{t.overlays.addLayerPickHelp}</p>
+          {formatCards}
+        </div>
+      </ResponsiveOverlay>
     </div>
   );
 }

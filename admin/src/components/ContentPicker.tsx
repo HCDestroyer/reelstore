@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Button, Input, Label, TextField, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
+import { Button, Input, Label, TextField, toast, useOverlayState, type UseOverlayStateReturn } from "@heroui/react";
 import { Film, ImageIcon, Search, X } from "lucide-react";
-import { mediaUrl } from "../api";
+import { api, ApiError, mediaUrl } from "../api";
 import { fmt, t } from "../i18n/es";
+import { mediaNotice } from "../library";
 import { filterPickerItems, type PickerItem } from "../overlays";
 import type { Media, Sponsor, ZoneContent } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
@@ -51,6 +52,7 @@ function PickerDialog({ state, role, value, onChange, media, sponsors }: DialogP
   const initial = value?.type === "media" ? `media:${value.mediaId}` : value?.type === "sponsor" ? `sponsor:${value.sponsorId}` : "";
   const [pending, setPending] = useState(initial);
   const [logoIndex, setLogoIndex] = useState(value?.type === "sponsor" ? (value.logoIndex ?? 0) : 0);
+  const [unplayable, setUnplayable] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"brands" | "files">(value?.type === "media" || role === "video" || sponsors.length === 0 ? "files" : "brands");
   const [shown, setShown] = useState(PAGE);
@@ -99,7 +101,17 @@ function PickerDialog({ state, role, value, onChange, media, sponsors }: DialogP
               previewMedia.type === "image" ? (
                 <img src={mediaUrl(previewMedia)} alt={previewMedia.name} className="size-full object-contain" />
               ) : (
-                <video src={mediaUrl(previewMedia)} controls muted playsInline preload="metadata" className="size-full object-contain" />
+                <video
+                  key={previewMedia.id + (previewMedia.filename ?? "")}
+                  src={mediaUrl(previewMedia)}
+                  controls
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="size-full object-contain"
+                  onLoadedMetadata={(e) => setUnplayable(e.currentTarget.videoWidth === 0 ? previewMedia.id : null)}
+                  onError={() => setUnplayable(previewMedia.id)}
+                />
               )
             ) : (
               <div className="grid size-full place-items-center px-4 text-center text-xs text-[var(--muted)]">{t.overlays.pickNone}</div>
@@ -108,6 +120,27 @@ function PickerDialog({ state, role, value, onChange, media, sponsors }: DialogP
           <div className="flex min-w-0 flex-col gap-1.5">
             <p className="min-w-0 break-words text-sm font-semibold">{sponsor ? sponsor.name : (file?.name ?? t.overlays.pickNothingChosen)}</p>
             {previewMedia ? <p className="text-xs text-[var(--muted)]">{previewMedia.type === "image" ? t.overlays.pickImageHint : t.overlays.pickVideoHint}</p> : null}
+            {previewMedia && previewMedia.type === "video" && (unplayable === previewMedia.id || mediaNotice(previewMedia)?.kind === "converting") ? (
+              <div className="flex flex-col items-start gap-1.5 rounded-lg bg-[var(--surface-secondary)] p-2 text-xs" data-testid="unplayable">
+                <span>{previewMedia.processing === "converting" ? t.media.convertingHelp : t.media.cannotPlay}</span>
+                {previewMedia.processing !== "converting" && previewMedia.canManage ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={async () => {
+                      try {
+                        await api.convertMedia(previewMedia.id);
+                        toast.success(t.media.convertStarted);
+                      } catch (e) {
+                        toast.danger(e instanceof ApiError ? e.message : String(e));
+                      }
+                    }}
+                  >
+                    {t.media.convertButton}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             {sponsor && sponsor.logoMediaIds.length > 1 ? (
               <div className="flex flex-col gap-1">
                 <span className="text-xs text-[var(--muted)]">{t.overlays.pickWhichLogo}</span>
@@ -180,6 +213,7 @@ function PickerDialog({ state, role, value, onChange, media, sponsors }: DialogP
                       <span className="min-w-0 truncate text-xs font-medium">{item.name}</span>
                     </span>
                     {item.detail ? <span className="truncate px-0.5 text-[11px] text-[var(--muted)]">{item.detail}</span> : null}
+                    {thumbMedia && mediaNotice(thumbMedia)?.kind === "converting" ? <span className="px-0.5 text-[11px] font-semibold text-[var(--warning)]">{t.media.converting}</span> : null}
                   </button>
                 </li>
               );
