@@ -262,6 +262,47 @@ async function main() {
     check(playing, "a video layer plays its clip when it is shown (muted, as the apps' browsers require)");
     await page.context().close();
 
+    // The videos phones and cameras make: HEVC in a .mov shows black in a browser, and an animation on a see-through background (ProRes 4444) must keep it.
+    const hevcPath = join(work, "hevc.mov");
+    const alphaPath = join(work, "alpha.mov");
+    const mk = (args, out) => spawnSync("ffmpeg", ["-loglevel", "error", "-y", ...args, out]).status === 0;
+    if (mk(["-f", "lavfi", "-i", "testsrc=s=320x180:r=25", "-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", "2", "-c:v", "libx265", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-c:a", "aac", "-shortest"], hevcPath) && mk(["-f", "lavfi", "-i", "color=c=red:s=160x180:r=25", "-t", "3", "-vf", "format=rgba,pad=320:180:0:0:color=0x00000000,format=yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"], alphaPath)) {
+      const waitFor = async (id, name) => {
+        for (let n = 0; n < 300; n++) {
+          const m = (await api("media")).find((x) => x.id === id);
+          if (m.filename === name && m.processing !== "converting") return m;
+          await sleep(200);
+        }
+        return null;
+      };
+      const hevcUp = await upload("iphone.mov", readFileSync(hevcPath));
+      const alphaUp = await upload("animacion.mov", readFileSync(alphaPath));
+      const hevcDone = await waitFor(hevcUp.id, "iphone.mp4");
+      const alphaDone = await waitFor(alphaUp.id, "animacion.webm");
+      check(!!hevcDone && hevcDone.convertedFrom === "hevc", "an HEVC .mov from a phone is converted on upload to an H.264 MP4");
+      check(!!alphaDone && alphaDone.alpha === true, "and an animation with transparency to WebM with alpha (not to an MP4)");
+      const clipOverlay = (media, name) => api("overlays", "POST", { name, layers: [layer("v", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: true, content: { type: "media", mediaId: media.id } })], [slide("a", 0)], {}, fade(50))] });
+      const hv = await clipOverlay(hevcUp, "HEVC");
+      const hvPage = await open(`${base}/o/${hv.outKey}`);
+      await until(() => hvPage.evaluate(() => !!document.querySelector(".layer")));
+      await control(hv, { cmd: "show", layerId: "v" });
+      check(await until(() => hvPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.videoWidth > 0 && v.currentTime > 0.2; }), 10000), "the converted phone video has a picture (the original was a black 0 x 0)");
+      await hvPage.context().close();
+      const av = await clipOverlay(alphaUp, "Alfa");
+      const avPage = await open(`${base}/o/${av.outKey}`);
+      await until(() => avPage.evaluate(() => !!document.querySelector(".layer")));
+      await control(av, { cmd: "show", layerId: "v" });
+      await until(() => avPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.videoWidth > 0 && v.currentTime > 0.3; }), 10000);
+      const shotAlpha = await avPage.screenshot({ omitBackground: true });
+      const left = pngPixel(shotAlpha, 150, 300);
+      const right = pngPixel(shotAlpha, 1000, 300);
+      check(left.a === 255 && left.r > 200 && left.g < 60, `the opaque part of the animation is drawn (rgba ${left.r},${left.g},${left.b},${left.a})`);
+      check(right.a < 20, `and its see-through part is still see-through over the overlay's transparent page (alpha ${right.a}), not a black rectangle`);
+      await avPage.context().close();
+    } else {
+      check(true, "(no HEVC or ProRes encoder in this ffmpeg: the phone and alpha video checks were skipped)");
+    }
+
     // The two ways a spot can end: once (and get out of the way: no black screen) or in a loop (until it is hidden).
     const spotOf = (loop, repeat) =>
       api("overlays", "POST", {

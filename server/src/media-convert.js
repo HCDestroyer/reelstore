@@ -1,0 +1,226 @@
+/**
+ * Videos that browsers cannot show. A .mov from a phone is usually HEVC, and a camera's is often ProRes or 10-bit: the file loads, the sound plays
+ * and the picture is black (the browser reports a size of 0 x 0). The overlay pages, the panel and the screens are all browsers, so such a file is
+ * converted once, when it is uploaded, to H.264 + AAC in an MP4 (what every browser plays), and it replaces the original. Needs ffmpeg; without it
+ * the file is kept as it is and the panel says so.
+ *
+ * A video WITH TRANSPARENCY (motion graphics, animations on no background: ProRes 4444, an alpha channel) must not become an H.264 MP4, which has
+ * no alpha: the background would turn black. Those go to WebM VP9 with alpha, which browsers show with the see-through parts intact.
+ *
+ * ffmpeg is always started with an argument array (never a shell), and one conversion runs at a time (it is heavy).
+ */
+import { spawn as nodeSpawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { rename, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { extensionOf } from "./model.js";
+
+const WEB_VIDEO = new Set(["h264", "vp8", "vp9", "av1"]);
+const WEB_PIXEL = /^(yuvj?420p|yuva420p)$/;
+const ALPHA_PIXEL = /^(yuva|ya\d|gbrap|rgba|bgra|argb|abgr)/;
+
+/** What `ffmpeg -i file` prints about the streams (it prints it to stderr and exits with an error: there is no output file). */
+export function parseStreams(text) {
+  const video = text.split("\n").find((l) => /Stream #\d+:\d+.*Video:/.test(l) && !/attached pic/.test(l));
+  const audio = text.split("\n").find((l) => /Stream #\d+:\d+.*Audio:/.test(l));
+  if (!video) return { video: null, audio: audio ? /Audio: (\w+)/.exec(audio)?.[1] ?? null : null };
+  const after = video.slice(video.indexOf("Video:") + 6).trim();
+  const size = /\b(\d{2,5})x(\d{2,5})\b/.exec(after);
+  const pixFmt = /,\s*((?:yuv|nv|gray|rgb|bgr|gbr|p0|ya|argb|abgr)\w*)/.exec(after)?.[1] ?? null;
+  // Transparency: a pixel format with an alpha plane, or the WebM flag that says the file carries one (its pixel format reads as plain yuv420p).
+  const lines = text.split("\n");
+  const below = lines.slice(lines.indexOf(video) + 1);
+  const ownLines = [];
+  for (const l of below) {
+    if (/Stream #\d+:\d+/.test(l)) break;
+    ownLines.push(l);
+  }
+  const hasAlpha = (pixFmt !== null && ALPHA_PIXEL.test(pixFmt)) || ownLines.some((l) => /alpha_mode\s*:\s*1/i.test(l));
+  return {
+    video: {
+      codec: /^(\w+)/.exec(after)?.[1] ?? "?",
+      pixFmt,
+      width: size ? Number(size[1]) : 0,
+      height: size ? Number(size[2]) : 0,
+      hasAlpha,
+    },
+    audio: audio ? /Audio: (\w+)/.exec(audio)?.[1] ?? null : null,
+  };
+}
+
+/** True when a browser can show the picture. */
+export function isWebSafe(streams) {
+  const v = streams.video;
+  return !!v && WEB_VIDEO.has(v.codec) && v.pixFmt !== null && WEB_PIXEL.test(v.pixFmt);
+}
+
+/** The ffmpeg arguments of the conversion (exported for the tests): H.264 8-bit, even sides, AAC, the index at the front of the file. */
+export function convertArgs(input, output, { alpha = false } = {}) {
+  // With transparency: VP9 in WebM keeps the alpha plane (`-auto-alt-ref 0` is what lets libvpx write it).
+  if (alpha) return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", "28", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus", "-b:a", "128k", "-f", "webm", output];
+  return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", output];
+}
+
+export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nodeSpawn, timeoutMs = 30 * 60_000 }) {
+  let chain = Promise.resolve();
+  const running = new Set();
+
+  const run = (args, { keepStderr = false } = {}) =>
+    new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn(ffmpegPath, args, { stdio: ["ignore", "ignore", "pipe"] });
+      } catch (e) {
+        return resolve({ code: -1, stderr: String(e.message) });
+      }
+      let stderr = "";
+      child.stderr?.on("data", (d) => {
+        stderr = (stderr + d).slice(-4000);
+      });
+      const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+      child.on("error", (e) => {
+        clearTimeout(timer);
+        resolve({ code: -1, stderr: String(e.message) });
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ code, stderr: keepStderr || code !== 0 ? stderr : "" });
+      });
+    });
+
+  const fileOf = (media) => join(db.mediaDir, `${media.id}${extensionOf(media.filename)}`);
+
+  /** Streams of a stored video, or null when ffmpeg is missing. */
+  async function inspect(media) {
+    const r = await run(["-hide_banner", "-i", fileOf(media)], { keepStderr: true });
+    if (r.code === -1 && /ENOENT/.test(r.stderr)) return null;
+    return parseStreams(r.stderr);
+  }
+
+  const hashOf = (file) =>
+    new Promise((resolve, reject) => {
+      const h = createHash("sha256");
+      createReadStream(file).on("data", (c) => h.update(c)).on("error", reject).on("end", () => resolve(h.digest("hex")));
+    });
+
+  let vp9 = null;
+  /** Does this ffmpeg have the VP9 encoder (libvpx), the one that writes transparency? */
+  async function canWriteAlpha() {
+    if (vp9 === null) {
+      let out = "";
+      await new Promise((resolve) => {
+        try {
+          const c = spawn(ffmpegPath, ["-hide_banner", "-encoders"], { stdio: ["ignore", "pipe", "ignore"] });
+          c.stdout.on("data", (d) => (out += d));
+          c.on("error", resolve);
+          c.on("close", resolve);
+        } catch {
+          resolve();
+        }
+      });
+      vp9 = /libvpx-vp9/.test(out);
+    }
+    return vp9;
+  }
+
+  async function convertNow(media, streams) {
+    const input = fileOf(media);
+    const wantsAlpha = streams?.video?.hasAlpha === true;
+    const alpha = wantsAlpha && (await canWriteAlpha());
+    const extension = alpha ? "webm" : "mp4";
+    const target = `${media.id}.${extension}`;
+    const partial = join(db.mediaDir, `${target}.converting`);
+    media.processing = "converting";
+    media.processingNote = null;
+    await commit();
+    const r = await run(convertArgs(input, partial, { alpha }));
+    if (r.code !== 0) {
+      await rm(partial, { force: true });
+      media.processing = "failed";
+      media.processingNote = (r.stderr.trim().split("\n").pop() || "ffmpeg failed").slice(0, 200);
+      await commit();
+      return;
+    }
+    if (!db.media.includes(media)) {
+      // Deleted while it was converting: nothing to keep.
+      await rm(partial, { force: true });
+      return;
+    }
+    const finalPath = join(db.mediaDir, target);
+    await rename(partial, finalPath);
+    const { size } = await stat(finalPath);
+    const sha256 = await hashOf(finalPath);
+    const old = input;
+    media.filename = media.filename.replace(/\.[^.]+$/, "") + `.${extension}`;
+    media.size = size;
+    media.sha256 = sha256;
+    media.processing = null;
+    // An animation with transparency that this ffmpeg cannot write as VP9 loses it (H.264 has none): say so instead of hiding it.
+    media.processingNote = wantsAlpha && !alpha ? "Se perdió la transparencia: este ffmpeg no puede escribir VP9 con alfa (libvpx)." : null;
+    media.alpha = alpha;
+    media.convertedFrom = streams?.video?.codec ?? "?";
+    await commit();
+    if (old !== finalPath) await rm(old, { force: true });
+  }
+
+  /**
+   * Looks at a video and, if a browser could not show it, converts it. `force` converts even a file that looks fine (a retry by hand).
+   * Returns once it has been queued; the work happens one at a time in the background and the media record says how it is going.
+   */
+  function consider(mediaId, { force = false } = {}) {
+    const job = chain.then(async () => {
+      const media = db.media.find((m) => m.id === mediaId);
+      if (!media || media.type !== "video" || running.has(mediaId)) return;
+      running.add(mediaId);
+      try {
+        const streams = await inspect(media);
+        if (streams === null) {
+          media.processing = "unavailable";
+          await commit();
+          return;
+        }
+        media.codec = streams.video?.codec ?? null;
+        media.alpha = streams.video?.hasAlpha === true;
+        if (!streams.video) {
+          media.processing = "failed";
+          media.processingNote = "no video stream";
+          await commit();
+          return;
+        }
+        if (!force && isWebSafe(streams)) {
+          if (media.processing) media.processing = null;
+          await commit();
+          return;
+        }
+        await convertNow(media, streams);
+      } catch (e) {
+        const m = db.media.find((x) => x.id === mediaId);
+        if (m) {
+          m.processing = "failed";
+          m.processingNote = String(e.message).slice(0, 200);
+          await commit().catch(() => {});
+        }
+      } finally {
+        running.delete(mediaId);
+      }
+    });
+    chain = job.catch(() => {});
+    return job;
+  }
+
+  /** At start: a conversion that was running when the server stopped did not finish; its original is still there. */
+  async function recover() {
+    let changed = false;
+    for (const m of db.media) {
+      if (m.processing === "converting") {
+        m.processing = null;
+        changed = true;
+        await rm(join(db.mediaDir, `${m.id}.mp4.converting`), { force: true });
+      }
+    }
+    if (changed) await commit();
+  }
+
+  return { consider, inspect, recover, idle: () => chain };
+}

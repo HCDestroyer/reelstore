@@ -20,6 +20,7 @@ import { buildManifest, visibleCarousels } from "./manifest.js";
 import { classify, extensionOf, ORIENTATIONS, ValidationError, viaOf } from "./model.js";
 import { hashPassword } from "./passwords.js";
 import { createOverlays } from "./overlays.js";
+import { createConverter } from "./media-convert.js";
 
 const HEARTBEAT_MS = 30_000;
 
@@ -226,7 +227,10 @@ export async function createApp({
 
   const version = await readVersion();
   const pairing = createPairing();
-  const adminApi = createAdmin({ pairing, db, auth, commit, overlays, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
+  // Videos a browser cannot show (HEVC, ProRes, 10-bit...) are converted to H.264 when they are uploaded; needs ffmpeg.
+  const converter = createConverter({ db, ffmpegPath, commit });
+  await converter.recover();
+  const adminApi = createAdmin({ pairing, db, auth, commit, overlays, converter, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher: priorityWatcher });
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {

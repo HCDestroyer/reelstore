@@ -37,7 +37,7 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
  *
  * @param {object} ctx { db, auth, commit, sockets, playerToken, maxUploadBytes, startedAt, version, live }
  */
-export function createAdmin({ pairing, db, auth, commit, overlays, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
+export function createAdmin({ pairing, db, auth, commit, overlays, converter, sockets, playerToken, maxUploadBytes, startedAt, version, live, probe, watcher }) {
   const ownerName = (id) => db.user(id)?.name ?? "—";
   const publicUser = (u) => ({
     id: u.id,
@@ -182,6 +182,8 @@ export function createAdmin({ pairing, db, auth, commit, overlays, sockets, play
     db.addMedia(entry);
     await commit();
     sendJson(res, 201, mediaView(actor, entry));
+    // A video a browser could not show is converted in the background (the record says how it goes); the answer above does not wait for it.
+    if (entry.type === "video") void converter.consider(entry.id);
   }
 
   /** Re-checks a carousel body: playlists may only use media the editor can see (or that were already in it). */
@@ -436,6 +438,14 @@ export function createAdmin({ pairing, db, auth, commit, overlays, sockets, play
         pruneTokens();
         await commit();
         return sendJson(res, 200, mediaView(actor, media));
+      }
+      // Convert a video to H.264 / MP4 (again, or for a file uploaded before this existed): the original stays until the new file is ready.
+      if (id && sub === "convert" && method === "POST") {
+        if (!canManage(actor, media)) throw new HttpError(403, "only the owner can convert this file");
+        if (media.type !== "video") throw new HttpError(400, "only videos can be converted");
+        if (media.processing === "converting") throw new HttpError(409, "already converting");
+        void converter.consider(media.id, { force: true });
+        return sendJson(res, 202, mediaView(actor, media));
       }
       if (id && method === "DELETE") {
         if (!canManage(actor, media)) throw new HttpError(403, "only the owner can delete this file");
