@@ -165,8 +165,13 @@
         video.setAttribute("playsinline", "");
         video.setAttribute("webkit-playsinline", "");
         video.preload = "auto";
-        video.loop = false;
+        // Repeat inside its element (the zone's "loop"), or play once and then get out of the way: a video that has ended is a black frame
+        // in some engines, so it is hidden and whatever is behind the overlay (the programme) shows through, until the element ends.
+        video.loop = zone.loop === true;
         video.style.objectFit = zone.fit;
+        video.onended = function () {
+          if (!video.loop) video.style.visibility = "hidden";
+        };
         video.src = content.url;
         el.appendChild(video);
       }
@@ -201,6 +206,7 @@
     var videos = rt.el.getElementsByTagName("video");
     for (var i = 0; i < videos.length; i++) {
       try {
+        videos[i].style.visibility = "";
         videos[i].currentTime = 0;
         var p = videos[i].play();
         if (p && p.catch) p.catch(function () {});

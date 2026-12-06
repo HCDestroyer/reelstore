@@ -146,6 +146,8 @@ function parseZone(raw, ctx, seen, label) {
     content: parseContent(raw.content, raw.role, ctx, `${label}.content`),
   };
   if (raw.role === "text") zone.style = parseTextStyle(raw.style, `${label}.style`);
+  // A video shorter than its element: play again from the start until the element ends (false: it plays once and stays on its last picture).
+  if (raw.role === "video") zone.loop = raw.loop === true;
   return zone;
 }
 
@@ -158,6 +160,11 @@ function parseTiming(raw, slides, label = "timing") {
     everyMs: integer(raw.everyMs ?? 60_000, `${label}.everyMs`, 1000, DAY_MS),
     gapMs: integer(raw.gapMs ?? 0, `${label}.gapMs`, 0, DAY_MS),
   };
+  // How it repeats. Left out, a manual layer plays once per Show and the others go on again and again, as they always did.
+  if (raw.repeat !== undefined && raw.repeat !== null) {
+    if (raw.repeat !== "once" && raw.repeat !== "loop") fail(`${label}.repeat must be "once" or "loop"`);
+    timing.repeat = raw.repeat;
+  }
   // Only a waiting screen (a manual layer's last slide) may stay up with no end: 0 means "until someone hides it".
   slides.forEach((slide, i) => {
     if (slide.durationMs === 0 && !(timing.mode === "manual" && i === slides.length - 1)) {

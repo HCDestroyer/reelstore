@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Label, Switch, TextField } from "@heroui/react";
+import { Button, Input, Label, Switch, TextField, toast } from "@heroui/react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { mediaUrl } from "../api";
 import { fmt, t } from "../i18n/es";
-import { browserOffsetMin, durationLabel, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, toMs, toSeconds, windowPixels, zonePixels } from "../overlays";
+import { readVideoSeconds, repeatOf, slideMsForVideo, videoOfSlide, browserOffsetMin, durationLabel, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, toMs, toSeconds, windowPixels, zonePixels } from "../overlays";
 import {
   OVERLAY_TRANSITIONS,
   TIMING_MODES,
@@ -318,6 +318,13 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
               <ContentField role={zone.role} label={t.overlays.content} value={zone.content} media={media} sponsors={sponsors} onChange={(content) => setZone(zone.id, { content })} />
             ) : null}
 
+            {zone.role === "video" ? (
+              <div className="flex flex-col gap-1">
+                <Toggle label={t.overlays.videoLoop} value={zone.loop === true} onChange={(loop) => setZone(zone.id, { loop })} />
+                <p className="text-xs text-[var(--muted)]">{t.overlays.videoLoopHelp}</p>
+              </div>
+            ) : null}
+
             {zone.role === "text" && zone.style ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <ColorField label={t.overlays.textColor} value={zone.style.color} onChange={(color) => color && setZone(zone.id, { style: { ...zone.style!, color } })} />
@@ -339,8 +346,17 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
       {/* ---- when it is on screen */}
       <section className="flex flex-col gap-3">
         <h4 className="text-base font-semibold">{t.overlays.timingTitle}</h4>
-        <SelectField<TimingMode> label={t.overlays.mode} value={timing.mode} options={TIMING_MODES.map((m) => ({ value: m, label: t.overlays.modes[m] }))} onChange={(mode) => setTiming({ mode })} />
+        <SelectField<TimingMode> label={t.overlays.mode} value={timing.mode} options={TIMING_MODES.map((m) => ({ value: m, label: t.overlays.modes[m] }))} onChange={(mode) => setTiming({ mode, repeat: undefined })} />
         <p className="text-xs text-[var(--muted)]">{t.overlays.modeHelp[timing.mode]}</p>
+        <div className="flex flex-col gap-1" data-testid="repeat">
+          <SelectField<"once" | "loop">
+            label={t.overlays.repeatLabel}
+            value={repeatOf(timing)}
+            options={(["once", "loop"] as const).map((r) => ({ value: r, label: timing.mode === "manual" ? t.overlays.repeatManual[r] : t.overlays.repeatAuto[r] }))}
+            onChange={(repeat) => setTiming({ repeat })}
+          />
+          <p className="text-xs text-[var(--muted)]">{timing.mode === "manual" ? t.overlays.repeatHelpManual : t.overlays.repeatHelpAuto}</p>
+        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {timing.mode === "recurring" ? (
             <>
@@ -393,6 +409,22 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
               </div>
               <div className="flex flex-wrap items-end gap-4">
                 {slide.durationMs !== 0 ? <NumField label={t.overlays.slideSeconds} className="w-40" value={toSeconds(slide.durationMs)} min={1} max={3600} onChange={(s) => setSlide(slide.id, { durationMs: toMs(s) })} /> : null}
+                {videoOfSlide(layer, slide, media) ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={async () => {
+                      const video = videoOfSlide(layer, slide, media);
+                      const seconds = video ? await readVideoSeconds(mediaUrl(video)) : null;
+                      if (seconds === null) return void toast.danger(t.overlays.videoLengthFailed);
+                      const ms = slideMsForVideo(seconds);
+                      setSlide(slide.id, { durationMs: ms });
+                      toast.success(fmt(t.overlays.videoLength, { time: durationLabel(ms) }));
+                    }}
+                  >
+                    {t.overlays.useVideoLength}
+                  </Button>
+                ) : null}
                 {timing.mode === "manual" && last ? <Toggle label={t.overlays.slideUntilHidden} value={slide.durationMs === 0} onChange={(on) => setSlide(slide.id, { durationMs: on ? 0 : 10_000 })} /> : null}
               </div>
               {contentZones.map((z) => {

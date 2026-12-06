@@ -261,6 +261,55 @@ async function main() {
     const playing = await until(() => page.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.readyState >= 2 && v.currentTime > 0.2 && !v.paused; }), 8000);
     check(playing, "a video layer plays its clip when it is shown (muted, as the apps' browsers require)");
     await page.context().close();
+
+    // The two ways a spot can end: once (and get out of the way: no black screen) or in a loop (until it is hidden).
+    const spotOf = (loop, repeat) =>
+      api("overlays", "POST", {
+        name: loop ? "Spot en bucle" : "Spot una vez",
+        layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], repeat ? { repeat } : {}, fade(100))],
+      });
+    const once = await spotOf(false);
+    const oncePage = await open(`${base}/o/${once.outKey}`);
+    await until(() => oncePage.evaluate(() => !!document.querySelector(".layer")));
+    await control(once, { cmd: "show", layerId: "spot" });
+    check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.currentTime > 0.2 && !v.paused; }), 8000), "a spot that is shown until hidden starts playing");
+    check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.ended && v.style.visibility === "hidden"; }), 9000), "played once, the video that has ended is taken away (what is behind the overlay shows through, not a black frame)");
+    check(await oncePage.evaluate(() => document.querySelector(".zone.video video").loop === false), "and it was not looping");
+    await control(once, { cmd: "hide", layerId: "spot" });
+    await sleep(400);
+    await control(once, { cmd: "show", layerId: "spot" });
+    check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.style.visibility !== "hidden" && v.currentTime > 0.1 && !v.ended; }), 8000), "shown again, it plays from the start and is visible again");
+    await oncePage.context().close();
+
+    const looped = await spotOf(true);
+    const loopPage = await open(`${base}/o/${looped.outKey}`);
+    await until(() => loopPage.evaluate(() => !!document.querySelector(".layer")));
+    await control(looped, { cmd: "show", layerId: "spot" });
+    await until(() => loopPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.currentTime > 0.2; }), 8000);
+    await sleep(5500); // the clip lasts 4 s
+    check(await loopPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return v.loop === true && !v.ended && !v.paused && v.style.visibility !== "hidden"; }), "with the loop on, the video goes round again instead of stopping after its 4 s");
+    check(await onScreen(loopPage, "spot"), "and the layer stays on air until it is hidden");
+    await loopPage.context().close();
+
+    // A manual layer whose slide lasts 3 s: once, it leaves by itself; set to loop, it stays and goes round.
+    const timed = (repeat) => api("overlays", "POST", { name: `Manual ${repeat}`, layers: [layer("m", "manual", [zone("r", "box", 0, 0, 30, 30, { bg: "#ff00ff" })], [slide("a", 3000)], { repeat }, fade(50))] });
+    const m1 = await timed("once");
+    const m1p = await open(`${base}/o/${m1.outKey}`);
+    await until(() => m1p.evaluate(() => !!document.querySelector(".layer")));
+    await control(m1, { cmd: "show", layerId: "m" });
+    check(await until(() => onScreen(m1p, "m")), "a manual layer set to once appears");
+    check(await until(async () => !(await onScreen(m1p, "m")), 6000), "and leaves by itself when its time is up");
+    await m1p.context().close();
+    const m2 = await timed("loop");
+    const m2p = await open(`${base}/o/${m2.outKey}`);
+    await until(() => m2p.evaluate(() => !!document.querySelector(".layer")));
+    await control(m2, { cmd: "show", layerId: "m" });
+    await until(() => onScreen(m2p, "m"));
+    await sleep(5500);
+    check(await onScreen(m2p, "m"), "set to loop, it is still on air long after its 3 s, until someone hides it");
+    await control(m2, { cmd: "hide", layerId: "m" });
+    check(await until(async () => !(await onScreen(m2p, "m"))), "and hiding it takes it off");
+    await m2p.context().close();
   } else {
     console.log("skip ffmpeg is not installed: the video check");
   }

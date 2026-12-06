@@ -44,7 +44,48 @@
       if (now < at + d) return { visible: true, slide: i, since: at, until: at + d, forced: true };
       at += d;
     }
+    // The sequence is over. A manual layer set to loop starts again from its first slide and goes on until someone hides it.
+    if (layer.timing.mode === "manual" && layer.timing.repeat === "loop" && slides.length > 0) return loopedView(slides, at, now);
     return null;
+  }
+
+  /** The slides again and again from `at` (when the first pass ended); a last slide of 0 s stays until it is hidden. */
+  function loopedView(slides, at, now) {
+    var sum = 0;
+    var stays = slides[slides.length - 1].durationMs === 0;
+    for (var i = 0; i < slides.length; i++) sum += slides[i].durationMs;
+    if (!stays && sum <= 0) return null;
+    var rel = now - at;
+    var pos = stays ? Math.min(rel, sum) : mod(rel, sum);
+    var base = now - pos; // where the pass that is on screen began
+    var acc = 0;
+    for (var j = 0; j < slides.length; j++) {
+      var d = slides[j].durationMs;
+      if (d === 0) return { visible: true, slide: j, since: base + acc, until: null, forced: true };
+      if (pos < acc + d) return { visible: true, slide: j, since: base + acc, until: base + acc + d, forced: true };
+      acc += d;
+    }
+    return null;
+  }
+
+  /**
+   * "Only once" for a layer that appears by itself (always / cycle / recurring): the moment its single pass is over, or -1 when it never
+   * gets one (its calendar never opens), or null when it repeats. The pass begins when the layer was switched on or restarted, or at the
+   * first opening of its calendar after that.
+   */
+  function passEnd(layer, st) {
+    var t = layer.timing;
+    if (t.mode === "manual" || t.repeat !== "once") return null;
+    var start = st.epoch;
+    if (layer.schedule && !inSchedule(layer.schedule, start)) {
+      start = nextScheduleFlip(layer.schedule, start);
+      if (start === null) return -1;
+    }
+    var slides = layer.slides;
+    if (slides.length === 0) return -1;
+    if (t.mode === "always") return start + total(slides, 0);
+    if (t.mode === "cycle") return start + total(slides, t.gapMs || 0);
+    return start + (t.delayMs || 0) + Math.min(slides[0].durationMs, t.everyMs);
   }
 
   // ---------------------------------------------------------------------------------------------------- calendar schedule
@@ -110,6 +151,8 @@
     var i;
     if (t.mode === "manual") return HIDDEN;
     if (layer.schedule && !inSchedule(layer.schedule, now)) return HIDDEN;
+    var ends = passEnd(layer, st);
+    if (ends !== null && now >= ends) return HIDDEN;
     if (t.mode === "always") {
       if (n === 1) return { visible: true, slide: 0, since: st.epoch, until: null, forced: false };
       var cycle = total(slides, 0);
@@ -171,8 +214,18 @@
     return scheduleChangeAfter(layer, st, now, best);
   }
 
-  /** The change of the layer's own schedule after `from`: its timing, cut by the calendar schedule when it has one. */
+  /** The change of the layer's own schedule after `from`; a layer that appears only once has nothing after its pass. */
   function scheduleChangeAfter(layer, st, from, best) {
+    var end = passEnd(layer, st);
+    if (end === null) return calendarChangeAfter(layer, st, from, best);
+    if (end < 0 || from >= end) return best;
+    var c = calendarChangeAfter(layer, st, from, null);
+    if (c === null || c > end) c = end;
+    return best === null || c < best ? c : best;
+  }
+
+  /** The change of the layer's own schedule after `from`: its timing, cut by the calendar schedule when it has one. */
+  function calendarChangeAfter(layer, st, from, best) {
     var sc = layer.schedule;
     if (!sc || layer.timing.mode === "manual") return timingChangeAfter(layer, st, from, best);
     var flip = nextScheduleFlip(sc, from);

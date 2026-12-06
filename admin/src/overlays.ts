@@ -157,6 +157,46 @@ export function draftProblem(draft: OverlayDraft): DraftProblem {
   return null;
 }
 
+// ------------------------------------------------------------------------------------------------------ repeat and video length
+
+export type Repeat = "once" | "loop";
+
+/** How a layer repeats: what was chosen, or what its mode always did (a manual layer plays once per Show, the others go on again). */
+export const repeatOf = (timing: { mode: string; repeat?: Repeat }): Repeat => timing.repeat ?? (timing.mode === "manual" ? "once" : "loop");
+
+/** The video a slide puts on screen (its own, or the zone's), or null when it shows none. */
+export function videoOfSlide(layer: OverlayLayer, slide: OverlayLayer["slides"][number], media: readonly Media[]): Media | null {
+  for (const zone of layer.zones) {
+    if (zone.role !== "video") continue;
+    const content = Object.hasOwn(slide.contents, zone.id) ? slide.contents[zone.id] : zone.content;
+    if (content?.type !== "media") continue;
+    const found = media.find((m) => m.id === content.mediaId && m.type === "video");
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The length of a slide that lasts as long as its video: whole seconds, rounded up, within what a slide may last. */
+export const slideMsForVideo = (seconds: number): number => Math.min(3_600_000, Math.max(1000, Math.ceil(seconds) * 1000));
+
+/** Reads a video's length from its metadata (the browser fetches only the first bytes); null if it cannot be read. */
+export function readVideoSeconds(url: string, timeoutMs = 8000): Promise<number | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    const done = (value: number | null) => {
+      clearTimeout(timer);
+      video.removeAttribute("src");
+      video.load();
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    video.preload = "metadata";
+    video.onloadedmetadata = () => done(Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null);
+    video.onerror = () => done(null);
+    video.src = url;
+  });
+}
+
 // ------------------------------------------------------------------------------------------------------ preview
 
 /** A zone's content as the preview page draws it (what the server's output view gives it, with the panel's own file addresses). */
@@ -189,7 +229,7 @@ export function previewDraft(draft: OverlayDraft, media: readonly Media[], spons
       timing: l.timing,
       schedule: l.schedule ?? null,
       transition: l.transition,
-      zones: l.zones.map((z) => ({ id: z.id, role: z.role, x: z.x, y: z.y, w: z.w, h: z.h, fit: z.fit, bg: z.bg, radius: z.radius, opacity: z.opacity, style: z.style ?? null })),
+      zones: l.zones.map((z) => ({ id: z.id, role: z.role, x: z.x, y: z.y, w: z.w, h: z.h, fit: z.fit, bg: z.bg, radius: z.radius, opacity: z.opacity, style: z.style ?? null, loop: z.loop === true })),
       slides: l.slides.map((sl) => ({
         id: sl.id,
         durationMs: sl.durationMs,

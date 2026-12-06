@@ -234,6 +234,8 @@ export interface TextStyle {
 /** A rectangle of the canvas, in percent. */
 export interface OverlayZone {
   id: string;
+  /** Video zones: play again from the start until the element ends (default: once, then the zone is left empty). */
+  loop?: boolean;
   role: ZoneRole;
   x: number;
   y: number;
@@ -256,6 +258,8 @@ export interface OverlaySlide {
 
 export interface OverlayTiming {
   mode: TimingMode;
+  /** Left out: a manual layer plays once per Show, the others repeat. */
+  repeat?: "once" | "loop";
   delayMs: number;
   everyMs: number;
   gapMs: number;

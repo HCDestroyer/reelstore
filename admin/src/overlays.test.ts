@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { previewDraft, previewStatus, filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import { repeatOf, slideMsForVideo, videoOfSlide, previewDraft, previewStatus, filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
 import type { Media, Sponsor, Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -303,5 +303,30 @@ describe("previewStatus", () => {
     expect(previewStatus(st({ next: 1 }), 0, false).text).toBe("Aparece en 1 s");
     expect(previewStatus(st({}), 0, true).text).toBe("Oculta");
     expect(previewStatus(st({ next: null }), 0, false).text).toBe("Oculta");
+  });
+});
+
+describe("repeat and video length", () => {
+  it("knows what a layer did before there was a choice", () => {
+    expect(repeatOf({ mode: "manual" })).toBe("once");
+    expect(repeatOf({ mode: "always" })).toBe("loop");
+    expect(repeatOf({ mode: "recurring" })).toBe("loop");
+    expect(repeatOf({ mode: "manual", repeat: "loop" })).toBe("loop");
+    expect(repeatOf({ mode: "cycle", repeat: "once" })).toBe("once");
+  });
+  it("makes a slide as long as its video, in whole seconds within the limits", () => {
+    expect(slideMsForVideo(10)).toBe(10_000);
+    expect(slideMsForVideo(10.2)).toBe(11_000);
+    expect(slideMsForVideo(0.3)).toBe(1000);
+    expect(slideMsForVideo(99_999)).toBe(3_600_000);
+  });
+  it("finds the video a slide shows, its own or the zone's, and nothing for pictures or missing files", () => {
+    const media = [{ id: "v1", type: "video" }, { id: "i1", type: "image" }] as unknown as Media[];
+    const layer = { zones: [{ id: "z", role: "video", content: { type: "media", mediaId: "v1" } }, { id: "p", role: "image", content: { type: "media", mediaId: "i1" } }] } as unknown as OverlayLayer;
+    const slide = (contents: object) => ({ id: "s", durationMs: 1000, contents }) as unknown as OverlayLayer["slides"][number];
+    expect(videoOfSlide(layer, slide({}), media)?.id).toBe("v1");
+    expect(videoOfSlide(layer, slide({ z: null }), media)).toBeNull();
+    expect(videoOfSlide(layer, slide({ z: { type: "media", mediaId: "gone" } }), media)).toBeNull();
+    expect(videoOfSlide({ zones: [{ id: "p", role: "image", content: { type: "media", mediaId: "i1" } }] } as unknown as OverlayLayer, slide({}), media)).toBeNull();
   });
 });
