@@ -289,6 +289,33 @@
     if (e.key === "Escape") closeSheet();
   });
 
+  // ------------------------------------------------------------------------------------------------------------- theme
+  // Light by default (the normal look); the button cycles light -> dark -> follow the phone, and the choice is remembered.
+  var THEMES = ["light", "dark", "auto"];
+  var THEME_NAMES = { light: "Claro", dark: "Oscuro", auto: "Automático" };
+  function currentTheme() {
+    var t = "light";
+    try {
+      t = localStorage.getItem("rs-control-theme") || "light";
+    } catch (e) {}
+    return THEMES.indexOf(t) >= 0 ? t : "light";
+  }
+  function applyTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    $("themeBtn").textContent = "Tema: " + THEME_NAMES[t];
+    var bg = getComputedStyle(document.body).backgroundColor;
+    if (bg) $("themeColor").setAttribute("content", bg);
+  }
+  $("themeBtn").onclick = function () {
+    var next = THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length];
+    try {
+      localStorage.setItem("rs-control-theme", next);
+    } catch (e) {}
+    applyTheme(next);
+  };
+  applyTheme(currentTheme());
+
   function build(v) {
     closeSheet();
     $("title").textContent = v.name;

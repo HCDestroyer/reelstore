@@ -279,6 +279,7 @@ export const t = {
       scheduleRange: "En el calendario, «Desde» debe ser antes que «Hasta».",
       scheduleDaily: "La franja diaria no puede empezar y terminar a la misma hora.",
     },
+    controlPageHelp: "Es el mismo control que abre el enlace de control en el teléfono: un botón por escena y por capa, y abajo Pausar y Ocultar todo. Lo que hagas aquí lo ve tu transmisión al instante.",
     repeatLabel: "Repetición",
     repeatManual: { once: "Una sola vez: se muestra, termina y desaparece", loop: "En bucle: vuelve a empezar hasta que lo quites" },
     repeatAuto: { loop: "Se repite según su horario", once: "Solo una vez: aparece y no vuelve" },

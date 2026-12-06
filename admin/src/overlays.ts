@@ -157,6 +157,12 @@ export function draftProblem(draft: OverlayDraft): DraftProblem {
   return null;
 }
 
+// ------------------------------------------------------------------------------------------------------ addresses of the pages
+
+export const OVERLAYS_LIST = "#/overlays";
+export const designerHash = (id: string) => `#/overlays/edit/${id}`;
+export const controlHash = (id: string) => `#/overlays/control/${id}`;
+
 // ------------------------------------------------------------------------------------------------------ repeat and video length
 
 export type Repeat = "once" | "loop";

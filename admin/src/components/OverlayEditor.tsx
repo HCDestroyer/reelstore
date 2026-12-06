@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RsAlert } from "./rs/RsAlert";
 import { Button, Chip, Input, Label, Switch, TextField, toast, useOverlayState } from "@heroui/react";
-import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Eye, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Eye, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
 import { useAsync } from "../hooks/useAsync";
-import { draftProblem, emptyOverlayDraft, newId, toOverlayDraft } from "../overlays";
+import { controlHash, designerHash, draftProblem, emptyOverlayDraft, newId, OVERLAYS_LIST, toOverlayDraft } from "../overlays";
 import { OVERLAY_FORMATS, type Group, type Media, type Overlay, type OverlayDraft, type OverlayFormat, type OverlayLayer, type OverlayScene, type Sponsor } from "../types";
 import { LayerEditor } from "./LayerEditor";
 import { OverlayPreview } from "./OverlayPreview";
@@ -23,8 +23,6 @@ interface Props {
   onSaved: () => void;
 }
 
-export const OVERLAYS_LIST = "#/overlays";
-export const designerHash = (id: string) => `#/overlays/edit/${id}`;
 
 /** The designer: a page of its own (it also opens in a new window) with the design on one side and the preview on the other. */
 export function OverlayEditor(props: Props) {
@@ -179,6 +177,12 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
           <Eye size={14} aria-hidden className="mr-1 inline" />
           {t.overlays.designerGoPreview}
         </a>
+        {overlay?.ctlKey ? (
+          <Button variant="secondary" size="sm" onPress={() => { location.hash = controlHash(overlay.id); }} isDisabled={dirty}>
+            <SlidersHorizontal size={16} aria-hidden />
+            {t.overlays.control}
+          </Button>
+        ) : null}
         {overlay ? (
           <a href={designerHash(overlay.id)} target="_blank" rel="noopener" className="hidden items-center gap-1 text-xs underline sm:inline-flex">
             <ExternalLink size={14} aria-hidden />

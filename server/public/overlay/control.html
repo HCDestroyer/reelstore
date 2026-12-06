@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#f4f3fb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a0a12" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" id="themeColor" content="#f4f3fb">
+<script src="/o/assets/theme.js"></script>
 <title>Control del overlay</title>
 <link rel="stylesheet" href="/o/assets/tokens.css">
 <style>
@@ -21,6 +21,7 @@
   #summary.on { color: var(--ok-text); font-weight: 600; }
   .conn { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--text); white-space: nowrap; flex: none; }
   .conn.on { background: var(--ok-tint); color: var(--ok-text); }
+  .themebtn { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: 999px; font-weight: 600; }
   .conn.off { background: var(--danger-tint); color: var(--danger-text); }
   #offline { display: none; margin: 0 0 12px; padding: 10px 12px; border-radius: 16px 16px 16px 6px; background: var(--warn-bg); border: 1px solid var(--warn-edge); font-size: 13px; }
   h2 { margin: 16px 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
@@ -96,6 +97,7 @@
   <header>
     <div class="titlebox"><h1 id="title">Overlay</h1><p id="summary" role="status" aria-live="polite">Conectando…</p></div>
     <span class="conn" id="dot" role="status">Reconectando…</span>
+    <button id="themeBtn" type="button" class="themebtn" aria-label="Cambiar el tema">Tema: Claro</button>
   </header>
   <p id="offline" role="status">Sin conexión: los cambios van por la red normal y pueden tardar.</p>
   <details class="help"><summary>¿Cómo se usa?</summary><ul><li>Cada botón grande es una <b>capa</b>: tócalo para sacarla en pantalla y vuelve a tocarlo para quitarla. Se ilumina en verde mientras está al aire.</li><li><b>⋯</b> (arriba a la derecha de cada botón) abre sus opciones: que siga su horario, pasar a la siguiente, <b>Reiniciar</b> y el texto en vivo (si lo tiene, verás <b>Aa</b>).</li><li>Las <b>escenas</b> cambian varias capas de una vez.</li><li>Abajo, siempre a mano: <b>Pausar automáticas</b> y <b>Ocultar todo</b>.</li><li>Si se va la señal, los cambios se guardan y se envían solos al volver.</li></ul></details>

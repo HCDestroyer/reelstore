@@ -237,6 +237,29 @@ async function main() {
   check(await until(async () => (await page.locator(".layer").count()) === 3, 20000), "if the first loads fail the page keeps trying and shows the layers when one gets through");
   await ctx10.close();
 
+  // ---------------------------------------------------------------------------------------------------- 10b. the theme: light by default, and it can be changed
+  o = await api("overlays", "POST", body());
+  const darkPhone = await browser.newContext({ viewport: { width: 390, height: 800 }, colorScheme: "dark" });
+  page = await darkPhone.newPage();
+  const consoleErrors = [];
+  page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+  await page.goto(`${base}/c/${o.ctlKey}`);
+  await page.waitForSelector(".layer");
+  const bgOf = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  check((await page.evaluate(() => document.documentElement.getAttribute("data-theme"))) === "light" && (await bgOf()) === "rgb(244, 243, 251)", "even on a phone set to dark, the page opens in the normal (light) look");
+  check((await page.locator("#themeBtn").textContent()) === "Tema: Claro", "and the theme button says so");
+  await page.locator("#themeBtn").click();
+  check((await page.locator("#themeBtn").textContent()) === "Tema: Oscuro" && (await bgOf()) === "rgb(10, 10, 18)", "one tap changes it to dark");
+  await page.reload();
+  await page.waitForSelector(".layer");
+  check((await bgOf()) === "rgb(10, 10, 18)", "and the choice is remembered");
+  await page.locator("#themeBtn").click();
+  check((await page.locator("#themeBtn").textContent()) === "Tema: Automático" && (await page.evaluate(() => document.documentElement.hasAttribute("data-theme"))) === false && (await bgOf()) === "rgb(10, 10, 18)", "a third tap follows the phone (here dark)");
+  await page.locator("#themeBtn").click();
+  check((await page.locator("#themeBtn").textContent()) === "Tema: Claro" && (await bgOf()) === "rgb(244, 243, 251)", "and a fourth is back to light");
+  check(consoleErrors.length === 0, `the control page runs without console errors, security policy included (${consoleErrors.join("; ") || "none"})`);
+  await darkPhone.close();
+
   // ---------------------------------------------------------------------------------------------------- 11. a closed calendar is told, with when it opens
   const offset = 0;
   const nowMin = Math.floor((Date.now() % 86_400_000) / 60_000);

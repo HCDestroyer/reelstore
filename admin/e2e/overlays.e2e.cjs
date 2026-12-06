@@ -217,16 +217,22 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // ------------------------------------------------------------------------------------------- control from the panel
   await page.keyboard.press("Escape");
   await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Controlar" }).click();
-  const control = page.getByRole("dialog");
-  await control.locator("[data-control-layer]").first().waitFor();
-  await control.locator("[data-control-layer]").first().locator(".switch__control").click(); // the knob itself, as a finger would
+  await page.locator("[data-control-page]").waitFor();
+  check(/#\/overlays\/control\//.test(page.url()), "Controlar opens a page of the panel (not a window on top), with its own address");
+  const deck = page.frameLocator("[data-testid=control-frame]");
+  await deck.locator(".layer").first().waitFor();
+  check((await deck.locator(".layer .main").count()) >= 2 && (await deck.locator("#dock").count()) === 1, "it is the same control the phone has: a pad per layer and the dock with pause and hide all");
+  await deck.locator(".layer").first().locator(".more").click();
+  await deck.locator(".layer").first().locator(".switch").click();
+  await deck.locator("body").press("Escape");
   await sleep(600);
-  check((await api("overlays")).body[0].live.layers[saved.layers[0].id].enabled === false, "the switch in the panel turns the layer off");
+  check((await api("overlays")).body[0].live.layers[saved.layers[0].id].enabled === false, "the switch in the control turns the layer off");
   check(await obs.waitForFunction((id) => { const el = document.querySelector(`[data-layer="${id}"]`); return !!el && (getComputedStyle(el).opacity === "0" || getComputedStyle(el).visibility === "hidden"); }, saved.layers[0].id, { timeout: 6000 }).then(() => true, () => false), "and it leaves the output that is already open");
-  await control.getByRole("button", { name: "Normal" }).click();
+  await deck.locator(".scene", { hasText: "Normal" }).click();
   await sleep(700);
-  check((await api("overlays")).body[0].live.scene !== null, "a scene is applied from the panel");
-  await control.getByRole("button", { name: "Cerrar", exact: true }).last().click();
+  check((await api("overlays")).body[0].live.scene !== null, "a scene pad applies the scene");
+  await page.getByRole("button", { name: "Volver a Overlays" }).click();
+  await page.locator("[data-overlay='Partido del sábado']").waitFor();
 
   // The broadcast report: the output page above has been connected for a while.
   await page.waitForTimeout(1200);

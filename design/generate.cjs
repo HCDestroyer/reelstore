@@ -92,8 +92,11 @@ files["design/generated/tokens.rs"] +=
 const cssVars = (mode) =>
   names.map((n) => `  --${n}: ${tokens.colors[mode][n]};`).join("\n") + "\n" +
   Object.entries(tokens.brand[mode]).map(([n, v]) => `  --rs-${n}: ${v};`).join("\n");
+// Light by default; dark when the page asks for it (`data-theme="dark"`) or, with no choice made (`auto`), when the phone does.
 files["server/public/overlay/tokens.css"] =
-  `/* ${header} */\n:root {\n  color-scheme: light dark;\n${cssVars("light")}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${cssVars("dark").replace(/^/gm, "  ")}\n  }\n}\n`;
+  `/* ${header} */\n:root {\n  color-scheme: light;\n${cssVars("light")}\n}\n` +
+  `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme]) {\n    color-scheme: dark;\n${cssVars("dark").replace(/^/gm, "  ")}\n  }\n}\n` +
+  `:root[data-theme="dark"] {\n  color-scheme: dark;\n${cssVars("dark")}\n}\n`;
 
 let stale = 0;
 for (const [path, content] of Object.entries(files)) {

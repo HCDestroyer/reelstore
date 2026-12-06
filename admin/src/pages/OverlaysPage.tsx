@@ -5,12 +5,14 @@ import { api, ApiError, mediaUrl } from "../api";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { OverlayReport } from "../components/OverlayReport";
 import { OverlayControl } from "../components/OverlayControl";
-import { designerHash, OverlayEditor } from "../components/OverlayEditor";
+import { OverlayControlPage } from "../components/OverlayControlPage";
+import { OverlayEditor } from "../components/OverlayEditor";
 import { OverlayLinks } from "../components/OverlayLinks";
 import { SponsorEditor } from "../components/SponsorEditor";
 import { useAsync } from "../hooks/useAsync";
 import { useBackToClose } from "../hooks/useBackToClose";
 import { fmt, t } from "../i18n/es";
+import { controlHash, designerHash } from "../overlays";
 import type { Overlay, Sponsor } from "../types";
 
 type Tab = "overlays" | "sponsors";
@@ -24,6 +26,7 @@ export function OverlaysPage() {
   // `#/overlays/edit/<id>` (or `/new`) is the designer: a page of its own, which also opens in a new window.
   const hash = useSyncExternalStore(subscribeHash, () => location.hash);
   const designing = /^#\/overlays\/edit\/([^/?]+)/.exec(hash)?.[1];
+  const controlling = /^#\/overlays\/control\/([^/?]+)/.exec(hash)?.[1];
   const [tab, setTab] = useState<Tab>("overlays");
   const overlays = useAsync(api.listOverlays);
   const sponsors = useAsync(api.listSponsors);
@@ -82,6 +85,21 @@ export function OverlaysPage() {
       {label}
     </button>
   );
+
+  if (controlling) {
+    if (overlays.loading && !overlays.data) return <Loading />;
+    if (overlays.error && !overlays.data) return <LoadError error={overlays.error} onRetry={() => void overlays.reload()} />;
+    const target = overlays.data?.find((o) => o.id === controlling);
+    if (!target || !target.ctlKey) {
+      return (
+        <div className="flex flex-col items-start gap-3 py-8">
+          <p className="text-sm text-[var(--muted)]">{t.overlays.designerNotFound}</p>
+          <Button variant="secondary" onPress={() => { location.hash = "#/overlays"; }}>{t.overlays.designerBack}</Button>
+        </div>
+      );
+    }
+    return <OverlayControlPage overlay={target} />;
+  }
 
   if (designing) {
     if (overlays.loading && !overlays.data) return <Loading />;
@@ -153,7 +171,7 @@ export function OverlaysPage() {
                       <Link2 size={16} aria-hidden />
                       {t.overlays.links}
                     </Button>
-                    <Button size="sm" variant="secondary" onPress={() => { setSelected(o); control.open(); }}>
+                    <Button size="sm" variant="secondary" onPress={() => { if (o.ctlKey) location.hash = controlHash(o.id); else { setSelected(o); control.open(); } }}>
                       <SlidersHorizontal size={16} aria-hidden />
                       {t.overlays.control}
                     </Button>
