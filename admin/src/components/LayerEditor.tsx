@@ -3,7 +3,7 @@ import { Button, Input, Label, Switch, TextField, toast } from "@heroui/react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { mediaUrl } from "../api";
 import { fmt, t } from "../i18n/es";
-import { readVideoSeconds, repeatOf, slideMsForVideo, videoOfSlide, browserOffsetMin, durationLabel, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, toMs, toSeconds, windowPixels, zonePixels } from "../overlays";
+import { spokenDuration, readVideoSeconds, repeatOf, slideMsForVideo, videoOfSlide, browserOffsetMin, durationLabel, emptySchedule, slideSummary, slidesSummary, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, windowPixels, zonePixels } from "../overlays";
 import {
   OVERLAY_TRANSITIONS,
   TIMING_MODES,
@@ -20,6 +20,8 @@ import {
   type ZoneRole,
 } from "../types";
 import { ContentField } from "./ContentField";
+import { DurationField } from "./DurationField";
+import { Fold } from "./Fold";
 import { OverlayCanvas } from "./OverlayCanvas";
 import { SelectField } from "./SelectField";
 
@@ -213,11 +215,15 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
   const win = windowPixels(layer, canvas);
 
   // ------------------------------------------------------------------------------------------------------ slides
+  // One element open at a time: with many, the ones that are closed still say what they are and how long they last.
+  const [openSlide, setOpenSlide] = useState<string | null>(layer.slides[0]?.id ?? null);
   const addSlide = () => {
     const last = layer.slides[layer.slides.length - 1];
     // A new element after a "until hidden" one would make that one invalid: give the previous a normal time.
     const fixed = layer.slides.map((s, i) => (i === layer.slides.length - 1 && s.durationMs === 0 ? { ...s, durationMs: 10_000 } : s));
-    setSlides([...fixed, { id: `s${newId().slice(0, 6)}`, durationMs: last && last.durationMs > 0 ? last.durationMs : 10_000, contents: {} }]);
+    const fresh = { id: `s${newId().slice(0, 6)}`, durationMs: last && last.durationMs > 0 ? last.durationMs : 10_000, contents: {} };
+    setSlides([...fixed, fresh]);
+    setOpenSlide(fresh.id);
   };
   const moveSlide = (i: number, by: number) => {
     const next = [...layer.slides];
@@ -255,11 +261,8 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
   return (
     <div className="flex flex-col gap-6">
       {/* ---- the canvas */}
-      <section className="flex flex-col gap-3">
-        <div>
-          <h4 className="text-base font-semibold">{t.overlays.zonesTitle}</h4>
-          <p className="text-xs text-[var(--muted)]">{t.overlays.zonesHelp}</p>
-        </div>
+      <Fold title={t.overlays.zonesTitle} summary={fmt(t.overlays.zonesCount, { n: layer.zones.length })} defaultOpen data={{ section: "zones" }}>
+        <p className="text-xs text-[var(--muted)]">{t.overlays.zonesHelp}</p>
         <OverlayCanvas canvas={canvas} zones={layer.zones} selectedId={selected} onSelect={setSelected} onChange={setZones} snap={snap ? 1 : 0} margins={margins} thumb={thumb} textOf={textOf} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Toggle label={t.overlays.snap} value={snap} onChange={setSnap} />
@@ -341,11 +344,10 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
         <div className="flex flex-wrap items-end gap-2">
           <SelectField<ZoneRole> label={t.overlays.addZone} hideLabel className="w-52" value="box" options={ROLES.map((r) => ({ value: r, label: `+ ${t.overlays.roles[r]}` }))} onChange={addZone} />
         </div>
-      </section>
+      </Fold>
 
       {/* ---- when it is on screen */}
-      <section className="flex flex-col gap-3">
-        <h4 className="text-base font-semibold">{t.overlays.timingTitle}</h4>
+      <Fold title={t.overlays.timingTitle} summary={`${t.overlays.modes[timing.mode]} · ${timing.mode === "manual" ? t.overlays.repeatManual[repeatOf(timing)] : t.overlays.repeatAuto[repeatOf(timing)]}`} defaultOpen data={{ section: "timing" }}>
         <SelectField<TimingMode> label={t.overlays.mode} value={timing.mode} options={TIMING_MODES.map((m) => ({ value: m, label: t.overlays.modes[m] }))} onChange={(mode) => setTiming({ mode, repeat: undefined })} />
         <p className="text-xs text-[var(--muted)]">{t.overlays.modeHelp[timing.mode]}</p>
         <div className="flex flex-col gap-1" data-testid="repeat">
@@ -360,30 +362,26 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {timing.mode === "recurring" ? (
             <>
-              <NumField label={t.overlays.every} value={toSeconds(timing.everyMs)} min={1} max={86_400} onChange={(s) => setTiming({ everyMs: toMs(s) })} />
-              <NumField label={t.overlays.delay} value={toSeconds(timing.delayMs)} min={0} max={86_400} onChange={(s) => setTiming({ delayMs: toMs(s) })} />
+              <DurationField label={t.overlays.every} valueMs={timing.everyMs} minMs={1000} maxMs={86_400_000} onChange={(ms) => setTiming({ everyMs: ms })} />
+              <DurationField label={t.overlays.delay} valueMs={timing.delayMs} minMs={0} maxMs={86_400_000} onChange={(ms) => setTiming({ delayMs: ms })} />
             </>
           ) : null}
-          {timing.mode === "cycle" ? <NumField label={t.overlays.gap} value={toSeconds(timing.gapMs)} min={0} max={86_400} onChange={(s) => setTiming({ gapMs: toMs(s) })} /> : null}
+          {timing.mode === "cycle" ? <DurationField label={t.overlays.gap} valueMs={timing.gapMs} minMs={0} maxMs={86_400_000} onChange={(ms) => setTiming({ gapMs: ms })} /> : null}
         </div>
         {timing.mode === "recurring" && layer.slides.some((s) => s.durationMs > timing.everyMs) ? <p className="text-xs text-[var(--danger)]">{t.overlays.everyShort}</p> : null}
-      </section>
+      </Fold>
 
       {/* ---- the calendar: when it may appear by itself */}
-      <section className="flex flex-col gap-3" data-testid="schedule">
-        <div>
-          <h4 className="text-base font-semibold">{t.overlays.scheduleTitle}</h4>
-          <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleHelp}</p>
-        </div>
+      <Fold title={t.overlays.scheduleTitle} summary={scheduleSummary(layer.schedule) || t.overlays.scheduleNone} data={{ testid: "schedule", section: "schedule" }}>
+        <p className="text-xs text-[var(--muted)]">{t.overlays.scheduleHelp}</p>
         <Toggle label={t.overlays.scheduleOn} value={!!layer.schedule} onChange={(on) => patch({ schedule: on ? emptySchedule() : null })} />
         {layer.schedule ? <ScheduleForm schedule={layer.schedule} onChange={(schedule) => patch({ schedule })} /> : null}
-      </section>
+      </Fold>
 
       {/* ---- the elements that take turns */}
-      <section className="flex flex-col gap-3">
+      <Fold title={t.overlays.slidesTitle} summary={slidesSummary(layer.slides)} defaultOpen data={{ section: "slides" }}>
         <div className="flex items-start gap-2">
           <div className="flex-1">
-            <h4 className="text-base font-semibold">{t.overlays.slidesTitle}</h4>
             <p className="text-xs text-[var(--muted)]">{t.overlays.slidesHelp}</p>
           </div>
           <Button size="sm" variant="secondary" onPress={addSlide} isDisabled={layer.slides.length >= 40}>
@@ -394,21 +392,29 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
         {layer.slides.map((slide, i) => {
           const last = i === layer.slides.length - 1;
           return (
-            <div key={slide.id} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3" data-slide={slide.id}>
-              <div className="flex flex-wrap items-end gap-3">
-                <p className="mr-auto text-sm font-semibold">{fmt(t.overlays.slide, { n: i + 1 })} · {durationLabel(slide.durationMs)}</p>
-                <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveSlide(i, -1)} isDisabled={i === 0}>
-                  <ArrowUp size={16} aria-hidden />
-                </Button>
-                <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveSlide(i, 1)} isDisabled={last}>
-                  <ArrowDown size={16} aria-hidden />
-                </Button>
-                <Button size="sm" variant="danger-soft" isIconOnly aria-label={t.overlays.removeSlide} onPress={() => setSlides(layer.slides.filter((s) => s.id !== slide.id))} isDisabled={layer.slides.length <= 1}>
-                  <Trash2 size={16} aria-hidden />
-                </Button>
-              </div>
+            <Fold
+              key={slide.id}
+              data={{ slide: slide.id }}
+              open={openSlide === slide.id}
+              onOpenChange={(open) => setOpenSlide(open ? slide.id : null)}
+              title={`${fmt(t.overlays.slide, { n: i + 1 })} · ${slide.durationMs === 0 ? t.overlays.untilHiddenShort : spokenDuration(slide.durationMs)}`}
+              summary={slideSummary(layer, slide, media, sponsors) || t.overlays.slideEmpty}
+              actions={
+                <>
+                  <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveSlide(i, -1)} isDisabled={i === 0}>
+                    <ArrowUp size={16} aria-hidden />
+                  </Button>
+                  <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveSlide(i, 1)} isDisabled={last}>
+                    <ArrowDown size={16} aria-hidden />
+                  </Button>
+                  <Button size="sm" variant="danger-soft" isIconOnly aria-label={t.overlays.removeSlide} onPress={() => setSlides(layer.slides.filter((s) => s.id !== slide.id))} isDisabled={layer.slides.length <= 1}>
+                    <Trash2 size={16} aria-hidden />
+                  </Button>
+                </>
+              }
+            >
               <div className="flex flex-wrap items-end gap-4">
-                {slide.durationMs !== 0 ? <NumField label={t.overlays.slideSeconds} className="w-40" value={toSeconds(slide.durationMs)} min={1} max={3600} onChange={(s) => setSlide(slide.id, { durationMs: toMs(s) })} /> : null}
+                {slide.durationMs !== 0 ? <DurationField label={t.overlays.slideSeconds} className="w-48" valueMs={slide.durationMs} minMs={1000} maxMs={3_600_000} onChange={(ms) => setSlide(slide.id, { durationMs: ms })} /> : null}
                 {videoOfSlide(layer, slide, media) ? (
                   <Button
                     size="sm"
@@ -447,14 +453,13 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
                   </div>
                 );
               })}
-            </div>
+            </Fold>
           );
         })}
-      </section>
+      </Fold>
 
       {/* ---- how it comes in and goes out */}
-      <section className="flex flex-col gap-3">
-        <h4 className="text-base font-semibold">{t.overlays.transitionTitle}</h4>
+      <Fold title={t.overlays.transitionTitle} summary={`${t.overlays.transitionIn}: ${t.overlays.transitions[layer.transition.in.type]} · ${t.overlays.transitionOut}: ${t.overlays.transitions[layer.transition.out.type]}`} data={{ section: "transitions" }}>
         {(["in", "out"] as const).map((which) => (
           <div key={which} className="flex flex-wrap items-end gap-3">
             <SelectField<OverlayTransitionType>
@@ -469,7 +474,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
             ) : null}
           </div>
         ))}
-      </section>
+      </Fold>
     </div>
   );
 }

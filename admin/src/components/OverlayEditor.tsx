@@ -5,9 +5,10 @@ import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Eye, Plus, SlidersHorizont
 import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
 import { useAsync } from "../hooks/useAsync";
-import { controlHash, designerHash, draftProblem, emptyOverlayDraft, newId, OVERLAYS_LIST, toOverlayDraft } from "../overlays";
+import { controlHash, designerHash, draftProblem, emptyOverlayDraft, newId, OVERLAYS_LIST, slidesSummary, toOverlayDraft } from "../overlays";
 import { OVERLAY_FORMATS, type Group, type Media, type Overlay, type OverlayDraft, type OverlayFormat, type OverlayLayer, type OverlayScene, type Sponsor } from "../types";
 import { LayerEditor } from "./LayerEditor";
+import { Fold } from "./Fold";
 import { OverlayPreview } from "./OverlayPreview";
 import { SelectField } from "./SelectField";
 import { ShareGroups } from "./ShareGroups";
@@ -96,7 +97,6 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
   }, [dirty]);
   const memberOnly = overlay && !overlay.canManage ? overlay : undefined;
   const problem = draftProblem(draft);
-  const layer = draft.layers.find((l) => l.id === selected) ?? null;
   const set = <K extends keyof OverlayDraft>(key: K, value: OverlayDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
   // ---------------------------------------------------------------------------------------------------- layers
@@ -236,21 +236,35 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
           {draft.layers.length === 0 ? <p className="rounded-lg bg-[var(--surface-secondary)] p-3 text-sm text-[var(--muted)]">{t.overlays.noLayers}</p> : null}
           <div className="flex flex-col gap-2">
             {draft.layers.map((l, i) => (
-              <div key={l.id} data-layer-row={l.id} className={`flex items-center gap-2 rounded-xl border p-2 ${l.id === selected ? "border-[var(--accent)] bg-[var(--surface-secondary)]" : "border-[var(--border)]"}`}>
-                <button type="button" className="min-w-0 flex-1 cursor-pointer px-2 py-1 text-left" aria-pressed={l.id === selected} onClick={() => setSelected(l.id)}>
-                  <span className="block truncate text-sm font-semibold">{l.name || t.overlays.layerName}</span>
-                  <span className="block truncate text-xs text-[var(--muted)]">{t.overlays.formats[l.format]} · {t.overlays.modes[l.timing.mode]}</span>
-                </button>
-                <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveLayer(l.id, -1)} isDisabled={i === 0}>
-                  <ArrowUp size={16} aria-hidden />
-                </Button>
-                <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveLayer(l.id, 1)} isDisabled={i === draft.layers.length - 1}>
-                  <ArrowDown size={16} aria-hidden />
-                </Button>
-                <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.overlays.removeLayer}: ${l.name}`} onPress={() => removeLayer(l.id)}>
-                  <Trash2 size={16} aria-hidden />
-                </Button>
-              </div>
+              <Fold
+                key={l.id}
+                data={{ "layer-row": l.id }}
+                open={l.id === selected}
+                onOpenChange={(open) => setSelected(open ? l.id : null)}
+                title={l.name || t.overlays.layerName}
+                summary={`${t.overlays.formats[l.format]} · ${t.overlays.modes[l.timing.mode]} · ${slidesSummary(l.slides)}`}
+                actions={
+                  <>
+                    <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveLayer(l.id, -1)} isDisabled={i === 0}>
+                      <ArrowUp size={16} aria-hidden />
+                    </Button>
+                    <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveDown} onPress={() => moveLayer(l.id, 1)} isDisabled={i === draft.layers.length - 1}>
+                      <ArrowDown size={16} aria-hidden />
+                    </Button>
+                    <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.overlays.removeLayer}: ${l.name}`} onPress={() => removeLayer(l.id)}>
+                      <Trash2 size={16} aria-hidden />
+                    </Button>
+                  </>
+                }
+              >
+                <div className="flex flex-col gap-5" data-layer-editor={l.id}>
+                  <TextField value={l.name} onChange={(name) => setLayer({ ...l, name })} isInvalid={submitted && !l.name.trim()}>
+                    <Label>{t.overlays.layerName}</Label>
+                    <Input maxLength={80} />
+                  </TextField>
+                  <LayerEditor layer={l} canvas={draft.canvas} onChange={setLayer} media={media} sponsors={sponsors} />
+                </div>
+              </Fold>
             ))}
           </div>
           <div className="flex flex-col gap-2">
@@ -288,15 +302,6 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
           </div>
         </section>
 
-        {layer ? (
-          <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border)] p-3 sm:p-4" data-layer-editor={layer.id}>
-            <TextField value={layer.name} onChange={(name) => setLayer({ ...layer, name })} isInvalid={submitted && !layer.name.trim()}>
-              <Label>{t.overlays.layerName}</Label>
-              <Input maxLength={80} />
-            </TextField>
-            <LayerEditor layer={layer} canvas={draft.canvas} onChange={setLayer} media={media} sponsors={sponsors} />
-          </section>
-        ) : null}
 
         {/* ---- scenes */}
         <section className="flex flex-col gap-3">
@@ -311,17 +316,23 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
             </Button>
           </div>
           {draft.scenes.map((scene) => (
-            <div key={scene.id} data-scene={scene.id} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] p-3">
-              <div className="flex items-end gap-2">
-                <TextField value={scene.name} onChange={(name) => setScene(scene.id, { name })} isInvalid={submitted && !scene.name.trim()} className="flex-1">
-                  <Label>{t.overlays.sceneName}</Label>
-                  <Input maxLength={80} />
-                  {submitted && !scene.name.trim() ? <p className="text-xs text-[var(--danger)]">{t.overlays.sceneNameRequired}</p> : null}
-                </TextField>
+            <Fold
+              key={scene.id}
+              data={{ scene: scene.id }}
+              defaultOpen={!scene.name.trim()}
+              title={scene.name.trim() || t.overlays.sceneName}
+              summary={fmt(t.overlays.sceneSummary, { on: Object.values(scene.layers).filter(Boolean).length, total: draft.layers.length })}
+              actions={
                 <Button size="sm" variant="danger-soft" isIconOnly aria-label={t.overlays.removeScene} onPress={() => set("scenes", draft.scenes.filter((s) => s.id !== scene.id))}>
                   <Trash2 size={16} aria-hidden />
                 </Button>
-              </div>
+              }
+            >
+              <TextField value={scene.name} onChange={(name) => setScene(scene.id, { name })} isInvalid={submitted && !scene.name.trim()}>
+                <Label>{t.overlays.sceneName}</Label>
+                <Input maxLength={80} />
+                {submitted && !scene.name.trim() ? <p className="text-xs text-[var(--danger)]">{t.overlays.sceneNameRequired}</p> : null}
+              </TextField>
               <div className="flex flex-wrap gap-x-5 gap-y-2">
                 {draft.layers.map((l) => (
                   <Switch key={l.id} isSelected={scene.layers[l.id] === true} onChange={(on) => setScene(scene.id, { layers: { ...scene.layers, [l.id]: on } })} aria-label={`${scene.name}: ${l.name}`}>
@@ -334,7 +345,7 @@ function EditorBody({ overlay, media, sponsors, groups, onSaved }: Props) {
                   </Switch>
                 ))}
               </div>
-            </div>
+            </Fold>
           ))}
         </section>
           {submitted && problemText ? <RsAlert kind="danger" title={problemText} /> : null}

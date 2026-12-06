@@ -113,7 +113,11 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
   // The calendar: open since 2020, so the checks below still see the layer; days and the daily window are tried and put back.
   const schedule = editor.getByTestId("schedule");
-  await schedule.getByRole("switch", { name: "Limitar a un calendario" }).click({ force: true });
+  check(/Sin límite/.test(await schedule.textContent()) && (await schedule.getAttribute("data-expanded")) === null, "the calendar is a closed card that says what is inside (Sin límite)");
+  await schedule.getByRole("button", { name: /Calendario/ }).click();
+  await schedule.getByText("Limitar a un calendario").waitFor();
+  await sleep(400); // the card opens with a short animation
+  await schedule.getByText("Limitar a un calendario").click();
   await schedule.getByLabel("Desde").fill("2020-01-01T00:00");
   const monday = schedule.getByRole("button", { name: "Lunes" });
   await monday.click();
@@ -121,6 +125,35 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await monday.click();
   check((await monday.getAttribute("aria-pressed")) === "false", "and chosen again it is cleared");
   check(/desde 2020-01-01 00:00/.test(await schedule.getByTestId("schedule-summary").textContent()), "the summary names the start date on the calendar's own clock");
+  check(/desde 2020-01-01 00:00/.test(await schedule.getByRole("button", { name: /Calendario/ }).textContent()), "and the closed card repeats it in its header");
+
+  // Times are typed the way people say them, and the system turns them into seconds.
+  const slideFold = editor.locator("[data-section=slides] [data-slide]").first();
+  const duration = slideFold.getByLabel("Duración en pantalla");
+  await duration.fill("1:30");
+  check(/Entendido: 1 min 30 s/.test(await slideFold.getByTestId("duration-hint").textContent()), "typing 1:30 is understood as 1 min 30 s");
+  await duration.fill("2 min");
+  check(/Entendido: 2 min/.test(await slideFold.getByTestId("duration-hint").textContent()), "and so is 2 min");
+  await duration.fill("nada");
+  check(/No entiendo ese tiempo/.test(await slideFold.getByTestId("duration-hint").textContent()), "something that is not a time says so, with examples");
+  await duration.fill("1 h 30 min");
+  check(/máximo 1 h/.test(await slideFold.getByTestId("duration-hint").textContent()), "a time past the limit is brought back to it and the limit is said");
+  await duration.fill("1:30");
+  await duration.blur();
+  check((await duration.inputValue()) === "1 min 30 s", "leaving the field tidies the text up (1 min 30 s)");
+
+  // Many elements stay readable: each is a card, one open at a time, and a closed one says how long it lasts and what it shows.
+  const add = editor.getByRole("button", { name: "Añadir elemento" });
+  for (let n = 0; n < 3; n++) await add.click();
+  const folds = editor.locator("[data-section=slides] [data-slide]");
+  check((await folds.count()) === 4, "four elements are four cards");
+  check((await editor.locator("[data-section=slides] [data-slide][data-expanded=true]").count()) === 1, "only one of them is open (the one just added)");
+  check(/1 min 30 s/.test(await folds.first().textContent()) && /ACME/.test(await folds.first().textContent()), "a closed card still says its time and what it shows (ACME)");
+  await folds.first().getByRole("button", { name: /Elemento 1/ }).click();
+  check((await editor.locator("[data-section=slides] [data-slide][data-expanded=true]").count()) === 1 && (await folds.first().getAttribute("data-expanded")) === "true", "opening another closes the previous one");
+  check(/4 elementos/.test(await editor.locator("[data-section=slides]").getByRole("button", { name: /Elementos/ }).first().textContent()), "and the header of the group counts them (4 elementos)");
+  for (let n = 0; n < 3; n++) await editor.locator("[data-section=slides] [data-slide]").last().getByRole("button", { name: "Quitar elemento" }).click();
+  check((await folds.count()) === 1, "the extra ones are removed again");
 
   // Drag the zone with the mouse, resize it with a handle.
   const canvas = editor.locator("[aria-label=Zonas]").first();
@@ -148,7 +181,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check((await editor.locator("[data-format] span[aria-hidden] span").count()) > 10, "the formats are shown as small drawings of their zones");
   await editor.locator("[data-format=l-frame]").click();
   await editor.getByRole("button", { name: "Añadir capa" }).click();
-  await editor.getByText("Ventana del programa", { exact: true }).first().waitFor();
+  await editor.getByText("Ventana del programa").first().waitFor({ state: "attached" });
   check((await editor.getByText(/1786 × 972 px/).count()) > 0, "the L frame shows its window in pixels (1786 × 972): where the programme must be scaled to");
 
   // The preview: the real output page, with the design as it is now (not saved yet).
@@ -175,7 +208,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await editor.getByRole("button", { name: "Guardar" }).click();
   await editor.getByText("Cada escena necesita un nombre.").waitFor();
   check(true, "a scene without a name is caught before saving");
-  await editor.getByLabel("Nombre de la escena").fill("Normal");
+  await editor.getByRole("textbox", { name: "Nombre de la escena" }).fill("Normal");
   await editor.getByRole("button", { name: "Guardar" }).click();
   await page.locator("[data-overlay='Partido del sábado']").waitFor();
   const saved = (await api("overlays")).body[0];
@@ -183,6 +216,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const logoZone = saved.layers[0].zones.find((z) => z.id === "brand");
   check(Math.abs(logoZone.x - 22) < 3, `the position chosen with the mouse was saved (x ${logoZone.x}%, it started at 2%)`);
   check(logoZone.content?.type === "sponsor", "and the sponsor chosen for the zone");
+  check(saved.layers[0].slides[0].durationMs === 90_000, "the time typed as 1:30 was saved as 90 seconds");
   check(saved.layers[0].schedule && typeof saved.layers[0].schedule.from === "number" && saved.layers[0].schedule.to === null && saved.layers[0].schedule.days.length === 0, "the calendar was saved with the layer");
 
   // -------------------------------------------------------------------------------------------------- the links
@@ -281,7 +315,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check((await overflow(phone)) <= 1, "the Overlays page does not scroll sideways on a phone");
   await phone.locator("[data-overlay='Para el móvil']").getByRole("button", { name: "Editar" }).click();
-  await phone.locator("[data-designer] [data-layer-editor]").waitFor();
+  await phone.locator("[data-designer] [data-layer-editor]").first().waitFor();
   const dialogOverflow = await phone.locator("[data-designer]").evaluate((d) => d.scrollWidth - d.clientWidth);
   check(dialogOverflow <= 1 && (await overflow(phone)) <= 1, `the editor fits a phone (${dialogOverflow}px over)`);
   await phone.screenshot({ path: join(work, "phone-editor.png") });

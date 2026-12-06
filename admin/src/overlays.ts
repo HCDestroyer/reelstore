@@ -157,6 +157,78 @@ export function draftProblem(draft: OverlayDraft): DraftProblem {
   return null;
 }
 
+// ------------------------------------------------------------------------------------------------------ summaries for closed cards
+
+/** What a slide puts on screen, in a few words (a sponsor, a file, a text), for the header of its card. */
+export function slideSummary(layer: OverlayLayer, slide: OverlayLayer["slides"][number], media: readonly Media[], sponsors: readonly Sponsor[]): string {
+  for (const zone of layer.zones) {
+    if (zone.role !== "image" && zone.role !== "video" && zone.role !== "text") continue;
+    const content = Object.hasOwn(slide.contents, zone.id) ? slide.contents[zone.id] : zone.content;
+    if (content?.type === "sponsor") return sponsors.find((s) => s.id === content.sponsorId)?.name ?? "…";
+    if (content?.type === "media") return media.find((m) => m.id === content.mediaId)?.name ?? "…";
+    if (content?.type === "text" && content.text.trim()) return content.text.trim().slice(0, 40);
+  }
+  return "";
+}
+
+/** "3 elementos · 40 s" (an element that stays until hidden has no length: "…y uno sin fin"). */
+export function slidesSummary(slides: readonly { durationMs: number }[]): string {
+  const total = slides.reduce((n, s) => n + s.durationMs, 0);
+  const endless = slides.some((s) => s.durationMs === 0);
+  const count = `${slides.length} ${slides.length === 1 ? "elemento" : "elementos"}`;
+  if (slides.length === 0) return count;
+  return endless ? `${count} · hasta que lo quites` : `${count} · ${spokenDuration(total)}`;
+}
+
+// ------------------------------------------------------------------------------------------------------ typing a time
+
+const TIME_UNITS: Record<string, number> = {
+  s: 1, sg: 1, seg: 1, segs: 1, segundo: 1, segundos: 1, sec: 1, secs: 1, second: 1, seconds: 1,
+  m: 60, min: 60, mins: 60, minuto: 60, minutos: 60, minute: 60, minutes: 60,
+  h: 3600, hr: 3600, hrs: 3600, hora: 3600, horas: 3600, hour: 3600, hours: 3600,
+};
+
+/**
+ * A time as a person writes it, in seconds (or null when it is not understood): "90", "1:30", "1:02:03", "2 min", "1h 30m", "1,5 min",
+ * "2 minutos 30 segundos". A bare number is seconds; a clock reads minutes:seconds or hours:minutes:seconds.
+ */
+export function parseDuration(input: string): number | null {
+  const text = input.trim().toLowerCase().replace(/(\d),(\d)/g, "$1.$2");
+  if (text === "") return null;
+  if (/^\d+(\.\d+)?$/.test(text)) return Number(text);
+  const clock = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(text);
+  if (clock) {
+    const [a, b, c] = [Number(clock[1]), Number(clock[2]), clock[3] === undefined ? null : Number(clock[3])];
+    if (c === null) return b < 60 ? a * 60 + b : null;
+    return b < 60 && c < 60 ? a * 3600 + b * 60 + c : null;
+  }
+  const part = /(\d+(?:\.\d+)?)\s*([a-z]+)/g;
+  let total = 0;
+  let rest = text;
+  let found = false;
+  for (const m of text.matchAll(part)) {
+    const unit = TIME_UNITS[m[2]!];
+    if (unit === undefined) return null;
+    total += Number(m[1]) * unit;
+    rest = rest.replace(m[0], "");
+    found = true;
+  }
+  // What is left may only be separators ("1 h y 30 min", "2 min, 30 s").
+  return found && /^[\s,y]*$/.test(rest) ? total : null;
+}
+
+/** A time in words for people: "45 s", "2 min 5 s", "1 h 30 min", "1 h 2 min 3 s" (from milliseconds). */
+export function spokenDuration(ms: number): string {
+  if (ms <= 0) return "0 s";
+  const total = Math.round(ms / 100) / 10;
+  if (total < 60) return `${Number.isInteger(total) ? total : total.toFixed(1)} s`;
+  const whole = Math.round(total);
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const sec = whole % 60;
+  return [h ? `${h} h` : "", m ? `${m} min` : "", sec ? `${sec} s` : ""].filter(Boolean).join(" ");
+}
+
 // ------------------------------------------------------------------------------------------------------ addresses of the pages
 
 export const OVERLAYS_LIST = "#/overlays";

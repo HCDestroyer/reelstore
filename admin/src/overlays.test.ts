@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repeatOf, slideMsForVideo, videoOfSlide, previewDraft, previewStatus, filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import { slideSummary, slidesSummary, parseDuration, spokenDuration, repeatOf, slideMsForVideo, videoOfSlide, previewDraft, previewStatus, filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
 import type { Media, Sponsor, Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -328,5 +328,76 @@ describe("repeat and video length", () => {
     expect(videoOfSlide(layer, slide({ z: null }), media)).toBeNull();
     expect(videoOfSlide(layer, slide({ z: { type: "media", mediaId: "gone" } }), media)).toBeNull();
     expect(videoOfSlide({ zones: [{ id: "p", role: "image", content: { type: "media", mediaId: "i1" } }] } as unknown as OverlayLayer, slide({}), media)).toBeNull();
+  });
+});
+
+describe("parseDuration", () => {
+  it("reads a bare number as seconds", () => {
+    expect(parseDuration("90")).toBe(90);
+    expect(parseDuration("  7 ")).toBe(7);
+    expect(parseDuration("1.5")).toBe(1.5);
+    expect(parseDuration("1,5")).toBe(1.5);
+  });
+  it("reads a clock as minutes:seconds or hours:minutes:seconds", () => {
+    expect(parseDuration("1:30")).toBe(90);
+    expect(parseDuration("0:45")).toBe(45);
+    expect(parseDuration("10:00")).toBe(600);
+    expect(parseDuration("1:02:03")).toBe(3723);
+    expect(parseDuration("1:75")).toBeNull();
+    expect(parseDuration("1:61:00")).toBeNull();
+  });
+  it("reads units, in Spanish and English, alone or together", () => {
+    expect(parseDuration("2 min")).toBe(120);
+    expect(parseDuration("2min")).toBe(120);
+    expect(parseDuration("45s")).toBe(45);
+    expect(parseDuration("45 segundos")).toBe(45);
+    expect(parseDuration("1h")).toBe(3600);
+    expect(parseDuration("2 horas")).toBe(7200);
+    expect(parseDuration("1 h 30 min")).toBe(5400);
+    expect(parseDuration("1h30m")).toBe(5400);
+    expect(parseDuration("2 minutos y 30 segundos")).toBe(150);
+    expect(parseDuration("2 min, 30 s")).toBe(150);
+    expect(parseDuration("1.5 min")).toBe(90);
+    expect(parseDuration("1,5 h")).toBe(5400);
+    expect(parseDuration("MIN 3")).toBeNull();
+    expect(parseDuration("3 MIN")).toBe(180);
+  });
+  it("refuses what it does not understand", () => {
+    for (const bad of ["", "   ", "abc", "-5", "5 días", "1 h 30", "1::30", "min", "2 min x", "1e3", "∞"]) expect(parseDuration(bad), bad).toBeNull();
+  });
+});
+
+describe("spokenDuration", () => {
+  it("says a time the way a person would", () => {
+    expect(spokenDuration(0)).toBe("0 s");
+    expect(spokenDuration(45_000)).toBe("45 s");
+    expect(spokenDuration(1500)).toBe("1.5 s");
+    expect(spokenDuration(125_000)).toBe("2 min 5 s");
+    expect(spokenDuration(120_000)).toBe("2 min");
+    expect(spokenDuration(5_400_000)).toBe("1 h 30 min");
+    expect(spokenDuration(3_723_000)).toBe("1 h 2 min 3 s");
+    expect(spokenDuration(3_600_000)).toBe("1 h");
+  });
+  it("round-trips with parseDuration", () => {
+    for (const s of [5, 30, 59, 60, 61, 90, 600, 3599, 3600, 5400, 7325]) expect(parseDuration(spokenDuration(s * 1000))).toBe(s);
+  });
+});
+
+describe("summaries of closed cards", () => {
+  const media = [{ id: "m1", name: "Spot.mp4", type: "video" }] as unknown as Media[];
+  const sponsors = [{ id: "s1", name: "ACME" }] as unknown as Sponsor[];
+  const layer = { zones: [{ id: "v", role: "video", content: { type: "media", mediaId: "m1" } }, { id: "t", role: "text", content: { type: "text", text: "Gracias" } }] } as unknown as OverlayLayer;
+  const slide = (contents: object) => ({ id: "s", durationMs: 1000, contents }) as unknown as OverlayLayer["slides"][number];
+  it("names what a slide shows: its own content, else the zone's", () => {
+    expect(slideSummary(layer, slide({}), media, sponsors)).toBe("Spot.mp4");
+    expect(slideSummary(layer, slide({ v: { type: "sponsor", sponsorId: "s1" } }), media, sponsors)).toBe("ACME");
+    expect(slideSummary(layer, slide({ v: null }), media, sponsors)).toBe("Gracias");
+    expect(slideSummary(layer, slide({ v: null, t: null }), media, sponsors)).toBe("");
+    expect(slideSummary(layer, slide({ v: { type: "media", mediaId: "gone" } }), media, sponsors)).toBe("…");
+  });
+  it("counts the elements and their total time", () => {
+    expect(slidesSummary([{ durationMs: 10_000 }, { durationMs: 20_000 }, { durationMs: 70_000 }])).toBe("3 elementos · 1 min 40 s");
+    expect(slidesSummary([{ durationMs: 5000 }])).toBe("1 elemento · 5 s");
+    expect(slidesSummary([{ durationMs: 5000 }, { durationMs: 0 }])).toBe("2 elementos · hasta que lo quites");
   });
 });
