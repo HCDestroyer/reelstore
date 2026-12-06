@@ -396,16 +396,84 @@
     }
   }
 
+  // ------------------------------------------------------------------------------------------------ the control's buttons
+  //
+  // A layer or a scene may have a `pad` { label, color, hidden } that changes how its button looks in the control (never what it does), and the
+  // overlay has a `controlOrder` { layers: [ids], scenes: [ids] } for the order of the buttons (the order of `layers` is the stacking, not this).
+
+  var PAD_COLORS = { green: "#19b985", blue: "#0ea5e9", purple: "#8b5cf6", pink: "#ec4899", orange: "#f59e0b", teal: "#14b8a6", red: "#ef4444", gray: "#64748b" };
+  var PAD_LABEL_MAX = 40;
+
+  /** The ids of `list` in the order the control shows them: the saved order first, then the rest as they come. */
+  function padOrder(overlay, kind) {
+    var list = kind === "scene" ? overlay.scenes || [] : overlay.layers;
+    var saved = (overlay.controlOrder && overlay.controlOrder[kind === "scene" ? "scenes" : "layers"]) || [];
+    var have = {};
+    var out = [];
+    var i;
+    for (i = 0; i < list.length; i++) have[list[i].id] = true;
+    for (i = 0; i < saved.length; i++) {
+      if (have[saved[i]]) {
+        out.push(saved[i]);
+        have[saved[i]] = false;
+      }
+    }
+    for (i = 0; i < list.length; i++) if (have[list[i].id]) out.push(list[i].id);
+    return out;
+  }
+
+  /** `pad` command: { kind: "layer" | "scene", id, label?, color?, hidden?, move?: -1 | 1 }. Only looks, never behaviour. */
+  function applyPad(overlay, cmd) {
+    var kind = cmd.kind === "scene" ? "scene" : cmd.kind === "layer" ? "layer" : null;
+    if (!kind) return { ok: false, error: "kind must be layer or scene" };
+    var list = kind === "scene" ? overlay.scenes || [] : overlay.layers;
+    var item = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === cmd.id) item = list[i];
+    if (!item) return { ok: false, error: kind + " not found" };
+    var pad = { label: item.pad && item.pad.label ? item.pad.label : null, color: item.pad && item.pad.color ? item.pad.color : null, hidden: !!(item.pad && item.pad.hidden) };
+    if (Object.prototype.hasOwnProperty.call(cmd, "label")) {
+      if (cmd.label !== null && typeof cmd.label !== "string") return { ok: false, error: "label must be text" };
+      var label = cmd.label === null ? "" : cmd.label.trim();
+      if (label.length > PAD_LABEL_MAX) return { ok: false, error: "label may have at most " + PAD_LABEL_MAX + " characters" };
+      pad.label = label === "" ? null : label;
+    }
+    if (Object.prototype.hasOwnProperty.call(cmd, "color")) {
+      if (cmd.color !== null && !Object.prototype.hasOwnProperty.call(PAD_COLORS, cmd.color)) return { ok: false, error: "unknown colour" };
+      pad.color = cmd.color;
+    }
+    if (Object.prototype.hasOwnProperty.call(cmd, "hidden")) {
+      if (typeof cmd.hidden !== "boolean") return { ok: false, error: "hidden must be true or false" };
+      pad.hidden = cmd.hidden;
+    }
+    if (cmd.move !== undefined) {
+      if (cmd.move !== -1 && cmd.move !== 1) return { ok: false, error: "move must be -1 or 1" };
+      var order = padOrder(overlay, kind);
+      var at = order.indexOf(item.id);
+      var to = at + cmd.move;
+      if (to >= 0 && to < order.length) {
+        var other = order[to];
+        order[to] = order[at];
+        order[at] = other;
+      }
+      overlay.controlOrder = overlay.controlOrder || {};
+      overlay.controlOrder[kind === "scene" ? "scenes" : "layers"] = order;
+    }
+    if (pad.label === null && pad.color === null && !pad.hidden) delete item.pad;
+    else item.pad = pad;
+    return { ok: true, live: false, config: true };
+  }
+
   /**
    * Applies one control command to `overlay.live`. Returns { ok, live, config } or { ok: false, error }.
    *   live   = the live state changed (everybody must be told)
    *   config = a text was edited (the stored overlay changed, so it must be saved)
-   * Commands: toggle, show, hide (switches a scheduled layer off), next, reset, scene, text.
+   * Commands: toggle, show, hide (switches a scheduled layer off), next, reset, scene, text, pad (how a button looks).
    */
   function applyCommand(overlay, cmd, now) {
     if (!cmd || typeof cmd !== "object" || typeof cmd.cmd !== "string") return { ok: false, error: "a command is required" };
     ensureLive(overlay, now);
     var live = overlay.live;
+    if (cmd.cmd === "pad") return applyPad(overlay, cmd);
     if (cmd.cmd === "scene") {
       var scene = null;
       for (var s = 0; s < (overlay.scenes || []).length; s++) if (overlay.scenes[s].id === cmd.sceneId) scene = overlay.scenes[s];
@@ -480,5 +548,5 @@
     return { ok: false, error: "unknown command" };
   }
 
-  return { inSchedule: inSchedule, nextScheduleFlip: nextScheduleFlip, layerView: layerView, nextChange: nextChange, timeline: timeline, ensureLive: ensureLive, applyCommand: applyCommand, freshState: freshState };
+  return { PAD_COLORS: PAD_COLORS, PAD_LABEL_MAX: PAD_LABEL_MAX, padOrder: padOrder, inSchedule: inSchedule, nextScheduleFlip: nextScheduleFlip, layerView: layerView, nextChange: nextChange, timeline: timeline, ensureLive: ensureLive, applyCommand: applyCommand, freshState: freshState };
 });

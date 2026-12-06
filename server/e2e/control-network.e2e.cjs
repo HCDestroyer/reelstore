@@ -260,6 +260,45 @@ async function main() {
   check(consoleErrors.length === 0, `the control page runs without console errors, security policy included (${consoleErrors.join("; ") || "none"})`);
   await darkPhone.close();
 
+  // ---------------------------------------------------------------------------------------------------- 10c. customising the buttons, and choosing an element
+  o = await api("overlays", "POST", body());
+  page = await open(o);
+  await until(async () => (await conn(page)) === "En vivo");
+  const nameOf = (i) => page.locator(".layer").nth(i).locator(".main .name").textContent();
+  await page.locator(".layer").first().locator(".more").click();
+  await page.locator(".open").getByLabel("Nombre del botón").fill("Mi logo");
+  await page.locator(".open").getByRole("button", { name: "Cambiar nombre" }).click();
+  check(await until(async () => (await nameOf(0)) === "Mi logo"), "a button can be renamed from the control (its real name is untouched)");
+  check(await page.locator(".layer").first().locator(".extra").isVisible(), "and the sheet stays open on that button while it is being customised");
+  await page.locator(".open").getByRole("button", { name: "Rosa" }).click();
+  check(await until(async () => (await page.locator(".layer").first().evaluate((n) => n.style.getPropertyValue("--pad-ink"))) === "#ec4899"), "a colour tints it");
+  await page.locator(".open").getByRole("button", { name: /Después/ }).click();
+  check(await until(async () => (await nameOf(1)) === "Mi logo"), "and it moves one place after (the order of the buttons, not the stacking of the layers)");
+  check(((await api(`overlays/${o.id}`)).layers.map((l) => l.id).join()) === "logo,spot,turns", "the layers themselves keep their order");
+  await page.locator(".open").getByRole("button", { name: "Ocultar este botón" }).click();
+  check(await until(async () => (await page.locator(".layer").count()) === 2), "a button can be hidden");
+  check((await page.locator("#hiddenBtn").isVisible()) && /\(1\)/.test(await page.locator("#hiddenBtn").textContent()), "and the page says how many are hidden, one tap to bring them back");
+  await page.locator("#hiddenBtn").click();
+  check(await until(async () => (await page.locator(".layer.ghost").count()) === 1), "showing hidden buttons draws them dim, marked");
+  await page.locator(".layer.ghost .more").click();
+  await page.locator(".open").getByRole("button", { name: "Mostrar este botón" }).click();
+  check(await until(async () => (await page.locator(".layer.ghost").count()) === 0), "and one of them can be shown again for good");
+  await page.keyboard.press("Escape");
+  // A scene too.
+  await page.locator(".scenewrap").first().locator(".more").click();
+  await page.locator(".open").getByLabel("Nombre del botón").fill("Arranque");
+  await page.locator(".open").getByRole("button", { name: "Cambiar nombre" }).click();
+  check(await until(async () => (await page.locator(".scenewrap .scene").first().textContent()) === "Arranque"), "a scene pad can be renamed in the same way");
+  await page.keyboard.press("Escape");
+  // The elements of a layer, offered by name: tap one and exactly that one goes on air.
+  const turnsIdx = await page.locator(".layer").evaluateAll((nodes) => nodes.findIndex((n) => n.getAttribute("data-pad") === "layer:turns"));
+  await page.locator(".layer").nth(turnsIdx).locator(".more").click();
+  check((await page.locator(".layer").nth(turnsIdx).locator(".element").count()) === 2, "a layer with two elements lists them in its sheet");
+  await page.locator(".layer").nth(turnsIdx).locator(".element").nth(1).click();
+  check(await until(async () => { const l = (await view(o)).layers.find((x) => x.id === "turns"); return l.state.triggeredAt !== null && l.state.triggerSlide === 1; }), "tapping the second puts exactly that element on air");
+  await page.keyboard.press("Escape");
+  await page.context().close();
+
   // ---------------------------------------------------------------------------------------------------- 11. a closed calendar is told, with when it opens
   const offset = 0;
   const nowMin = Math.floor((Date.now() % 86_400_000) / 60_000);

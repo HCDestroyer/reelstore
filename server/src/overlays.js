@@ -136,22 +136,39 @@ export function createOverlays({ db, save, historyDir = null }) {
     };
   }
 
-  /** What the control page shows: the layers with their switches, the scenes, and the texts that can be edited live. */
+  /** What a slide puts on screen, in a few words, so the control can offer it by name: a sponsor, a file or a text. */
+  function slideLabel(layer, slide, index) {
+    for (const zone of layer.zones) {
+      const content = Object.hasOwn(slide.contents, zone.id) ? slide.contents[zone.id] : zone.content;
+      if (content?.type === "sponsor") return db.sponsors.find((x) => x.id === content.sponsorId)?.name ?? `#${index + 1}`;
+      if (content?.type === "media") return db.media.find((m) => m.id === content.mediaId)?.name ?? `#${index + 1}`;
+      if (content?.type === "text" && content.text.trim()) return content.text.trim().slice(0, 32);
+    }
+    return `#${index + 1}`;
+  }
+
+  /** What the control page shows: the buttons (in their order, with the look they were given), the scenes, and the texts that can be edited live. */
   function controlView(overlay, now = Date.now()) {
     core.ensureLive(overlay, now);
+    const byId = (list) => new Map(list.map((x) => [x.id, x]));
+    const layerById = byId(overlay.layers);
+    const sceneById = byId(overlay.scenes);
+    const padOf = (item) => ({ label: item.pad?.label ?? null, color: item.pad?.color ?? null, hidden: item.pad?.hidden === true });
     return {
       id: overlay.id,
       name: overlay.name,
       rev: overlay.rev ?? 0,
       now,
       scene: overlay.live.scene ?? null,
-      scenes: overlay.scenes.map((s) => ({ id: s.id, name: s.name })),
-      layers: overlay.layers.map((layer) => {
+      scenes: core.padOrder(overlay, "scene").map((id) => ({ id, name: sceneById.get(id).name, pad: padOf(sceneById.get(id)) })),
+      layers: core.padOrder(overlay, "layer").map((id) => {
+        const layer = layerById.get(id);
         const state = overlay.live.layers[layer.id];
         const view = core.layerView(layer, state, now);
         return {
           id: layer.id,
           name: layer.name,
+          pad: padOf(layer),
           format: layer.format,
           mode: layer.timing.mode,
           enabled: state.enabled,
@@ -162,7 +179,7 @@ export function createOverlays({ db, save, historyDir = null }) {
           timing: layer.timing,
           schedule: layer.schedule ?? null,
           state,
-          slides: layer.slides.map((s) => ({ id: s.id, durationMs: s.durationMs })),
+          slides: layer.slides.map((sl, i) => ({ id: sl.id, durationMs: sl.durationMs, label: slideLabel(layer, sl, i) })),
           texts: layer.zones
             .filter((z) => z.role === "text")
             .map((z) => ({ zoneId: z.id, text: z.content?.type === "text" ? z.content.text : "" })),
@@ -170,6 +187,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       }),
     };
   }
+
 
   const viewFor = (overlay, role) => (role === "out" ? outputView(overlay) : controlView(overlay));
 

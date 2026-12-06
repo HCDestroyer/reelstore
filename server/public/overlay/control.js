@@ -53,6 +53,19 @@
     resume: "Reanudar automáticas",
     confirmPause: "¿Pausar? Toca otra vez",
     more: "Más opciones",
+    customize: "Personalizar este botón",
+    padName: "Nombre del botón",
+    padNameApply: "Cambiar nombre",
+    padColor: "Color",
+    padNoColor: "Sin color",
+    padBefore: "Antes",
+    padAfter: "Después",
+    padHide: "Ocultar este botón",
+    padShow: "Mostrar este botón",
+    showHidden: "Mostrar botones ocultos",
+    hideHidden: "Volver a ocultarlos",
+    elements: "Elementos: toca uno para sacarlo ahora",
+    hiddenTag: "oculto",
     nothingOn: "Nada en pantalla",
     onNow: "En pantalla: ",
   };
@@ -248,14 +261,18 @@
   // ----------------------------------------------------------------------------------------------------- rendering
 
   /** The structure (which layers, scenes and text fields exist) is rebuilt only when it changes, so typing is never interrupted. */
+  function padKey(pad) {
+    return pad ? [pad.label || "", pad.color || "", pad.hidden ? "h" : ""].join("~") : "";
+  }
   function structureKey(v) {
     var parts = [v.id];
-    for (var i = 0; i < v.scenes.length; i++) parts.push("s:" + v.scenes[i].id + ":" + v.scenes[i].name);
+    for (var i = 0; i < v.scenes.length; i++) parts.push("s:" + v.scenes[i].id + ":" + v.scenes[i].name + ":" + padKey(v.scenes[i].pad));
     for (var j = 0; j < v.layers.length; j++) {
       var l = v.layers[j];
-      parts.push("l:" + l.id + ":" + l.name + ":" + l.format + ":" + l.mode + ":" + l.slides.length);
+      parts.push("l:" + l.id + ":" + l.name + ":" + l.format + ":" + l.mode + ":" + padKey(l.pad) + ":" + l.slides.map(function (x) { return x.label; }).join("/"));
       for (var t = 0; t < l.texts.length; t++) parts.push("t:" + l.texts[t].zoneId);
     }
+    parts.push(showHidden ? "H" : "");
     return parts.join("|");
   }
 
@@ -285,6 +302,11 @@
     document.body.classList.remove("sheet");
   }
   $("scrim").onclick = closeSheet;
+  $("hiddenBtn").onclick = function () {
+    showHidden = !showHidden;
+    if (view) build(view);
+    refresh();
+  };
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") closeSheet();
   });
@@ -316,27 +338,162 @@
   };
   applyTheme(currentTheme());
 
+  var showHidden = false;
+  var COLOR_NAMES = { green: "Verde", blue: "Azul", purple: "Morado", pink: "Rosa", orange: "Naranja", teal: "Turquesa", red: "Rojo", gray: "Gris" };
+
+  /** "#rrggbb" as rgba(), for the soft background of a coloured button. */
+  function tint(hex, alpha) {
+    var n = parseInt(hex.slice(1), 16);
+    return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
+  }
+  function paintPad(node, pad) {
+    var hex = pad && pad.color ? core.PAD_COLORS[pad.color] : null;
+    if (hex) {
+      node.style.setProperty("--pad-bg", tint(hex, 0.2));
+      node.style.setProperty("--pad-ink", hex);
+    } else {
+      node.style.removeProperty("--pad-bg");
+      node.style.removeProperty("--pad-ink");
+    }
+  }
+
+  /** The look of a button, in the sheet: its name, its colour, its place and whether it is shown. Only looks: what it does never changes here. */
+  function customizeBlock(kind, id, defaultName, pad) {
+    var box = el("div", "custom");
+    box.appendChild(el("p", "customtitle", T.customize));
+    var row = el("div", "text");
+    var input = el("input");
+    input.type = "text";
+    input.maxLength = 40;
+    input.placeholder = defaultName;
+    input.value = pad.label || "";
+    input.setAttribute("aria-label", T.padName);
+    var apply = el("button", "", T.padNameApply);
+    var go = function () {
+      send({ cmd: "pad", kind: kind, id: id, label: input.value });
+    };
+    apply.onclick = go;
+    input.onkeydown = function (e) {
+      if (e.key === "Enter") go();
+    };
+    row.appendChild(input);
+    row.appendChild(apply);
+    box.appendChild(row);
+    var colors = el("div", "swatches");
+    colors.setAttribute("role", "group");
+    colors.setAttribute("aria-label", T.padColor);
+    var none = el("button", "swatch none", "");
+    none.setAttribute("aria-label", T.padNoColor);
+    none.setAttribute("aria-pressed", pad.color ? "false" : "true");
+    none.onclick = function () {
+      send({ cmd: "pad", kind: kind, id: id, color: null });
+    };
+    colors.appendChild(none);
+    Object.keys(core.PAD_COLORS).forEach(function (name) {
+      var sw = el("button", "swatch", "");
+      sw.style.background = core.PAD_COLORS[name];
+      sw.setAttribute("aria-label", COLOR_NAMES[name]);
+      sw.setAttribute("aria-pressed", pad.color === name ? "true" : "false");
+      sw.onclick = function () {
+        send({ cmd: "pad", kind: kind, id: id, color: name });
+      };
+      colors.appendChild(sw);
+    });
+    box.appendChild(colors);
+    var moves = el("div", "pair");
+    var before = el("button", "padbtn", "◀ " + T.padBefore);
+    before.onclick = function () {
+      send({ cmd: "pad", kind: kind, id: id, move: -1 });
+    };
+    var after = el("button", "padbtn", T.padAfter + " ▶");
+    after.onclick = function () {
+      send({ cmd: "pad", kind: kind, id: id, move: 1 });
+    };
+    moves.appendChild(before);
+    moves.appendChild(after);
+    box.appendChild(moves);
+    var hide = el("button", "padbtn hidebtn", pad.hidden ? T.padShow : T.padHide);
+    hide.onclick = function () {
+      send({ cmd: "pad", kind: kind, id: id, hidden: !pad.hidden });
+    };
+    box.appendChild(hide);
+    return box;
+  }
+
+  /** The sheet of a button (a layer's or a scene's): its head, and what goes in it. */
+  function sheetOf(titleText) {
+    var extra = el("div", "extra");
+    var head = el("div", "sheethead");
+    head.appendChild(el("b", "", titleText));
+    var close = el("button", "", "Cerrar");
+    close.type = "button";
+    close.onclick = closeSheet;
+    head.appendChild(close);
+    extra.appendChild(head);
+    return extra;
+  }
+  function moreButton(wrap, label) {
+    var more = el("button", "more", "");
+    more.type = "button";
+    more.setAttribute("aria-expanded", "false");
+    more.setAttribute("aria-label", T.more + ": " + label);
+    more.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+    more.onclick = function () {
+      var opening = openCard !== wrap;
+      closeSheet();
+      if (!opening) return;
+      wrap.classList.add("open");
+      more.setAttribute("aria-expanded", "true");
+      openCard = wrap;
+      document.body.classList.add("sheet");
+    };
+    return more;
+  }
+
   function build(v) {
+    // A change of looks rebuilds the buttons: the sheet that was open stays open on the same button.
+    var reopen = openCard ? openCard.getAttribute("data-pad") : null;
     closeSheet();
     $("title").textContent = v.name;
     var scenes = $("scenes");
     scenes.textContent = "";
-    $("scenesBox").hidden = v.scenes.length === 0;
     els.scenes = {};
+    var hiddenCount = 0;
+    var shownScenes = 0;
     v.scenes.forEach(function (scene) {
-      var b = el("button", "scene", scene.name);
+      var pad = scene.pad || { label: null, color: null, hidden: false };
+      if (pad.hidden) hiddenCount += 1;
+      if (pad.hidden && !showHidden) return;
+      shownScenes += 1;
+      var wrap = el("div", "scenewrap" + (pad.hidden ? " ghost" : ""));
+      wrap.setAttribute("data-pad", "scene:" + scene.id);
+      var b = el("button", "scene", pad.label || scene.name);
       b.onclick = function () {
         send({ cmd: "scene", sceneId: scene.id });
       };
-      scenes.appendChild(b);
+      paintPad(wrap, pad);
+      wrap.appendChild(b);
+      var sheet = sheetOf(pad.label || scene.name);
+      sheet.appendChild(customizeBlock("scene", scene.id, scene.name, pad));
+      wrap.appendChild(moreButton(wrap, scene.name));
+      wrap.appendChild(sheet);
+      scenes.appendChild(wrap);
       els.scenes[scene.id] = b;
     });
+    $("scenesBox").hidden = shownScenes === 0 && hiddenCount === 0;
     var box = $("layers");
     box.textContent = "";
     els.layers = {};
-    if (!v.layers.length) box.appendChild(el("p", "empty", T.noLayers));
+    var shownLayers = 0;
     v.layers.forEach(function (layer) {
-      var card = el("div", "layer");
+      var pad = layer.pad || { label: null, color: null, hidden: false };
+      if (pad.hidden) hiddenCount += 1;
+      if (pad.hidden && !showHidden) return;
+      shownLayers += 1;
+      var shownName = pad.label || layer.name;
+      var card = el("div", "layer" + (pad.hidden ? " ghost" : ""));
+      card.setAttribute("data-pad", "layer:" + layer.id);
+      paintPad(card, pad);
       // The whole pad is the button that matters most: put the layer on air, or take it off.
       var main = el("button", "main", "");
       var top = el("span", "top");
@@ -344,7 +501,8 @@
       ico.innerHTML = iconOf(layer.format);
       top.appendChild(ico);
       if (layer.texts.length) top.appendChild(el("span", "tag", "Aa"));
-      var name = el("span", "name", layer.name);
+      if (pad.hidden) top.appendChild(el("span", "tag", T.hiddenTag));
+      var name = el("span", "name", shownName);
       var chip = el("span", "chip", "");
       chip.setAttribute("aria-live", "polite");
       var act = el("span", "act", T.show);
@@ -357,15 +515,8 @@
       };
       card.appendChild(main);
 
-      // What is used less often waits in the sheet behind the dots: the schedule switch, next, restart and the live texts.
-      var extra = el("div", "extra");
-      var head = el("div", "sheethead");
-      head.appendChild(el("b", "", layer.name));
-      var close = el("button", "", "Cerrar");
-      close.type = "button";
-      close.onclick = closeSheet;
-      head.appendChild(close);
-      extra.appendChild(head);
+      // What is used less often waits in the sheet behind the dots: the schedule switch, next, restart, the elements, the live texts and the look of the button.
+      var extra = sheetOf(shownName);
 
       var sw = null;
       var autoLabel = null;
@@ -402,6 +553,23 @@
         pair.appendChild(restart);
         extra.appendChild(pair);
       }
+
+      // The elements of the layer by name (a sponsor, a file, a text): tap one to put exactly that one on air now.
+      var picks = [];
+      if (layer.slides.length > 1) {
+        var list = el("div", "elements");
+        list.appendChild(el("p", "customtitle", T.elements));
+        layer.slides.forEach(function (sl, i) {
+          var pick = el("button", "element", sl.label);
+          pick.onclick = function () {
+            send({ cmd: "show", layerId: layer.id, slide: i });
+          };
+          picks.push(pick);
+          list.appendChild(pick);
+        });
+        extra.appendChild(list);
+      }
+
       var inputs = {};
       layer.texts.forEach(function (t) {
         var wrap = el("div", "textbox");
@@ -440,27 +608,22 @@
         extra.appendChild(wrap);
         inputs[t.zoneId] = input;
       });
-      if (sw || skip || layer.texts.length) {
-        var more = el("button", "more", "");
-        more.type = "button";
-        more.setAttribute("aria-expanded", "false");
-        more.setAttribute("aria-label", T.more + ": " + layer.name);
-        more.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-        more.onclick = function () {
-          var opening = openCard !== card;
-          closeSheet();
-          if (!opening) return;
-          card.classList.add("open");
-          more.setAttribute("aria-expanded", "true");
-          openCard = card;
-          document.body.classList.add("sheet");
-        };
-        card.appendChild(more);
-        card.appendChild(extra);
-      }
+      extra.appendChild(customizeBlock("layer", layer.id, layer.name, pad));
+      card.appendChild(moreButton(card, layer.name));
+      card.appendChild(extra);
       box.appendChild(card);
-      els.layers[layer.id] = { card: card, chip: chip, act: act, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, inputs: inputs, id: layer.id, mode: layer.mode, name: layer.name };
+      els.layers[layer.id] = { card: card, chip: chip, act: act, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, picks: picks, inputs: inputs, id: layer.id, mode: layer.mode, name: shownName };
     });
+    if (!v.layers.length) box.appendChild(el("p", "empty", T.noLayers));
+    // The buttons that were hidden are one tap away, so hiding one is never a loss.
+    var hiddenBtn = $("hiddenBtn");
+    hiddenBtn.hidden = hiddenCount === 0;
+    hiddenBtn.textContent = showHidden ? T.hideHidden : T.showHidden + " (" + hiddenCount + ")";
+    if (reopen) {
+      var again = document.querySelector('[data-pad="' + reopen + '"]');
+      var dots = again && again.querySelector(".more");
+      if (dots) dots.click();
+    }
     built = structureKey(v);
   }
 
@@ -532,6 +695,7 @@
     ui.act.textContent = onAir ? T.hide : T.show;
     ui.main.className = "main" + (onAir ? " on" : "");
     ui.onAir = onAir;
+    if (ui.picks) for (var pi = 0; pi < ui.picks.length; pi++) ui.picks[pi].classList.toggle("on", onAir && v.slide === pi);
     ui.card.classList.toggle("live", onAir);
     ui.card.classList.toggle("off", !onAir && cls !== "chip wait");
     layer.texts.forEach(function (t) {

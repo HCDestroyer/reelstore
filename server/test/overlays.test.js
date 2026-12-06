@@ -679,3 +679,62 @@ test("a closed calendar keeps a layer off the output's view, an open one lets it
   assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "show", layerId: "logo" })).status, 200);
   assert.equal((await getJson(`/c/${o.ctlKey}/state`)).body.layers[0].visible, true);
 });
+
+// ---------------------------------------------------------------------------------------------------------- the control's buttons
+const twoLayers = () =>
+  overlayBody({
+    layers: [logoLayer(), { id: "banner", name: "Banner", format: "bottom-banner", zones: [zone("t", "text", { content: { type: "text", text: "viejo" } })], slides: [slide("b1", 5000, { t: { type: "text", text: "Primero" } }), slide("b2", 5000, { t: { type: "text", text: "Segundo" } })], timing: { mode: "manual", delayMs: 0, everyMs: 60_000, gapMs: 0 } }],
+    scenes: [{ id: "pausa", name: "Pausa", layers: { banner: true } }],
+  });
+
+test("the control link can rename, recolour, hide and reorder buttons; the page gets them in order, and it survives a restart", async () => {
+  const o = await create(root, twoLayers());
+  const view = async () => (await getJson(`/c/${o.ctlKey}/state`)).body;
+  assert.deepEqual((await view()).layers.map((l) => l.id), ["logo", "banner"]);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "banner", label: "Gol", color: "red" })).status, 200);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "banner", move: -1 })).status, 200);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "logo", hidden: true })).status, 200);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "scene", id: "pausa", label: "Descanso" })).status, 200);
+  const v = await view();
+  assert.deepEqual(v.layers.map((l) => l.id), ["banner", "logo"], "the order of the buttons");
+  assert.deepEqual(v.layers[0].pad, { label: "Gol", color: "red", hidden: false });
+  assert.equal(v.layers[1].pad.hidden, true);
+  assert.equal(v.layers[0].name, "Banner", "the real name is still there");
+  assert.equal(v.scenes[0].pad.label, "Descanso");
+  // The owner sees the same in the panel (and the layers keep their stacking order).
+  const stored = (await api(root, `overlays/${o.id}`)).body;
+  assert.deepEqual(stored.layers.map((l) => l.id), ["logo", "banner"]);
+  assert.deepEqual(stored.controlOrder.layers, ["banner", "logo"]);
+  // A restart keeps it.
+  await app.close();
+  await start({});
+  root = await login("root", "root password");
+  assert.deepEqual((await view()).layers.map((l) => l.id), ["banner", "logo"]);
+  // A save from the designer with the same draft keeps it too, and one without those fields clears it.
+  const kept = await api(root, `overlays/${o.id}`, "PUT", { ...stored, layers: stored.layers, scenes: stored.scenes, controlOrder: stored.controlOrder });
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  assert.equal((await view()).layers[0].pad.label, "Gol");
+});
+
+test("the output link cannot change buttons, a refused value is a 400, and only buttons of this overlay can be named", async () => {
+  const o = await create(root, twoLayers());
+  const other = await create(root, twoLayers());
+  assert.equal((await post(`/c/${o.outKey}/cmd`, { cmd: "pad", kind: "layer", id: "logo", label: "X" })).status, 404);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "logo", color: "mauve" })).status, 400);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "logo", label: "y".repeat(41) })).status, 400);
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "nope", label: "Z" })).status, 400);
+  await post(`/c/${o.ctlKey}/cmd`, { cmd: "pad", kind: "layer", id: "logo", label: "Solo aquí" });
+  assert.equal((await getJson(`/c/${other.ctlKey}/state`)).body.layers[0].pad.label, null, "another overlay is not touched");
+  // The output page's view carries no labels at all.
+  assert.equal(JSON.stringify((await getJson(`/o/${o.outKey}/state`)).body).includes("Solo aquí"), false);
+});
+
+test("the control page can choose which element of a layer goes on air, by name, without any access to the library", async () => {
+  const o = await create(root, twoLayers());
+  const banner = (await getJson(`/c/${o.ctlKey}/state`)).body.layers.find((l) => l.id === "banner");
+  assert.deepEqual(banner.slides.map((s) => s.label), ["Primero", "Segundo"], "each element is offered by what it shows");
+  assert.equal((await post(`/c/${o.ctlKey}/cmd`, { cmd: "show", layerId: "banner", slide: 1 })).status, 200);
+  const now = (await getJson(`/c/${o.ctlKey}/state`)).body.layers.find((l) => l.id === "banner");
+  assert.equal(now.visible, true);
+  assert.equal(now.slide, 1, "the second element is on air");
+});

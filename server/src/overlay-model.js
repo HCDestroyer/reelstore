@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { ValidationError } from "./model.js";
 
@@ -21,6 +22,7 @@ export const MAX_OVERLAY_SCENES = 12;
 export const MAX_SPONSOR_LOGOS = 8;
 export const MAX_NAME = 80;
 export const MAX_TEXT = 500;
+const core = createRequire(import.meta.url)("./overlay-core.cjs");
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_SLIDE_MS = 3600 * 1000;
 const MAX_TRANSITION_MS = 5000;
@@ -206,6 +208,26 @@ function parseSchedule(raw, label = "schedule") {
   return { from, to, days, daily, utcOffsetMin };
 }
 
+/** How a button of the control looks (a layer's or a scene's), or null for the default look. */
+function parsePad(raw, label) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) fail(`${label} must be an object or null`);
+  let text = null;
+  if (raw.label !== undefined && raw.label !== null) {
+    if (typeof raw.label !== "string") fail(`${label}.label must be text`);
+    text = raw.label.trim().slice(0, 1000);
+    if (text.length > core.PAD_LABEL_MAX) fail(`${label}.label may have at most ${core.PAD_LABEL_MAX} characters`);
+    if (text === "") text = null;
+  }
+  let colour = null;
+  if (raw.color !== undefined && raw.color !== null) {
+    if (!Object.hasOwn(core.PAD_COLORS, raw.color)) fail(`${label}.color must be one of ${Object.keys(core.PAD_COLORS).join(", ")}`);
+    colour = raw.color;
+  }
+  const hidden = raw.hidden === true;
+  return text === null && colour === null && !hidden ? null : { label: text, color: colour, hidden };
+}
+
 function parseSlide(raw, zones, ctx, seen, label) {
   if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
   const id = idOf(raw.id, `${label}.id`, seen);
@@ -240,6 +262,7 @@ function parseLayer(raw, ctx, seen, label) {
     slides,
     timing: parseTiming(raw.timing, slides, `${label}.timing`),
     schedule: parseSchedule(raw.schedule, `${label}.schedule`),
+    pad: parsePad(raw.pad, `${label}.pad`),
     transition: parseOverlayTransition(raw.transition, `${label}.transition`),
   };
 }
@@ -267,9 +290,12 @@ export function parseOverlay(body, ctx) {
       if (typeof value !== "boolean") fail(`${label}.layers.${layerId} must be true or false`);
       on[layerId] = value;
     }
-    return { id: idOf(s.id, `${label}.id`, sceneIds), name: nameOf(s.name, `${label}.name`), layers: on };
+    return { id: idOf(s.id, `${label}.id`, sceneIds), name: nameOf(s.name, `${label}.name`), layers: on, pad: parsePad(s.pad, `${label}.pad`) };
   });
-  return { name, canvas, layers, scenes };
+  // The order of the buttons of the control: only ids that exist, each once; the rest follow in the order they are defined.
+  const order = (ids, known) => (Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === "string" && known.has(id)))] : []);
+  const controlOrder = { layers: order(body.controlOrder?.layers, layerIds), scenes: order(body.controlOrder?.scenes, sceneIds) };
+  return { name, canvas, layers, scenes, controlOrder };
 }
 
 /** A sponsor: a name, its logos (images of the library) and a colour. Formats point at a sponsor instead of at one file. */
