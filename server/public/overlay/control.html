@@ -107,6 +107,14 @@
   details.help ul { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
   #toast { position: fixed; left: 14px; right: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 40; max-width: 652px; margin: 0 auto; background: var(--danger); color: #fff; padding: 12px 14px; border-radius: 12px; display: none; }
   @media (max-height: 480px) and (orientation: landscape) { main { padding-bottom: 80px; } .layer .main { min-height: 100px; } }
+  /* Inside the panel (?embed=1): part of the app, not a page in a frame. No title or theme button (the panel's header has them), no
+     frame look, the whole width, and the dock fixed at the bottom of the space the panel gives it. */
+  html[data-embed] main { max-width: none; padding: 4px 4px calc(96px + env(safe-area-inset-bottom)); }
+  html[data-embed] .titlebox h1, html[data-embed] .themebtn, html[data-embed] details.help { display: none; }
+  html[data-embed] header { padding: 0 0 6px; }
+  html[data-embed] .dockrow { max-width: none; }
+  html[data-embed] #dock { box-shadow: none; border-radius: 18px 18px 0 0; }
+  html[data-embed] #layers, html[data-embed] #scenes { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>

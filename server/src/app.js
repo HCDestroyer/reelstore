@@ -44,6 +44,7 @@ const STATIC_TYPES = {
   ".ico": "image/x-icon",
   ".json": "application/json",
   ".woff2": "font/woff2",
+  ".webm": "video/webm",
 };
 
 /**
@@ -447,7 +448,7 @@ export async function createApp({
     throw new HttpError(404, "not found");
   }
 
-  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"], "preview.html": ["output.html", "public"], "theme.js": ["theme.js", "public"] };
+  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"], "preview.html": ["output.html", "public"], "theme.js": ["theme.js", "public"], "alpha-test.webm": ["alpha-test.webm", "public"], "alpha-test.png": ["alpha-test.png", "public"] };
 
   async function serveOverlayAsset(res, name) {
     const entry = OVERLAY_ASSETS[name];

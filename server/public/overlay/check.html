@@ -76,6 +76,8 @@
     var v = document.createElement("video");
     add("Vídeo MP4 (H.264)", v.canPlayType && v.canPlayType('video/mp4; codecs="avc1.42E01E"') ? "ok" : "no", String(v.canPlayType && v.canPlayType('video/mp4; codecs="avc1.42E01E"')));
     add("Vídeo WebM (para transparencia)", v.canPlayType && v.canPlayType('video/webm; codecs="vp9"') ? "ok" : "na", String(v.canPlayType && v.canPlayType('video/webm; codecs="vp9"')));
+    imageTest();
+    videoTest();
     var style = document.createElement("div").style;
     add("CSS: transiciones y transformaciones", "transition" in style && "transform" in style ? "ok" : "no");
     add("CSS: unidades vw/vh y porcentajes", "ok");
@@ -94,6 +96,59 @@
       socket();
     };
     x.send();
+  }
+  /** Pixel (x, y) of an element drawn on a canvas: [r, g, b, a], or null when the engine will not let us read it. */
+  function pixel(el, x, y) {
+    try {
+      var c = document.createElement("canvas");
+      c.width = 64;
+      c.height = 64;
+      var g = c.getContext("2d");
+      g.drawImage(el, 0, 0, 64, 64);
+      return g.getImageData(x, y, 1, 1).data;
+    } catch (e) {
+      return null;
+    }
+  }
+  // The files are 64 x 64: red on the left half, see-through on the right. A picture or video that keeps its transparency reads alpha 0 on the right.
+  function imageTest() {
+    var img = new Image();
+    img.onload = function () {
+      var left = pixel(img, 16, 32);
+      var right = pixel(img, 48, 32);
+      if (!left || !right) return add("Imagen PNG con transparencia", "na", "se ve, pero el motor no deja medirla");
+      add("Imagen PNG con transparencia", right[3] === 0 && left[3] === 255 ? "ok" : "no", "alfa a la derecha: " + right[3] + " (debe ser 0)");
+    };
+    img.onerror = function () {
+      add("Imagen PNG con transparencia", "no", "la imagen de prueba no cargó: un logo tampoco se vería");
+    };
+    img.src = "/o/assets/alpha-test.png";
+  }
+  function videoTest() {
+    var v = document.createElement("video");
+    v.muted = true;
+    v.setAttribute("playsinline", "");
+    var finished = false;
+    function end(state, detail) {
+      if (finished) return;
+      finished = true;
+      add("Video con transparencia (WebM VP9 con alfa)", state, detail);
+    }
+    v.onloadeddata = function () {
+      setTimeout(function () {
+        var left = pixel(v, 16, 32);
+        var right = pixel(v, 48, 32);
+        if (!left || !right) return end("na", "reproduce, pero el motor no deja medirlo");
+        if (left[0] < 150) return end("no", "no dibujó el video de prueba (¿no lo decodifica?)");
+        end(right[3] === 0 ? "ok" : "no", right[3] === 0 ? "la parte transparente se ve transparente" : "la parte transparente sale OPACA (fondo negro): hace falta el video empaquetado");
+      }, 300);
+    };
+    v.onerror = function () {
+      end("no", "no abre WebM con alfa: un video con fondo transparente saldría negro o no saldría");
+    };
+    setTimeout(function () { end("no", "sin respuesta en 8 s"); }, 8000);
+    v.src = "/o/assets/alpha-test.webm";
+    try { v.load(); var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
   }
   function socket() {
     if (!("WebSocket" in window)) return done();

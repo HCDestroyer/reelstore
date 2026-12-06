@@ -336,7 +336,8 @@
     } catch (e) {}
     applyTheme(next);
   };
-  applyTheme(currentTheme());
+  // Inside the panel the theme belongs to the panel (theme.js already set it): the page neither shows the button nor changes it.
+  if (!document.documentElement.hasAttribute("data-embed")) applyTheme(currentTheme());
 
   var showHidden = false;
   var COLOR_NAMES = { green: "Verde", blue: "Azul", purple: "Morado", pink: "Rosa", orange: "Naranja", teal: "Turquesa", red: "Rojo", gray: "Gris" };

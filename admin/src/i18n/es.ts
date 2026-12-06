@@ -143,6 +143,12 @@ export const t = {
     },
     // zones
     zonesTitle: "Zonas",
+    layerSections: "Secciones de la capa",
+    tabZones: "Zonas",
+    tabTiming: "Cuándo",
+    tabSchedule: "Calendario",
+    tabSlides: "Elementos",
+    tabTransition: "Animación",
     zonesHelp: "Arrastra para mover y usa los tiradores para cambiar el tamaño. Las medidas son un porcentaje del lienzo, así valen para cualquier resolución.",
     addZone: "Añadir zona",
     removeZone: "Quitar zona",

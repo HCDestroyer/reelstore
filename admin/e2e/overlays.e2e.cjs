@@ -108,15 +108,15 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await picker.waitFor({ state: "detached" });
   check(/ACME/.test(await zoneForm.getByTestId("pick-field").first().textContent()) && (await zoneForm.getByTestId("pick-field").first().locator("img").count()) === 1, "the field now shows the logo and its name");
   // Always on, so the output shows it at once.
+  await editor.getByRole("tab", { name: /^Cuándo/ }).first().click();
   await editor.getByRole("button", { name: /Modo/ }).first().click();
   await page.getByRole("option", { name: "Siempre", exact: true }).click();
 
   // The calendar: open since 2020, so the checks below still see the layer; days and the daily window are tried and put back.
   const schedule = editor.getByTestId("schedule");
-  check(/Sin límite/.test(await schedule.textContent()) && (await schedule.getAttribute("data-expanded")) === null, "the calendar is a closed card that says what is inside (Sin límite)");
-  await schedule.getByRole("button", { name: /Calendario/ }).click();
+  await editor.getByRole("tab", { name: /Calendario/ }).first().click();
+  check(/Sin límite|Limitar a un calendario/.test(await schedule.textContent()), "the calendar is a tab of the layer");
   await schedule.getByText("Limitar a un calendario").waitFor();
-  await sleep(400); // the card opens with a short animation
   await schedule.getByText("Limitar a un calendario").click();
   await schedule.getByLabel("Desde").fill("2020-01-01T00:00");
   const monday = schedule.getByRole("button", { name: "Lunes" });
@@ -125,9 +125,10 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await monday.click();
   check((await monday.getAttribute("aria-pressed")) === "false", "and chosen again it is cleared");
   check(/desde 2020-01-01 00:00/.test(await schedule.getByTestId("schedule-summary").textContent()), "the summary names the start date on the calendar's own clock");
-  check(/desde 2020-01-01 00:00/.test(await schedule.getByRole("button", { name: /Calendario/ }).textContent()), "and the closed card repeats it in its header");
+  check(/●/.test(await editor.getByRole("tab", { name: /Calendario/ }).first().textContent()), "and the tab carries a dot while a calendar is on");
 
   // Times are typed the way people say them, and the system turns them into seconds.
+  await editor.getByRole("tab", { name: /Elementos/ }).first().click();
   const slideFold = editor.locator("[data-section=slides] [data-slide]").first();
   const duration = slideFold.getByLabel("Duración en pantalla");
   await duration.fill("1:30");
@@ -142,6 +143,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await duration.blur();
   check((await duration.inputValue()) === "1 min 30 s", "leaving the field tidies the text up (1 min 30 s)");
 
+  await page.screenshot({ path: join(process.env.SHOTS || work, "editor-tabs.png") });
   // Many elements stay readable: each is a card, one open at a time, and a closed one says how long it lasts and what it shows.
   const add = editor.getByRole("button", { name: "Añadir elemento" });
   for (let n = 0; n < 3; n++) await add.click();
@@ -151,11 +153,12 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check(/1 min 30 s/.test(await folds.first().textContent()) && /ACME/.test(await folds.first().textContent()), "a closed card still says its time and what it shows (ACME)");
   await folds.first().getByRole("button", { name: /Elemento 1/ }).click();
   check((await editor.locator("[data-section=slides] [data-slide][data-expanded=true]").count()) === 1 && (await folds.first().getAttribute("data-expanded")) === "true", "opening another closes the previous one");
-  check(/4 elementos/.test(await editor.locator("[data-section=slides]").getByRole("button", { name: /Elementos/ }).first().textContent()), "and the header of the group counts them (4 elementos)");
+  check(/Elementos\s*4/.test(await editor.getByRole("tab", { name: /Elementos/ }).first().textContent()), "and the tab counts them (Elementos 4)");
   for (let n = 0; n < 3; n++) await editor.locator("[data-section=slides] [data-slide]").last().getByRole("button", { name: "Quitar elemento" }).click();
   check((await folds.count()) === 1, "the extra ones are removed again");
 
   // Drag the zone with the mouse, resize it with a handle.
+  await editor.getByRole("tab", { name: /^Zonas/ }).first().click();
   const canvas = editor.locator("[aria-label=Zonas]").first();
   const zone = canvas.locator("[data-zone=brand]");
   await canvas.scrollIntoViewIfNeeded(); // the dialog scrolls inside: a mouse outside the window would hit the backdrop
@@ -261,6 +264,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const deck = page.frameLocator("[data-testid=control-frame]");
   await deck.locator(".layer").first().waitFor();
   check((await deck.locator(".layer .main").count()) >= 2 && (await deck.locator("#dock").count()) === 1, "it is the same control the phone has: a pad per layer and the dock with pause and hide all");
+  await page.screenshot({ path: join(process.env.SHOTS || work, "control-embedded.png") });
   await deck.locator(".layer").first().locator(".more").click();
   await deck.locator(".layer").first().locator(".switch").click();
   await deck.locator("body").press("Escape");
