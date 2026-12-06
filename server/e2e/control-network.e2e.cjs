@@ -59,6 +59,10 @@ async function main() {
     await page.waitForSelector(".layer");
     return page;
   };
+  const openMore = async (page, i) => {
+    const more = page.locator(".layer").nth(i).locator(".more");
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  };
   const conn = (p) => p.locator("#dot").textContent();
   const banner = async (p) => (await p.locator("#offline").isVisible()) ? (await p.locator("#offline").textContent()) : "";
 
@@ -67,15 +71,21 @@ async function main() {
   let page = await open(o);
   check(await until(async () => (await conn(page)) === "En vivo"), "the page says it is live when the socket is up");
   check((await banner(page)) === "", "and shows no warning");
-  check((await page.locator(".layer").first().locator(".main").textContent()) === "Ocultar", "a layer that is on air offers one big button: Ocultar");
-  check((await page.locator(".layer").nth(1).locator(".main").textContent()) === "Mostrar ahora", "a hidden one offers Mostrar ahora");
+  check((await page.locator(".layer").first().locator(".main .act").textContent()) === "Ocultar", "a layer that is on air offers one big button: Ocultar");
+  check((await page.locator(".layer").nth(1).locator(".main .act").textContent()) === "Mostrar ahora", "a hidden one offers Mostrar ahora");
+  check(/En pantalla: Logo|En pantalla: logo/i.test(await page.locator("#summary").textContent()), "the header says what is on air, at a glance");
+  check((await page.locator("#dock").isVisible()) && (await page.locator("#dock #hideAll").isVisible()) && (await page.locator("#dock .scene").count()) === 2, "the quick actions (scenes, pause, hide all) live in a bar fixed at the bottom");
+  const dock = await page.locator("#dock").boundingBox();
+  check(Math.abs(dock.y + dock.height - 800) < 2, "that bar sits at the bottom edge of the screen, where the thumb rests");
+  check((await page.locator(".layer").nth(1).locator(".main").boundingBox()).height >= 60, "a layer is one tile at least 60 px high: the whole row is the button");
   await page.locator(".layer").nth(1).locator(".main").click();
   check(await until(async () => (await view(o)).layers[1].state.triggeredAt !== null), "pressing it puts the layer on air");
-  check(await until(async () => (await page.locator(".layer").nth(1).locator(".main").textContent()) === "Ocultar"), "and the button turns into Ocultar once confirmed");
+  check(await until(async () => (await page.locator(".layer").nth(1).locator(".main .act").textContent()) === "Ocultar"), "and the button turns into Ocultar once confirmed");
   // Reiniciar: the layer goes back to its first element and its schedule counts from now.
   const epochBefore = (await view(o)).layers[2].state.epoch;
   check((await page.locator(".layer").nth(1).locator(".skip").count()) === 0, "a layer with one element and no schedule offers no Siguiente / Reiniciar");
   await sleep(1200);
+  await openMore(page, 2);
   await page.locator(".layer").nth(2).getByRole("button", { name: "Reiniciar" }).click();
   check(await until(async () => (await view(o)).layers[2].state.epoch > epochBefore), "Reiniciar restarts the layer's schedule from now");
   await page.context().close();
@@ -88,8 +98,9 @@ async function main() {
   app.overlays.closeAll(); // the server side of the sockets goes away, as when the phone leaves the Wi-Fi
   check(await until(async () => (await conn(page)) === "Reconectando…", 12000), "with no signal the chip says Reconectando…");
   check(/Sin conexión/.test(await banner(page)), "and a warning explains it");
+  await openMore(page, 0);
   await page.locator(".layer").first().locator(".switch").click();
-  check((await page.locator(".layer").first().locator(".main").textContent()) === "Enviando…", "a change made offline shows Enviando… instead of pretending");
+  check((await page.locator(".layer").first().locator(".main .act").textContent()) === "Enviando…", "a change made offline shows Enviando… instead of pretending");
   check(await until(async () => /1 cambio/.test(await banner(page)), 6000), "the warning counts the change waiting");
   check((await enabled(o, "logo")) === true, "the server has not changed yet");
   await page.context().setOffline(false);
@@ -110,6 +121,7 @@ async function main() {
     return route.fulfill({ response });
   });
   await until(async () => (await page.locator(".layer").count()) === 3);
+  await openMore(page, 0);
   await page.locator(".layer").first().locator(".switch").click(); // toggle: applying it twice would undo it
   check(await until(async () => (await page.locator(".layer").first().locator(".chip").textContent()) === "Apagada", 20000), "after two lost answers the change is confirmed");
   check(hits >= 3, `the phone sent it again (${hits} copies)`);
@@ -121,14 +133,15 @@ async function main() {
   page = await open(o, { ws: false });
   await page.route(/\/c\/[^/]+\//, async (route) => { await sleep(2500); await route.continue(); });
   await page.locator(".layer").nth(1).locator(".main").click();
-  check((await page.locator(".layer").nth(1).locator(".main").textContent()) === "Enviando…" && (await page.locator(".layer").nth(1).locator(".main").isDisabled()), "on a slow network the button shows Enviando… and cannot be pressed twice");
-  check(await until(async () => (await page.locator(".layer").nth(1).locator(".main").textContent()) === "Ocultar", 20000), "and ends consistent when the slow answer arrives");
+  check((await page.locator(".layer").nth(1).locator(".main .act").textContent()) === "Enviando…" && (await page.locator(".layer").nth(1).locator(".main").isDisabled()), "on a slow network the button shows Enviando… and cannot be pressed twice");
+  check(await until(async () => (await page.locator(".layer").nth(1).locator(".main .act").textContent()) === "Ocultar", 20000), "and ends consistent when the slow answer arrives");
   await page.context().close();
 
   // ---------------------------------------------------------------------------------------------------- 5. the server refuses forever: the person is told, nothing hangs
   o = await api("overlays", "POST", body());
   page = await open(o, { ws: false });
   await page.route(/\/c\/[^/]+\/cmd/, (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ ok: false, error: "layer not found" }) }));
+  await openMore(page, 0);
   await page.locator(".layer").first().locator(".switch").click();
   check(await until(async () => /No se pudo aplicar: layer not found/.test(await page.locator("#toast").textContent())), "a refusal is shown to the person");
   check(await until(async () => !(await page.locator(".layer").first().locator(".main").isDisabled())), "and the button is free again");
@@ -178,6 +191,23 @@ async function main() {
   check(await until(async () => (await page.locator(".layer").first().locator(".chip").textContent()) !== "En pantalla"), "the second tap hides what is on air");
   await sleep(3500);
   check((await page.locator("#hideAll").textContent()) === "Ocultar todo", "an unconfirmed ask goes back to normal by itself");
+
+  // Pause: stops what appears by itself (the layers that follow a schedule), asks twice, and resumes with one tap.
+  o = await api("overlays", "POST", body());
+  await page.context().close();
+  page = await open(o);
+  await until(async () => (await conn(page)) === "En vivo");
+  check((await page.locator("#pauseAll").textContent()) === "Pausar automáticas", "the dock offers to pause the automatic layers");
+  await page.locator("#pauseAll").click();
+  check(/Toca otra vez/.test(await page.locator("#pauseAll").textContent()), "the first tap on Pausar only asks");
+  await sleep(400);
+  check((await enabled(o, "logo")) === true, "and nothing was paused");
+  await page.locator("#pauseAll").click();
+  check(await until(async () => (await enabled(o, "logo")) === false && (await enabled(o, "turns")) === false), "the second tap switches every automatic layer off");
+  check(await until(async () => (await page.locator("#pauseAll").textContent()) === "Reanudar automáticas"), "and the button turns into Reanudar");
+  check(await until(async () => /Apagada/.test(await page.locator(".layer").first().locator(".chip").textContent())), "each layer shows as off");
+  await page.locator("#pauseAll").click();
+  check(await until(async () => (await enabled(o, "logo")) === true && (await enabled(o, "turns")) === true), "Reanudar puts them all back with a single tap (nothing on air was at risk)");
   await page.context().close();
 
   // ---------------------------------------------------------------------------------------------------- 9. the link is revoked
@@ -217,7 +247,7 @@ async function main() {
   const chip = (i) => page.locator(".layer").nth(i).locator(".chip");
   check(await until(async () => /^Fuera de horario · abre (mañana )?\d\d:\d\d$/.test(await chip(0).textContent())), "a layer whose calendar is closed says when it opens");
   check(await until(async () => (await chip(1).textContent()) === "Fuera de horario"), "and one whose calendar ended says only that");
-  check((await page.locator(".layer").first().locator(".main").textContent()) === "Mostrar ahora", "its button still offers Mostrar ahora (a person's order ignores the calendar)");
+  check((await page.locator(".layer").first().locator(".main .act").textContent()) === "Mostrar ahora", "its button still offers Mostrar ahora (a person's order ignores the calendar)");
   await page.locator(".layer").first().locator(".main").click();
   check(await until(async () => (await chip(0).textContent()) === "En pantalla"), "and pressing it puts the layer on air");
   await page.context().close();

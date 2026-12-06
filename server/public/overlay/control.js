@@ -49,6 +49,12 @@
     loadFailed: "No se pudo cargar. Reintentando…",
     confirmHideAll: "¿Ocultar todo? Toca otra vez",
     hideAll: "Ocultar todo",
+    pause: "Pausar automáticas",
+    resume: "Reanudar automáticas",
+    confirmPause: "¿Pausar? Toca otra vez",
+    more: "Más opciones",
+    nothingOn: "Nada en pantalla",
+    onNow: "En pantalla: ",
   };
   var FORMATS = {
     "recurring-logo": "Logo recurrente",
@@ -273,23 +279,28 @@
     if (!v.layers.length) box.appendChild(el("p", "empty", T.noLayers));
     v.layers.forEach(function (layer) {
       var card = el("div", "layer");
-      var top = el("div", "top");
-      var name = el("div", "name");
+      var line = el("div", "line");
+      // The whole tile is the button that matters most: put the layer on air, or take it off. Big, and where the thumb is.
+      var main = el("button", "main", "");
+      var name = el("span", "name");
       name.appendChild(el("b", "", layer.name));
       var format = FORMATS[layer.format] || layer.format;
       if (format !== layer.name) name.appendChild(el("small", "", format));
       var chip = el("span", "chip", "");
       chip.setAttribute("aria-live", "polite");
-      top.appendChild(name);
-      top.appendChild(chip);
-      card.appendChild(top);
-
-      // One big button does the thing people want most: put it on air, or take it off.
-      var main = el("button", "main primary", T.show);
+      var act = el("span", "act", T.show);
+      name.appendChild(chip);
+      main.appendChild(name);
+      main.appendChild(act);
       main.onclick = function () {
         send(main.dataset.act === "hide" ? { cmd: "hide", layerId: layer.id } : { cmd: "show", layerId: layer.id });
       };
-      card.appendChild(main);
+      line.appendChild(main);
+      card.appendChild(line);
+
+      // What is used less often waits behind "more": the schedule switch, next and restart.
+      var extra = el("div", "extra");
+      extra.hidden = true;
 
       var sw = null;
       var autoLabel = null;
@@ -305,7 +316,7 @@
         autoLabel = el("span", "autolabel", T.auto);
         row.appendChild(sw);
         row.appendChild(autoLabel);
-        card.appendChild(row);
+        extra.appendChild(row);
       }
 
       var skip = null;
@@ -324,7 +335,21 @@
         };
         pair.appendChild(skip);
         pair.appendChild(restart);
-        card.appendChild(pair);
+        extra.appendChild(pair);
+      }
+      if (sw || skip) {
+        var more = el("button", "more", "");
+        more.type = "button";
+        more.setAttribute("aria-expanded", "false");
+        more.setAttribute("aria-label", T.more + ": " + layer.name);
+        more.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+        more.onclick = function () {
+          var open = extra.hidden;
+          extra.hidden = !open;
+          more.setAttribute("aria-expanded", open ? "true" : "false");
+        };
+        line.appendChild(more);
+        card.appendChild(extra);
       }
 
       var inputs = {};
@@ -366,7 +391,7 @@
         inputs[t.zoneId] = input;
       });
       box.appendChild(card);
-      els.layers[layer.id] = { card: card, chip: chip, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, inputs: inputs, id: layer.id };
+      els.layers[layer.id] = { card: card, chip: chip, act: act, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, inputs: inputs, id: layer.id, mode: layer.mode, name: layer.name };
     });
     built = structureKey(v);
   }
@@ -381,7 +406,7 @@
       ui.card.className = ui.card.className.replace(/ busy/g, "") + (on ? " busy" : "");
       ui.main.disabled = on || dead;
       if (ui.skip) ui.skip.disabled = ui.restart.disabled = on || dead;
-      if (on) ui.main.textContent = T.sending;
+      if (on) ui.act.textContent = T.sending;
       else if (view) refreshLayer(ui, serverNow());
     }
   }
@@ -436,8 +461,9 @@
     }
     var act = onAir ? "hide" : "show";
     ui.main.dataset.act = act;
-    ui.main.textContent = onAir ? T.hide : T.show;
-    ui.main.className = "main " + (onAir ? "" : "primary");
+    ui.act.textContent = onAir ? T.hide : T.show;
+    ui.main.className = "main" + (onAir ? " on" : "");
+    ui.onAir = onAir;
     ui.card.className = "layer" + (onAir ? " live" : "") + (ui.card.className.indexOf(" busy") >= 0 ? " busy" : "");
     layer.texts.forEach(function (t) {
       var input = ui.inputs[t.zoneId];
@@ -454,6 +480,54 @@
       if (ui.card.className.indexOf(" busy") < 0) refreshLayer(ui, now);
     }
     for (var sid in els.scenes) els.scenes[sid].className = "scene" + (view.scene === sid ? " active" : "");
+    // At a glance: what is on air right now, and whether the automatic layers are paused.
+    var names = [];
+    for (var lid in els.layers) if (els.layers[lid].onAir) names.push(els.layers[lid].name);
+    $("summary").textContent = names.length ? T.onNow + names.join(", ") : T.nothingOn;
+    $("summary").className = names.length ? "on" : "";
+    var auto = autoLayers();
+    var pauseBtn = $("pauseAll");
+    pauseBtn.hidden = auto.length === 0;
+    if (!pauseTimer) pauseBtn.textContent = allPaused(auto) ? T.resume : T.pause;
+  }
+
+  function autoLayers() {
+    var out = [];
+    if (!view) return out;
+    for (var i = 0; i < view.layers.length; i++) if (view.layers[i].mode !== "manual") out.push(view.layers[i]);
+    return out;
+  }
+  function allPaused(list) {
+    if (list.length === 0) return false;
+    for (var i = 0; i < list.length; i++) if (list[i].state.enabled) return false;
+    return true;
+  }
+
+  // "Pause" stops what appears by itself (every layer that follows a schedule); "Resume" lets it go on. Pausing asks twice, like hide-all:
+  // it takes the logo and the banners off at once, and a stray tap in the middle of a broadcast must not do that.
+  var pauseTimer = null;
+  $("pauseAll").onclick = function () {
+    var b = $("pauseAll");
+    if (!view || dead) return;
+    var list = autoLayers();
+    var paused = allPaused(list);
+    if (!paused && !pauseTimer) {
+      b.textContent = T.confirmPause;
+      b.className = "armed";
+      pauseTimer = setTimeout(resetPause, 3000);
+      return;
+    }
+    resetPause();
+    list.forEach(function (layer) {
+      if (layer.state.enabled !== paused) send({ cmd: "toggle", layerId: layer.id, enabled: paused });
+    });
+  };
+  function resetPause() {
+    clearTimeout(pauseTimer);
+    pauseTimer = null;
+    var b = $("pauseAll");
+    b.className = "";
+    b.textContent = allPaused(autoLayers()) ? T.resume : T.pause;
   }
 
   function onState(next) {

@@ -203,6 +203,7 @@ async function main() {
   check((await ctl.evaluate(() => document.querySelector(".chip.live")?.textContent)) === "En pantalla", "the control page says what is on screen");
 
   // The switch of the first layer, clicked like a person would.
+  await ctl.locator(".layer").first().locator(".more").click();
   await ctl.locator(".layer").first().locator(".switch").click();
   check(await until(async () => !(await onScreen(out, "logo"))), "switching a layer off on the control page takes it off the output within a second");
   check((await ctl.locator(".layer").first().locator(".chip").textContent()) === "Apagada", "and the control page shows it as off");
