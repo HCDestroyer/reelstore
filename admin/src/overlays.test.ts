@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
-import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
+import { previewDraft, previewStatus, filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import type { Media, Sponsor, Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
 const layer = (extra: Partial<OverlayLayer> = {}): OverlayLayer => ({
@@ -240,5 +240,68 @@ describe("filterPickerItems", () => {
     expect(filterPickerItems(items, "banco patro").map((i) => i.key)).toEqual(["b"]);
     expect(filterPickerItems(items, "banco norte")).toEqual([]);
     expect(filterPickerItems(items, "png").map((i) => i.key)).toEqual(["c"]);
+  });
+});
+
+describe("previewDraft", () => {
+  const media = [{ id: "m1", filename: "a.png", name: "A", type: "image" }, { id: "m2", filename: "b.mp4", name: "B", type: "video" }, { id: "m3", filename: "c.png", name: "C", type: "image" }] as unknown as Media[];
+  const sponsors = [{ id: "s1", name: "ACME", logoMediaIds: ["m1", "m3"] }, { id: "s2", name: "Vacío", logoMediaIds: [] }] as unknown as Sponsor[];
+  const url = (m: Media) => `/media/${m.id}?t=x`;
+  const draft = {
+    ...emptyOverlayDraft(),
+    name: "D",
+    scenes: [{ id: "sc", name: "Escena", layers: { l1: true } }],
+    layers: [
+      {
+        id: "l1",
+        name: "L",
+        format: "custom",
+        zones: [
+          { id: "img", role: "image", x: 1, y: 2, w: 3, h: 4, fit: "contain", bg: null, radius: 0, opacity: 1, content: { type: "sponsor", sponsorId: "s1" } },
+          { id: "vid", role: "video", x: 0, y: 0, w: 10, h: 10, fit: "cover", bg: null, radius: 0, opacity: 1, content: { type: "media", mediaId: "m2" } },
+          { id: "txt", role: "text", x: 0, y: 0, w: 10, h: 10, fit: "contain", bg: null, radius: 0, opacity: 1, content: { type: "text", text: "Hola" }, style: { color: "#fff", size: 4, weight: "bold", italic: false, align: "left", font: "sans" } },
+        ],
+        slides: [
+          { id: "a", durationMs: 1000, contents: {} },
+          { id: "b", durationMs: 1000, contents: { img: { type: "sponsor", sponsorId: "s1", logoIndex: 1 }, vid: null, txt: { type: "text", text: "Otro" } } },
+          { id: "c", durationMs: 1000, contents: { img: { type: "sponsor", sponsorId: "s2" }, vid: { type: "media", mediaId: "gone" } } },
+        ],
+        timing: { mode: "always", delayMs: 0, everyMs: 60_000, gapMs: 0 },
+        transition: { in: { type: "fade", durationMs: 100 }, out: { type: "fade", durationMs: 100 } },
+      },
+    ],
+  } as unknown as OverlayDraft;
+  const out = previewDraft(draft, media, sponsors, url);
+  const slides = out.layers[0]!.slides;
+
+  it("gives every slide the content of every zone: its own, or else the zone's default", () => {
+    expect(slides[0]!.contents).toEqual({ img: { type: "image", url: "/media/m1?t=x", name: "ACME" }, vid: { type: "video", url: "/media/m2?t=x" }, txt: { type: "text", text: "Hola" } });
+  });
+  it("lets a slide choose another logo of the sponsor, empty a zone or give another text", () => {
+    expect(slides[1]!.contents.img).toEqual({ type: "image", url: "/media/m3?t=x", name: "ACME" });
+    expect(slides[1]!.contents.vid).toBeNull();
+    expect(slides[1]!.contents.txt).toEqual({ type: "text", text: "Otro" });
+  });
+  it("draws nothing for a sponsor without logos or a file that is gone, rather than a broken picture", () => {
+    expect(slides[2]!.contents.img).toBeNull();
+    expect(slides[2]!.contents.vid).toBeNull();
+  });
+  it("keeps what the page needs and nothing about people", () => {
+    expect(Object.keys(out.layers[0]!).sort()).toEqual(["format", "id", "schedule", "slides", "timing", "transition", "zones"]);
+    expect(out.layers[0]!.schedule).toBeNull();
+    expect(out.scenes).toEqual([{ id: "sc", name: "Escena", layers: { l1: true } }]);
+  });
+});
+
+describe("previewStatus", () => {
+  const st = (p: Partial<{ enabled: boolean; visible: boolean; outside: boolean; next: number | null }>) => ({ id: "x", enabled: true, visible: false, forced: false, slide: null, outside: false, next: null, ...p });
+  it("says what a layer is doing in words", () => {
+    expect(previewStatus(st({ visible: true }), 0, false)).toEqual({ kind: "live", text: "En pantalla" });
+    expect(previewStatus(st({ enabled: false }), 0, false).text).toBe("Apagada");
+    expect(previewStatus(st({ outside: true }), 0, false).text).toBe("Fuera de horario");
+    expect(previewStatus(st({ next: 42_000 }), 0, false).text).toBe("Aparece en 42 s");
+    expect(previewStatus(st({ next: 1 }), 0, false).text).toBe("Aparece en 1 s");
+    expect(previewStatus(st({}), 0, true).text).toBe("Oculta");
+    expect(previewStatus(st({ next: null }), 0, false).text).toBe("Oculta");
   });
 });

@@ -82,7 +82,9 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // ------------------------------------------------------------------------------------------------ an overlay
   await page.getByRole("button", { name: "Overlays", exact: true }).first().click();
   await page.getByRole("button", { name: "Nuevo overlay" }).click();
-  const editor = page.getByRole("dialog");
+  const editor = page.locator("[data-designer]");
+  await editor.waitFor();
+  check(/#\/overlays\/edit\/new/.test(page.url()), "the designer is a page of its own, with its own address (it can open in a new window)");
   await editor.getByLabel("Nombre", { exact: true }).fill("Partido del sábado");
   await editor.getByRole("button", { name: "Añadir capa" }).click();
   await editor.locator("[data-layer-editor]").waitFor();
@@ -143,11 +145,30 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check((await zoneForm.getByText(/px en el lienzo/).textContent()).includes("×"), "its size is shown in pixels of the canvas");
 
   // The L frame says where the programme goes.
-  await editor.getByRole("button", { name: /Formato de la capa/ }).first().click();
-  await page.getByRole("option", { name: "Layout en «L»" }).click();
+  check((await editor.locator("[data-format] span[aria-hidden] span").count()) > 10, "the formats are shown as small drawings of their zones");
+  await editor.locator("[data-format=l-frame]").click();
   await editor.getByRole("button", { name: "Añadir capa" }).click();
   await editor.getByText("Ventana del programa", { exact: true }).first().waitFor();
   check((await editor.getByText(/1786 × 972 px/).count()) > 0, "the L frame shows its window in pixels (1786 × 972): where the programme must be scaled to");
+
+  // The preview: the real output page, with the design as it is now (not saved yet).
+  const preview = editor.getByTestId("preview");
+  const pv = page.frameLocator("[data-testid=preview-frame]");
+  const firstRow = preview.locator("[data-preview-layer]").first();
+  check(await pv.locator(".zone.image").first().waitFor({ timeout: 8000 }).then(() => true, () => false), "the preview draws the design that has not been saved yet");
+  check(await pv.locator(".zone.image img").first().evaluate((img) => img.complete && img.naturalWidth > 0).catch(() => false) || (await pv.locator(".zone img").count()) > 0, "with the sponsor's real logo in it");
+  check(await firstRow.getByTestId("preview-status").filter({ hasText: "En pantalla" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "each layer says what it is doing in the preview (an always-on layer: En pantalla)");
+  await preview.getByRole("button", { name: "×30" }).click();
+  check((await preview.getByRole("button", { name: "×30" }).getAttribute("aria-pressed")) === "true", "the clock of the simulation can run faster");
+  await preview.getByRole("button", { name: "Verde" }).click();
+  check((await preview.getByRole("button", { name: "Verde" }).getAttribute("aria-pressed")) === "true", "and the backdrop can be changed to judge legibility");
+  await firstRow.getByRole("button", { name: "Ocultar" }).click();
+  check(await firstRow.getByTestId("preview-status").filter({ hasText: "Apagada" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "Ocultar in the preview takes the layer off, as it does on the control page");
+  await firstRow.getByRole("button", { name: "Mostrar" }).click();
+  check(await firstRow.getByTestId("preview-status").filter({ hasText: "En pantalla" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "and Mostrar puts it back");
+  await preview.getByRole("button", { name: "×1", exact: true }).click();
+  const dirtyChip = await editor.getByText("Cambios sin guardar").count();
+  check(dirtyChip === 1, "the bar says there are unsaved changes");
 
   // Not saved without a name for a scene, then a scene that switches the layers.
   await editor.getByRole("button", { name: "Añadir escena" }).click();
@@ -254,10 +275,19 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check((await overflow(phone)) <= 1, "the Overlays page does not scroll sideways on a phone");
   await phone.locator("[data-overlay='Para el móvil']").getByRole("button", { name: "Editar" }).click();
-  await phone.getByRole("dialog").locator("[data-layer-editor]").waitFor();
-  const dialogOverflow = await phone.getByRole("dialog").evaluate((d) => d.scrollWidth - d.clientWidth);
+  await phone.locator("[data-designer] [data-layer-editor]").waitFor();
+  const dialogOverflow = await phone.locator("[data-designer]").evaluate((d) => d.scrollWidth - d.clientWidth);
   check(dialogOverflow <= 1 && (await overflow(phone)) <= 1, `the editor fits a phone (${dialogOverflow}px over)`);
   await phone.screenshot({ path: join(work, "phone-editor.png") });
+  // Opened straight from its address (a new window or a bookmark): the same page, with the overlay loaded.
+  const id = (await api("overlays")).body.find((o) => o.name === "Para el móvil").id;
+  const fresh = await phone.context().newPage();
+  await fresh.goto(`${base}/admin/#/overlays/edit/${id}`);
+  await fresh.locator("[data-designer]").waitFor();
+  check((await fresh.getByLabel("Nombre", { exact: true }).inputValue()) === "Para el móvil", "an address of the designer opens that overlay directly");
+  await fresh.goto(`${base}/admin/#/overlays/edit/no-existe`);
+  check(await fresh.getByText("No se encontró este overlay").waitFor({ timeout: 5000 }).then(() => true, () => false), "and an overlay that does not exist says so");
+  await fresh.close();
 
   await browser.close();
 })()

@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
 import { BarChart3, Link2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, ApiError, mediaUrl } from "../api";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { OverlayReport } from "../components/OverlayReport";
 import { OverlayControl } from "../components/OverlayControl";
-import { OverlayEditor } from "../components/OverlayEditor";
+import { designerHash, OverlayEditor } from "../components/OverlayEditor";
 import { OverlayLinks } from "../components/OverlayLinks";
 import { SponsorEditor } from "../components/SponsorEditor";
 import { useAsync } from "../hooks/useAsync";
@@ -15,14 +15,21 @@ import type { Overlay, Sponsor } from "../types";
 
 type Tab = "overlays" | "sponsors";
 
+const subscribeHash = (cb: () => void) => {
+  addEventListener("hashchange", cb);
+  return () => removeEventListener("hashchange", cb);
+};
+
 export function OverlaysPage() {
+  // `#/overlays/edit/<id>` (or `/new`) is the designer: a page of its own, which also opens in a new window.
+  const hash = useSyncExternalStore(subscribeHash, () => location.hash);
+  const designing = /^#\/overlays\/edit\/([^/?]+)/.exec(hash)?.[1];
   const [tab, setTab] = useState<Tab>("overlays");
   const overlays = useAsync(api.listOverlays);
   const sponsors = useAsync(api.listSponsors);
   const media = useAsync(api.listMedia);
   const groups = useAsync(api.listGroups);
 
-  const editor = useOverlayState();
   const links = useOverlayState();
   const control = useOverlayState();
   const report = useOverlayState();
@@ -31,7 +38,6 @@ export function OverlaysPage() {
   const delSponsor = useOverlayState();
   useBackToClose(del.isOpen, del.close);
   useBackToClose(delSponsor.isOpen, delSponsor.close);
-  const [editing, setEditing] = useState<Overlay | undefined>();
   const [selected, setSelected] = useState<Overlay | null>(null);
   const [editingSponsor, setEditingSponsor] = useState<Sponsor | undefined>();
   const [toDelete, setToDelete] = useState<Overlay | null>(null);
@@ -77,6 +83,21 @@ export function OverlaysPage() {
     </button>
   );
 
+  if (designing) {
+    if (overlays.loading && !overlays.data) return <Loading />;
+    if (overlays.error && !overlays.data) return <LoadError error={overlays.error} onRetry={() => void overlays.reload()} />;
+    const target = designing === "new" ? undefined : overlays.data?.find((o) => o.id === designing);
+    if (designing !== "new" && !target) {
+      return (
+        <div className="flex flex-col items-start gap-3 py-8">
+          <p className="text-sm text-[var(--muted)]">{t.overlays.designerNotFound}</p>
+          <Button variant="secondary" onPress={() => { location.hash = "#/overlays"; }}>{t.overlays.designerBack}</Button>
+        </div>
+      );
+    }
+    return <OverlayEditor overlay={target} media={mediaList} sponsors={sponsorList} groups={groups.data ?? []} onSaved={() => void overlays.reload()} />;
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -84,7 +105,7 @@ export function OverlaysPage() {
         subtitle={tab === "overlays" ? t.overlays.subtitle : t.overlays.sponsorsSubtitle}
         actions={
           tab === "overlays" ? (
-            <Button variant="primary" onPress={() => { setEditing(undefined); editor.open(); }}>
+            <Button variant="primary" onPress={() => { location.hash = designerHash("new"); }}>
               <Plus size={18} aria-hidden />
               {t.overlays.new}
             </Button>
@@ -140,7 +161,7 @@ export function OverlaysPage() {
                       <BarChart3 size={16} aria-hidden />
                       {t.overlays.report}
                     </Button>
-                    <Button size="sm" variant="secondary" onPress={() => { setEditing(o); editor.open(); }}>
+                    <Button size="sm" variant="secondary" onPress={() => { location.hash = designerHash(o.id); }}>
                       <Pencil size={16} aria-hidden />
                       {t.overlays.edit}
                     </Button>
@@ -194,7 +215,6 @@ export function OverlaysPage() {
         </>
       )}
 
-      <OverlayEditor state={editor} overlay={editing} media={mediaList} sponsors={sponsorList} groups={groups.data ?? []} onSaved={() => void overlays.reload()} />
       {selected ? <OverlayLinks state={links} overlay={selected} onChanged={() => void overlays.reload()} /> : null}
       {selected ? <OverlayControl state={control} overlay={selected} /> : null}
       {selected ? <OverlayReport state={report} overlay={selected} /> : null}

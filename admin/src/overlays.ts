@@ -1,6 +1,6 @@
 // Pure logic of the overlay editor: what dragging does to a zone, the size of the L frame's window in pixels, the links, the checks
 // before saving. No React here, so it is tested on its own.
-import type { Overlay, OverlayDraft, OverlayLayer, OverlaySchedule, OverlayZone, OverlayTimeline } from "./types";
+import type { Media, Overlay, OverlayDraft, OverlayLayer, OverlaySchedule, OverlayZone, OverlayTimeline, Sponsor, ZoneContent } from "./types";
 
 export const MIN_ZONE = 1; // percent
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -156,6 +156,69 @@ export function draftProblem(draft: OverlayDraft): DraftProblem {
   }
   return null;
 }
+
+// ------------------------------------------------------------------------------------------------------ preview
+
+/** A zone's content as the preview page draws it (what the server's output view gives it, with the panel's own file addresses). */
+export type PreviewContent = { type: "image" | "video"; url: string; name?: string } | { type: "text"; text: string } | null;
+
+function previewContent(content: ZoneContent, media: readonly Media[], sponsors: readonly Sponsor[], url: (m: Media) => string): PreviewContent {
+  if (!content) return null;
+  if (content.type === "text") return { type: "text", text: content.text };
+  if (content.type === "media") {
+    const m = media.find((x) => x.id === content.mediaId);
+    return m ? { type: m.type, url: url(m) } : null;
+  }
+  const sponsor = sponsors.find((s) => s.id === content.sponsorId);
+  const m = media.find((x) => x.id === (sponsor?.logoMediaIds[content.logoIndex ?? 0] ?? sponsor?.logoMediaIds[0] ?? ""));
+  return sponsor && m ? { type: "image", url: url(m), name: sponsor.name } : null;
+}
+
+/**
+ * The overlay being designed in the shape the preview page (output.js in preview mode) takes: the same fields the server's output view
+ * has, with each slide carrying the content of every zone (its own, or else the zone's), and no live state: the page simulates that.
+ */
+export function previewDraft(draft: OverlayDraft, media: readonly Media[], sponsors: readonly Sponsor[], url: (m: Media) => string) {
+  return {
+    name: draft.name,
+    canvas: draft.canvas,
+    scenes: draft.scenes.map((s) => ({ id: s.id, name: s.name, layers: s.layers })),
+    layers: draft.layers.map((l) => ({
+      id: l.id,
+      format: l.format,
+      timing: l.timing,
+      schedule: l.schedule ?? null,
+      transition: l.transition,
+      zones: l.zones.map((z) => ({ id: z.id, role: z.role, x: z.x, y: z.y, w: z.w, h: z.h, fit: z.fit, bg: z.bg, radius: z.radius, opacity: z.opacity, style: z.style ?? null })),
+      slides: l.slides.map((sl) => ({
+        id: sl.id,
+        durationMs: sl.durationMs,
+        contents: Object.fromEntries(l.zones.map((z) => [z.id, previewContent(Object.hasOwn(sl.contents, z.id) ? (sl.contents[z.id] ?? null) : z.content, media, sponsors, url)])),
+      })),
+    })),
+  };
+}
+
+/** What the preview page reports about each layer (see reportPreview in output.js), turned into the label of its chip. */
+export interface PreviewLayerState {
+  id: string;
+  enabled: boolean;
+  visible: boolean;
+  forced: boolean;
+  slide: number | null;
+  outside: boolean;
+  next: number | null;
+}
+
+export function previewStatus(layer: PreviewLayerState, now: number, manual: boolean): { kind: "live" | "wait" | "off"; text: string } {
+  if (layer.enabled && layer.visible) return { kind: "live", text: "En pantalla" };
+  if (!layer.enabled && !manual) return { kind: "off", text: "Apagada" };
+  if (layer.outside) return { kind: "off", text: "Fuera de horario" };
+  if (manual || layer.next === null) return { kind: "off", text: "Oculta" };
+  return { kind: "wait", text: `Aparece en ${durationLabel(Math.max(1000, layer.next - now))}` };
+}
+
+export const PREVIEW_SPEEDS = [1, 5, 10, 30, 60] as const;
 
 // ------------------------------------------------------------------------------------------------------ media picker
 
