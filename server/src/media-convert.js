@@ -12,7 +12,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { rename, rm, stat } from "node:fs/promises";
+import { open, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Db } from "./db.js";
 import { extensionOf } from "./model.js";
@@ -68,6 +68,44 @@ export function animateArgs(input, output, { fps = 15, maxWidth = 960, loop = fa
   const vf = `fps=${fps},scale='min(${maxWidth},iw)':-2:flags=lanczos,format=rgba`;
   // A VP9 with alpha only keeps its alpha through libvpx's decoder: ffmpeg's own VP9 decoder drops it.
   return ["-hide_banner", "-loglevel", "error", "-y", ...(decoder ? ["-c:v", decoder] : []), "-i", input, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", vf, "-c:v", "libwebp_anim", "-lossless", "1", "-compression_level", "4", "-loop", loop ? "0" : "1", "-f", "webp", output];
+}
+
+/**
+ * True when an MP4/MOV keeps its index (the "moov" box) AFTER the picture data ("mdat"), which is how many tools write it. A player then has to download
+ * the WHOLE file before the first frame: on a phone it shows as a freeze at the start. Reads only the top-level box headers.
+ */
+export async function moovIsLast(file) {
+  const handle = await open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    const head = Buffer.alloc(16);
+    let offset = 0;
+    let mdat = -1;
+    let moov = -1;
+    for (let i = 0; i < 64 && offset + 8 <= size; i++) {
+      const { bytesRead } = await handle.read(head, 0, 16, offset);
+      if (bytesRead < 8) break;
+      let length = head.readUInt32BE(0);
+      const type = head.toString("latin1", 4, 8);
+      if (length === 1 && bytesRead >= 16) length = Number(head.readBigUInt64BE(8));
+      else if (length === 0) length = size - offset;
+      if (type === "mdat" && mdat < 0) mdat = i;
+      if (type === "moov") {
+        moov = i;
+        break;
+      }
+      if (length < 8) break;
+      offset += length;
+    }
+    return mdat >= 0 && moov > mdat;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The arguments that move the index to the front without touching the picture or the sound (a copy: fast, nothing is re-encoded). */
+export function faststartArgs(input, output, container) {
+  return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0", "-c", "copy", "-movflags", "+faststart", "-f", container, output];
 }
 
 /** True when a browser can show the picture. */
@@ -145,6 +183,45 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
     return vp9;
   }
 
+  /** A web-safe MP4/MOV whose index is at the end is rewritten (copy, no re-encoding) so it starts playing at once. Failing is harmless: the file stays as it was. */
+  async function faststart(media) {
+    const ext = extensionOf(media.filename).toLowerCase();
+    if (![".mp4", ".m4v", ".mov"].includes(ext) || media.faststart === true) return;
+    const input = fileOf(media);
+    try {
+      if (!(await moovIsLast(input))) {
+        media.faststart = true;
+        await commit();
+        return;
+      }
+      const partial = `${input}.converting`;
+      media.processing = "converting";
+      media.processingNote = null;
+      await commit();
+      const r = await run(faststartArgs(input, partial, ext === ".mov" ? "mov" : "mp4"));
+      if (r.code !== 0) {
+        await rm(partial, { force: true });
+        media.processing = null;
+        await commit();
+        return;
+      }
+      if (!db.media.includes(media)) return void (await rm(partial, { force: true }));
+      await rename(partial, input);
+      const { size } = await stat(input);
+      media.size = size;
+      media.sha256 = await hashOf(input);
+      media.faststart = true;
+      media.processing = null;
+      await commit();
+    } catch {
+      /* the file is as it was */
+      if (media.processing === "converting") {
+        media.processing = null;
+        await commit().catch(() => {});
+      }
+    }
+  }
+
   async function convertNow(media, streams) {
     const input = fileOf(media);
     const wantsAlpha = streams?.video?.hasAlpha === true;
@@ -181,6 +258,7 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
     media.processingNote = wantsAlpha && !alpha ? "Se perdió la transparencia: este ffmpeg no puede escribir VP9 con alfa (libvpx)." : null;
     media.alpha = alpha;
     media.convertedFrom = streams?.video?.codec ?? "?";
+    media.faststart = true; // the conversion writes the index first
     await commit();
     if (old !== finalPath) await rm(old, { force: true });
   }
@@ -212,6 +290,7 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
         if (!force && isWebSafe(streams)) {
           media.processing = null; // looked at, and fine as it is
           await commit();
+          await faststart(media);
           return;
         }
         await convertNow(media, streams);

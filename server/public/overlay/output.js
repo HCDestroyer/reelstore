@@ -252,7 +252,7 @@
     for (var i = 0; i < videos.length; i++) {
       try {
         videos[i].style.visibility = "";
-        videos[i].currentTime = 0;
+        if (videos[i].currentTime > 0.05) videos[i].currentTime = 0; // seeking a video that is already at the start makes some engines stall
         var p = videos[i].play();
         if (p && p.catch) p.catch(retryMuted(videos[i]));
       } catch (e) {}

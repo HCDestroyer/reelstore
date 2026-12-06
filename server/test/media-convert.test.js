@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
-import { animateArgs, convertArgs, isWebSafe, parseDuration, parseStreams } from "../src/media-convert.js";
+import { animateArgs, convertArgs, faststartArgs, isWebSafe, moovIsLast, parseDuration, parseStreams } from "../src/media-convert.js";
 
 const HEVC = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mov':
   Duration: 00:00:03.00, start: 0.000000, bitrate: 108 kb/s
@@ -132,9 +132,9 @@ test("a .mov a browser cannot show (HEVC, ProRes) is converted to an H.264 MP4 t
   assert.notEqual(h.sha256, hevc.sha256, "the stored file changed, and so did its hash (screens download by it)");
   assert.equal(p.filename, "camara.mp4");
   assert.equal(p.convertedFrom, "prores");
-  assert.equal(g.filename, "bien.mov", "a file a browser can show is not touched");
-  assert.equal(g.sha256, h264.sha256);
-  assert.equal(g.convertedFrom, undefined);
+  assert.equal(g.filename, "bien.mov", "a file a browser can show keeps its name and its codec");
+  assert.equal(g.convertedFrom, undefined, "and is not re-encoded");
+  assert.equal(await moovIsLast(join(dir, "media", `${h264.id}.mov`)), false, "but its index was moved to the front, so it starts playing at once");
   // The files: the converted one is there under its new extension, the original is gone, and what is served is the new file.
   const files = await readdir(join(dir, "media"));
   assert.ok(files.includes(`${hevc.id}.mp4`) && !files.includes(`${hevc.id}.mov`) && !files.some((f) => f.endsWith(".converting")), files.join(", "));
@@ -253,4 +253,17 @@ test("a video becomes an animated WebP with its transparency, as a new picture; 
   // A picture cannot be animated.
   assert.equal((await fetch(`${base}/api/admin/media/${made.id}/animation`, { method: "POST", headers: { Authorization: `Bearer ${token}` } })).status, 400);
   assert.equal((await fetch(`${base}/api/admin/media/${up.id}/animation`, { method: "POST" })).status, 401);
+});
+
+test("an index at the end of an MP4 is found, and the copy that moves it to the front is a plain stream copy", { skip: !hasFfmpeg, timeout: 60_000 }, async () => {
+  const slow = join(work, "slow.mp4");
+  const mk = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", slow]);
+  assert.equal(mk.status, 0, String(mk.stderr));
+  assert.equal(await moovIsLast(slow), true, "ffmpeg writes the index last by default");
+  const fast = join(work, "fast.mp4");
+  assert.equal(spawnSync("ffmpeg", faststartArgs(slow, fast, "mp4")).status, 0);
+  assert.equal(await moovIsLast(fast), false);
+  const args = faststartArgs("/m/a.mp4", "/m/b", "mp4");
+  assert.ok(args.includes("copy") && !args.includes("libx264"), "nothing is re-encoded");
+  assert.equal(await moovIsLast(join(work, "does-not-exist.mp4")).catch(() => "missing"), "missing");
 });
