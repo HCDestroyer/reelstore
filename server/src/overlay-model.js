@@ -150,6 +150,8 @@ function parseZone(raw, ctx, seen, label) {
   if (raw.role === "text") zone.style = parseTextStyle(raw.style, `${label}.style`);
   // A video shorter than its element: play again from the start until the element ends (false: it plays once and stays on its last picture).
   if (raw.role === "video") zone.loop = raw.loop === true;
+  // Sound: off by default (browsers only autoplay muted); the streaming app decides whether it can carry the page's audio.
+  if (raw.role === "video") zone.sound = raw.sound === true;
   return zone;
 }
 

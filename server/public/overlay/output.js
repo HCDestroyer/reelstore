@@ -161,7 +161,7 @@
         el.appendChild(img);
       } else if (content.type === "video") {
         var video = document.createElement("video");
-        video.muted = true; // autoplay is only allowed without sound in the apps' browsers
+        video.muted = zone.sound !== true; // autoplay is only certain without sound; with sound, playVideos falls back to muted if the engine refuses
         video.setAttribute("playsinline", "");
         video.setAttribute("webkit-playsinline", "");
         video.preload = "auto";
@@ -202,6 +202,18 @@
     return t.type === "none" ? "none" : "opacity " + t.durationMs + "ms ease, transform " + t.durationMs + "ms ease";
   }
 
+  /** A refused play() with sound is tried again muted: a picture without sound beats a frozen one. */
+  function retryMuted(video) {
+    return function () {
+      if (video.muted) return;
+      try {
+        video.muted = true;
+        var q = video.play();
+        if (q && q.catch) q.catch(function () {});
+      } catch (e) {}
+    };
+  }
+
   function playVideos(rt) {
     var videos = rt.el.getElementsByTagName("video");
     for (var i = 0; i < videos.length; i++) {
@@ -209,7 +221,7 @@
         videos[i].style.visibility = "";
         videos[i].currentTime = 0;
         var p = videos[i].play();
-        if (p && p.catch) p.catch(function () {});
+        if (p && p.catch) p.catch(retryMuted(videos[i]));
       } catch (e) {}
     }
   }
@@ -281,7 +293,7 @@
         }
       }
     }
-    if (!debugEl.hidden) debugEl.textContent = status + " · rev " + (view.rev || 0) + " · reloj " + (offset >= 0 ? "+" : "") + offset + " ms";
+    if (!debugEl.hidden) debugEl.textContent = status + " · ventana " + window.innerWidth + "x" + window.innerHeight + " · lienzo " + stageW + "x" + stageH + " · rev " + (view.rev || 0) + " · reloj " + (offset >= 0 ? "+" : "") + offset + " ms";
   }
 
   /** A new state from the server: keep the layers whose layout did not change (so a switch does not make them blink). */

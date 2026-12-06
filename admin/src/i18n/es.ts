@@ -295,6 +295,8 @@ export const t = {
     repeatAuto: { loop: "Se repite según su horario", once: "Solo una vez: aparece y no vuelve" },
     repeatHelpManual: "«Una sola vez» recorre sus elementos una vez y se quita sola. «En bucle» los repite sin parar hasta que tú la ocultes (por ejemplo un spot que debe seguir en pantalla).",
     repeatHelpAuto: "«Solo una vez» cuenta desde que enciendes la capa (o la reinicias) y después ya no vuelve a salir. Mostrar ahora sigue funcionando.",
+    videoSound: "Con sonido",
+    videoSoundHelp: "El video suena en la página. Tu programa de transmisión debe permitir el audio de la fuente de navegador (en OBS, «Controlar audio mediante OBS»); si el navegador no deja sonar solo, el video se ve igual, sin sonido.",
     videoLoop: "Repetir el video (bucle)",
     videoLoopHelp: "Si el video dura menos que su elemento, vuelve a empezar hasta que el elemento termine. Apagado: se ve una vez y la zona queda libre, sin dejar la pantalla en negro.",
     useVideoLength: "Usar la duración del video",
