@@ -9,6 +9,10 @@
  * Plain ES2015 on purpose (no ?., no ??, no async, no modules): it runs inside whatever browser the streaming apps embed.
  * Everything a person can type is put on the page with textContent, never as markup.
  *
+ * PREVIEW MODE (?preview=1, inside the panel's editor): no network. The page that embeds it (same origin) sends the overlay being designed
+ * with postMessage and commands to try (show, hide, next, scene...); this page runs them with OverlayCore on a simulated clock (speed x1...x60)
+ * and reports what is on air back. The rules are the real ones, so what is seen here is what the output will do.
+ *
  * URL options:  ?bg=00ff00   paint that colour (chroma key, for apps that cannot do transparency)
  *               ?fit=stretch fill the window ignoring the canvas proportion (default: keep it, centred)
  *               ?debug=1     small status badge, and the "window" zone of an L frame outlined
@@ -31,6 +35,9 @@
   var status = "conectando";
   var revoked = false;
 
+  var preview = params.get("preview") === "1";
+  var sim = null; // preview only: { overlay, realStart, simStart, speed }
+
   var FONTS = { sans: "Helvetica, Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "'Courier New', monospace" };
 
   var bg = params.get("bg");
@@ -41,6 +48,7 @@
   }
 
   function serverNow() {
+    if (preview && sim) return sim.simStart + (Date.now() - sim.realStart) * sim.speed;
     return Date.now() + offset;
   }
 
@@ -273,7 +281,7 @@
   /** A new state from the server: keep the layers whose layout did not change (so a switch does not make them blink). */
   function onState(next) {
     view = next;
-    offset = next.now - Date.now();
+    if (!preview) offset = next.now - Date.now();
     revoked = false;
     var seen = {};
     order = [];
@@ -390,12 +398,95 @@
     xhr.send();
   }
 
+  // ------------------------------------------------------------------------------------------------------ preview mode
+
+  function simClock(speed) {
+    var now = sim ? serverNow() : Date.now();
+    return { realStart: Date.now(), simStart: now, speed: speed || (sim ? sim.speed : 1) };
+  }
+
+  /** Draws the overlay being designed with the live state of the simulation. */
+  function pushPreview() {
+    if (!sim || !sim.overlay) return;
+    var o = sim.overlay;
+    core.ensureLive(o, serverNow());
+    var out = { id: "preview", name: o.name || "", rev: ++sim.rev, now: serverNow(), canvas: o.canvas, layers: [] };
+    for (var i = 0; i < o.layers.length; i++) {
+      var copy = {};
+      for (var k in o.layers[i]) copy[k] = o.layers[i][k];
+      copy.state = o.live.layers[o.layers[i].id];
+      out.layers.push(copy);
+    }
+    onState(out);
+  }
+
+  function reportPreview() {
+    if (!sim || !sim.overlay || !window.parent || window.parent === window) return;
+    var o = sim.overlay;
+    var now = serverNow();
+    var layersOut = [];
+    for (var i = 0; i < o.layers.length; i++) {
+      var l = o.layers[i];
+      var st = o.live.layers[l.id];
+      var def = { timing: l.timing, slides: l.slides, schedule: l.schedule };
+      var v = core.layerView(def, st, now);
+      layersOut.push({
+        id: l.id,
+        enabled: !!st.enabled,
+        visible: !!v.visible,
+        forced: !!v.forced,
+        slide: v.slide,
+        outside: !!(l.schedule && l.timing.mode !== "manual" && !core.inSchedule(l.schedule, now)),
+        next: core.nextChange(def, st, now),
+      });
+    }
+    window.parent.postMessage({ type: "rs-state", now: now, speed: sim.speed, scene: o.live.scene || null, layers: layersOut }, location.origin);
+  }
+
+  function onPreviewMessage(event) {
+    if (event.origin !== location.origin || event.source !== window.parent) return;
+    var m = event.data;
+    if (!m || typeof m !== "object") return;
+    if (m.type === "rs-draft" && m.draft && m.draft.canvas && m.draft.layers) {
+      var old = sim ? sim.overlay : null;
+      var clock = simClock();
+      sim = { overlay: m.draft, realStart: clock.realStart, simStart: clock.simStart, speed: clock.speed, rev: sim ? sim.rev : 0 };
+      sim.overlay.scenes = m.draft.scenes || [];
+      sim.overlay.live = old && old.live ? old.live : null; // the simulation goes on while the design changes
+      pushPreview();
+      reportPreview();
+    } else if (sim && m.type === "rs-cmd" && m.cmd) {
+      core.applyCommand(sim.overlay, m.cmd, serverNow());
+      pushPreview();
+      reportPreview();
+    } else if (sim && m.type === "rs-speed" && typeof m.speed === "number" && m.speed > 0 && m.speed <= 120) {
+      var c = simClock(m.speed);
+      sim.realStart = c.realStart;
+      sim.simStart = c.simStart;
+      sim.speed = c.speed;
+      reportPreview();
+    } else if (sim && m.type === "rs-restart") {
+      sim.overlay.live = null;
+      sim.realStart = Date.now();
+      sim.simStart = Date.now();
+      pushPreview();
+      reportPreview();
+    }
+  }
+
   window.addEventListener("resize", applyGeometry);
   setInterval(tick, 100);
-  setInterval(function () {
-    if (!ws || ws.readyState !== 1) poll();
-  }, 5000);
-  setInterval(poll, 60000);
-  connect();
-  poll();
+  if (preview) {
+    document.body.className += " debug"; // outlines the programme window of an L frame
+    window.addEventListener("message", onPreviewMessage);
+    setInterval(reportPreview, 400);
+    if (window.parent && window.parent !== window) window.parent.postMessage({ type: "rs-ready" }, location.origin);
+  } else {
+    setInterval(function () {
+      if (!ws || ws.readyState !== 1) poll();
+    }, 5000);
+    setInterval(poll, 60000);
+    connect();
+    poll();
+  }
 })();

@@ -157,6 +157,25 @@ export function draftProblem(draft: OverlayDraft): DraftProblem {
   return null;
 }
 
+// ------------------------------------------------------------------------------------------------------ media picker
+
+export interface PickerItem {
+  key: string;
+  name: string;
+  detail: string;
+}
+
+/** The items whose name or detail contains every word typed (ignoring case and accents); all of them for an empty search. */
+export function filterPickerItems(items: readonly PickerItem[], query: string): PickerItem[] {
+  const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...items];
+  return items.filter((i) => {
+    const hay = plain(`${i.name} ${i.detail}`);
+    return words.every((w) => hay.includes(w));
+  });
+}
+
 // ------------------------------------------------------------------------------------------------------ calendar schedule
 
 export const browserOffsetMin = (): number => -new Date().getTimezoneOffset() || 0;

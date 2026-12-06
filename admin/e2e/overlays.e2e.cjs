@@ -89,8 +89,22 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check(true, "adding a layer of the catalogue opens its editor");
   // The recurring logo starts with one image zone; choose the sponsor for it.
   const zoneForm = editor.locator("[data-zone-form]");
-  await zoneForm.getByRole("button", { name: /Contenido/ }).first().click();
-  await page.getByRole("option", { name: "Patrocinador: ACME" }).click();
+  await zoneForm.getByTestId("pick-field").first().click();
+  const picker = page.getByTestId("media-picker");
+  await picker.waitFor();
+  check((await picker.locator("[data-item='ACME'] img").count()) === 1, "the picker shows the sponsor's logo itself, not just its name");
+  await picker.getByRole("button", { name: /Biblioteca/ }).click();
+  check((await picker.locator("[data-item] img").count()) >= 1, "and the library's pictures as thumbnails");
+  await picker.getByRole("button", { name: /Patrocinadores/ }).click();
+  check(/Nada elegido|Elige uno/.test(await picker.getByTestId("picker-preview").textContent()), "before choosing, the preview asks to pick one");
+  await picker.getByLabel("Buscar por nombre").fill("zzz");
+  check((await picker.locator("[data-item]").count()) === 0 && (await picker.getByText("Nada coincide").count()) === 1, "searching narrows the tiles (and says when nothing matches)");
+  await picker.getByLabel("Buscar por nombre").fill("acm");
+  await picker.locator("[data-item='ACME']").click();
+  check((await picker.getByTestId("picker-preview").locator("img").count()) === 1 && /ACME/.test(await picker.getByTestId("picker-preview").textContent()), "choosing a tile shows it large in the preview before using it");
+  await page.getByRole("button", { name: "Usar esta" }).click();
+  await picker.waitFor({ state: "detached" });
+  check(/ACME/.test(await zoneForm.getByTestId("pick-field").first().textContent()) && (await zoneForm.getByTestId("pick-field").first().locator("img").count()) === 1, "the field now shows the logo and its name");
   // Always on, so the output shows it at once.
   await editor.getByRole("button", { name: /Modo/ }).first().click();
   await page.getByRole("option", { name: "Siempre", exact: true }).click();

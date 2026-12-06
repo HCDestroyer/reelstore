@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
+import { filterPickerItems, browserOffsetMin, emptySchedule, localInputToMs, minutesToTime, msToLocalInput, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, longDuration, triggerLinks, baseProblem, dragZone, draftProblem, durationLabel, emptyOverlayDraft, overlayLinks, resizeZone, timelineBars, toOverlayDraft, windowPixels, zonePixels } from "./overlays";
 import type { Overlay, OverlayDraft, OverlayLayer, OverlayZone } from "./types";
 
 const zone = (extra: Partial<OverlayZone> = {}): OverlayZone => ({ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: null, radius: 0, opacity: 1, content: null, ...extra });
@@ -221,5 +221,24 @@ describe("calendar schedule helpers", () => {
     expect(draftProblem(layer({ from: 10, to: 5, days: [], daily: null, utcOffsetMin: 0 }))).toBe("scheduleRange");
     expect(draftProblem(layer({ from: null, to: null, days: [], daily: { start: 60, end: 60 }, utcOffsetMin: 0 }))).toBe("scheduleDaily");
     expect(draftProblem(layer({ from: 5, to: 10, days: [], daily: { start: 60, end: 120 }, utcOffsetMin: 0 }))).toBeNull();
+  });
+});
+
+describe("filterPickerItems", () => {
+  const items = [
+    { key: "a", name: "Cervecería Norte", detail: "2 logos" },
+    { key: "b", name: "Banco Andino", detail: "Patrocinio" },
+    { key: "c", name: "logo_final.PNG", detail: "" },
+  ];
+  it("returns everything for an empty search and ignores case and accents", () => {
+    expect(filterPickerItems(items, "").length).toBe(3);
+    expect(filterPickerItems(items, "  ").length).toBe(3);
+    expect(filterPickerItems(items, "CERVECERIA").map((i) => i.key)).toEqual(["a"]);
+    expect(filterPickerItems(items, "cervecería").map((i) => i.key)).toEqual(["a"]);
+  });
+  it("needs every word, in the name or the detail", () => {
+    expect(filterPickerItems(items, "banco patro").map((i) => i.key)).toEqual(["b"]);
+    expect(filterPickerItems(items, "banco norte")).toEqual([]);
+    expect(filterPickerItems(items, "png").map((i) => i.key)).toEqual(["c"]);
   });
 });

@@ -295,6 +295,66 @@ async function main() {
   check(await until(() => onScreen(calOut, "cal")), "but Show now draws it, whatever the calendar says");
   await calOut.context().close();
 
+  // ------------------------------------------------------------------------------------------------ preview mode (the panel's editor)
+  const host = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
+  await host.goto(`${base}/o/assets/check.html`); // any page of the same origin can host the preview
+  await host.evaluate(() => {
+    window.__msgs = [];
+    window.addEventListener("message", (e) => window.__msgs.push(e.data));
+    const f = document.createElement("iframe");
+    f.id = "pv";
+    f.style.cssText = "position:fixed;left:0;top:0;width:640px;height:360px;border:0";
+    f.src = "/o/assets/preview.html?preview=1";
+    document.body.appendChild(f);
+  });
+  check(await until(() => host.evaluate(() => window.__msgs.some((m) => m.type === "rs-ready"))), "the preview page says it is ready and asks for the design");
+  const draftOf = (extra = []) => ({
+    name: "Borrador",
+    canvas: { w: 1920, h: 1080 },
+    scenes: [{ id: "sc", name: "Escena", layers: { spot: true } }],
+    layers: [
+      { id: "always", format: "custom", timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 }, schedule: null, transition: fade(50), zones: [{ id: "z", role: "box", x: 10, y: 20, w: 30, h: 40, fit: "contain", bg: "#ff0000", radius: 0, opacity: 1, style: null }], slides: [{ id: "a", durationMs: 5000, contents: { z: null } }] },
+      { id: "spot", format: "custom", timing: { mode: "manual", delayMs: 0, everyMs: 60000, gapMs: 0 }, schedule: null, transition: fade(50), zones: [{ id: "s", role: "box", x: 0, y: 0, w: 100, h: 100, fit: "contain", bg: "#00ff00", radius: 0, opacity: 1, style: null }], slides: [{ id: "b", durationMs: 4000, contents: { s: null } }] },
+      ...extra,
+    ],
+  });
+  const send = (m) => host.evaluate((message) => document.getElementById("pv").contentWindow.postMessage(message, location.origin), m);
+  const frame = () => host.frame({ url: /preview\.html/ });
+  await send({ type: "rs-draft", draft: draftOf() });
+  check(await until(async () => (await frame().evaluate(() => !!document.querySelector('[data-layer="always"] .zone.box')))), "the design sent by the panel is drawn");
+  check(await until(() => onScreen(frame(), "always")), "an always-on layer is on screen");
+  check(!(await onScreen(frame(), "spot")), "a manual layer waits until it is shown");
+  const state = () => host.evaluate(() => window.__msgs.filter((m) => m.type === "rs-state").pop());
+  check(await until(async () => (await state())?.layers.find((l) => l.id === "always")?.visible === true), "and the page reports what is on air back to the panel");
+  await send({ type: "rs-cmd", cmd: { cmd: "show", layerId: "spot" } });
+  check(await until(() => onScreen(frame(), "spot")), "a command from the panel (Show now) puts the manual layer on screen");
+  const p0 = (await state()).now;
+  await send({ type: "rs-speed", speed: 30 });
+  await sleep(1000);
+  const p1 = (await state()).now;
+  check(p1 - p0 > 20_000, `at x30 a second of real time is half a minute of the simulation (${Math.round((p1 - p0) / 1000)} s)`);
+  check(await until(async () => (await state()).layers.find((l) => l.id === "spot").visible === false, 5000), "so a 4 s spot is over almost at once, as the real rules say");
+  await send({ type: "rs-speed", speed: 1 });
+  await send({ type: "rs-cmd", cmd: { cmd: "scene", sceneId: "sc" } });
+  check(await until(async () => (await state()).scene === "sc"), "a scene is applied in the simulation");
+  // An edit of the design while the simulation runs: the layer is redrawn in place and the simulation goes on.
+  const edited = draftOf();
+  edited.layers[0].zones[0].bg = "#0000ff";
+  await send({ type: "rs-draft", draft: edited });
+  check(await until(() => frame().evaluate(() => getComputedStyle(document.querySelector('[data-layer="always"] .zone.box')).backgroundColor === "rgb(0, 0, 255)")), "editing the design changes the drawing at once");
+  check(await frame().evaluate(() => !!document.getElementById("stage")) && (await state()).scene === "sc", "without restarting the simulation");
+  await send({ type: "rs-restart" });
+  check(await until(async () => (await state()).scene === null), "Restart puts the simulation back at the beginning");
+  check(await host.evaluate(() => document.getElementById("pv").contentWindow.document.body.classList.contains("debug")), "the programme window of an L frame is outlined in the preview");
+  // Only the page that embeds it may talk to it, and only from the same origin.
+  const stranger = await (await browser.newContext()).newPage();
+  await stranger.goto(`${base}/o/assets/check.html`);
+  await stranger.evaluate(() => { const f = document.createElement("iframe"); f.src = "/o/assets/preview.html"; document.body.appendChild(f); });
+  await sleep(500);
+  check(!(await stranger.frames().find((f) => /preview\.html/.test(f.url()))?.evaluate(() => !!document.querySelector(".zone"))), "outside preview mode the page does not accept a design from anywhere");
+  await host.context().close();
+  await stranger.context().close();
+
   // The server goes away altogether: a schedule that is already running keeps going on its own.
   const o7 = await api("overlays", "POST", {
     name: "Sin servidor",
