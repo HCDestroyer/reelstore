@@ -259,7 +259,38 @@
     return parts.join("|");
   }
 
+  // Small drawings for each kind of layer (fixed strings, never anything typed by a person).
+  var ICONS = {
+    "recurring-logo": '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+    "bottom-banner": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/>',
+    "l-frame": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v12h13"/>',
+    spot: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+    "segment-sponsor": '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="5" y="12" width="9" height="5" rx="1"/>',
+    "sponsor-break": '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
+    thanks: '<path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/>',
+    custom: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  };
+  function iconOf(format) {
+    return '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[format] || ICONS.custom) + "</svg>";
+  }
+
+  /** At most one layer's options are open, as a sheet from the bottom with a dark backdrop. */
+  var openCard = null;
+  function closeSheet() {
+    if (!openCard) return;
+    openCard.classList.remove("open");
+    var m = openCard.querySelector(".more");
+    if (m) m.setAttribute("aria-expanded", "false");
+    openCard = null;
+    document.body.classList.remove("sheet");
+  }
+  $("scrim").onclick = closeSheet;
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeSheet();
+  });
+
   function build(v) {
+    closeSheet();
     $("title").textContent = v.name;
     var scenes = $("scenes");
     scenes.textContent = "";
@@ -279,28 +310,35 @@
     if (!v.layers.length) box.appendChild(el("p", "empty", T.noLayers));
     v.layers.forEach(function (layer) {
       var card = el("div", "layer");
-      var line = el("div", "line");
-      // The whole tile is the button that matters most: put the layer on air, or take it off. Big, and where the thumb is.
+      // The whole pad is the button that matters most: put the layer on air, or take it off.
       var main = el("button", "main", "");
-      var name = el("span", "name");
-      name.appendChild(el("b", "", layer.name));
-      var format = FORMATS[layer.format] || layer.format;
-      if (format !== layer.name) name.appendChild(el("small", "", format));
+      var top = el("span", "top");
+      var ico = el("span", "ico", "");
+      ico.innerHTML = iconOf(layer.format);
+      top.appendChild(ico);
+      if (layer.texts.length) top.appendChild(el("span", "tag", "Aa"));
+      var name = el("span", "name", layer.name);
       var chip = el("span", "chip", "");
       chip.setAttribute("aria-live", "polite");
       var act = el("span", "act", T.show);
-      name.appendChild(chip);
+      main.appendChild(top);
       main.appendChild(name);
+      main.appendChild(chip);
       main.appendChild(act);
       main.onclick = function () {
         send(main.dataset.act === "hide" ? { cmd: "hide", layerId: layer.id } : { cmd: "show", layerId: layer.id });
       };
-      line.appendChild(main);
-      card.appendChild(line);
+      card.appendChild(main);
 
-      // What is used less often waits behind "more": the schedule switch, next and restart.
+      // What is used less often waits in the sheet behind the dots: the schedule switch, next, restart and the live texts.
       var extra = el("div", "extra");
-      extra.hidden = true;
+      var head = el("div", "sheethead");
+      head.appendChild(el("b", "", layer.name));
+      var close = el("button", "", "Cerrar");
+      close.type = "button";
+      close.onclick = closeSheet;
+      head.appendChild(close);
+      extra.appendChild(head);
 
       var sw = null;
       var autoLabel = null;
@@ -337,21 +375,6 @@
         pair.appendChild(restart);
         extra.appendChild(pair);
       }
-      if (sw || skip) {
-        var more = el("button", "more", "");
-        more.type = "button";
-        more.setAttribute("aria-expanded", "false");
-        more.setAttribute("aria-label", T.more + ": " + layer.name);
-        more.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-        more.onclick = function () {
-          var open = extra.hidden;
-          extra.hidden = !open;
-          more.setAttribute("aria-expanded", open ? "true" : "false");
-        };
-        line.appendChild(more);
-        card.appendChild(extra);
-      }
-
       var inputs = {};
       layer.texts.forEach(function (t) {
         var wrap = el("div", "textbox");
@@ -387,9 +410,27 @@
         row2.appendChild(input);
         row2.appendChild(apply);
         wrap.appendChild(row2);
-        card.appendChild(wrap);
+        extra.appendChild(wrap);
         inputs[t.zoneId] = input;
       });
+      if (sw || skip || layer.texts.length) {
+        var more = el("button", "more", "");
+        more.type = "button";
+        more.setAttribute("aria-expanded", "false");
+        more.setAttribute("aria-label", T.more + ": " + layer.name);
+        more.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+        more.onclick = function () {
+          var opening = openCard !== card;
+          closeSheet();
+          if (!opening) return;
+          card.classList.add("open");
+          more.setAttribute("aria-expanded", "true");
+          openCard = card;
+          document.body.classList.add("sheet");
+        };
+        card.appendChild(more);
+        card.appendChild(extra);
+      }
       box.appendChild(card);
       els.layers[layer.id] = { card: card, chip: chip, act: act, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, inputs: inputs, id: layer.id, mode: layer.mode, name: layer.name };
     });
@@ -403,7 +444,7 @@
     for (var id in els.layers) {
       var ui = els.layers[id];
       var on = !!(busy[id] || busy["*"]);
-      ui.card.className = ui.card.className.replace(/ busy/g, "") + (on ? " busy" : "");
+      ui.card.classList.toggle("busy", on);
       ui.main.disabled = on || dead;
       if (ui.skip) ui.skip.disabled = ui.restart.disabled = on || dead;
       if (on) ui.act.textContent = T.sending;
@@ -464,7 +505,8 @@
     ui.act.textContent = onAir ? T.hide : T.show;
     ui.main.className = "main" + (onAir ? " on" : "");
     ui.onAir = onAir;
-    ui.card.className = "layer" + (onAir ? " live" : "") + (ui.card.className.indexOf(" busy") >= 0 ? " busy" : "");
+    ui.card.classList.toggle("live", onAir);
+    ui.card.classList.toggle("off", !onAir && cls !== "chip wait");
     layer.texts.forEach(function (t) {
       var input = ui.inputs[t.zoneId];
       if (input && document.activeElement !== input && !input.dataset.dirty) input.value = t.text;
@@ -477,7 +519,7 @@
     var now = serverNow();
     for (var id in els.layers) {
       var ui = els.layers[id];
-      if (ui.card.className.indexOf(" busy") < 0) refreshLayer(ui, now);
+      if (!ui.card.classList.contains("busy")) refreshLayer(ui, now);
     }
     for (var sid in els.scenes) els.scenes[sid].className = "scene" + (view.scene === sid ? " active" : "");
     // At a glance: what is on air right now, and whether the automatic layers are paused.

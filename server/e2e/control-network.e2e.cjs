@@ -74,7 +74,7 @@ async function main() {
   check((await page.locator(".layer").first().locator(".main .act").textContent()) === "Ocultar", "a layer that is on air offers one big button: Ocultar");
   check((await page.locator(".layer").nth(1).locator(".main .act").textContent()) === "Mostrar ahora", "a hidden one offers Mostrar ahora");
   check(/En pantalla: Logo|En pantalla: logo/i.test(await page.locator("#summary").textContent()), "the header says what is on air, at a glance");
-  check((await page.locator("#dock").isVisible()) && (await page.locator("#dock #hideAll").isVisible()) && (await page.locator("#dock .scene").count()) === 2, "the quick actions (scenes, pause, hide all) live in a bar fixed at the bottom");
+  check((await page.locator("#dock").isVisible()) && (await page.locator("#dock #hideAll").isVisible()) && (await page.locator("#dock #pauseAll").isVisible()) && (await page.locator("#scenes .scene").count()) === 2, "pause and hide all live in a bar fixed at the bottom, and the scenes are pads like the layers");
   const dock = await page.locator("#dock").boundingBox();
   check(Math.abs(dock.y + dock.height - 800) < 2, "that bar sits at the bottom edge of the screen, where the thumb rests");
   check((await page.locator(".layer").nth(1).locator(".main").boundingBox()).height >= 60, "a layer is one tile at least 60 px high: the whole row is the button");
@@ -87,6 +87,7 @@ async function main() {
   await sleep(1200);
   await openMore(page, 2);
   await page.locator(".layer").nth(2).getByRole("button", { name: "Reiniciar" }).click();
+  await page.keyboard.press("Escape");
   check(await until(async () => (await view(o)).layers[2].state.epoch > epochBefore), "Reiniciar restarts the layer's schedule from now");
   await page.context().close();
 
@@ -100,6 +101,7 @@ async function main() {
   check(/Sin conexión/.test(await banner(page)), "and a warning explains it");
   await openMore(page, 0);
   await page.locator(".layer").first().locator(".switch").click();
+  await page.keyboard.press("Escape");
   check((await page.locator(".layer").first().locator(".main .act").textContent()) === "Enviando…", "a change made offline shows Enviando… instead of pretending");
   check(await until(async () => /1 cambio/.test(await banner(page)), 6000), "the warning counts the change waiting");
   check((await enabled(o, "logo")) === true, "the server has not changed yet");
@@ -123,6 +125,7 @@ async function main() {
   await until(async () => (await page.locator(".layer").count()) === 3);
   await openMore(page, 0);
   await page.locator(".layer").first().locator(".switch").click(); // toggle: applying it twice would undo it
+  await page.keyboard.press("Escape");
   check(await until(async () => (await page.locator(".layer").first().locator(".chip").textContent()) === "Apagada", 20000), "after two lost answers the change is confirmed");
   check(hits >= 3, `the phone sent it again (${hits} copies)`);
   check((await enabled(o, "logo")) === false, "and the server applied it exactly once (a second copy would have switched it back on)");
@@ -143,6 +146,7 @@ async function main() {
   await page.route(/\/c\/[^/]+\/cmd/, (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ ok: false, error: "layer not found" }) }));
   await openMore(page, 0);
   await page.locator(".layer").first().locator(".switch").click();
+  await page.keyboard.press("Escape");
   check(await until(async () => /No se pudo aplicar: layer not found/.test(await page.locator("#toast").textContent())), "a refusal is shown to the person");
   check(await until(async () => !(await page.locator(".layer").first().locator(".main").isDisabled())), "and the button is free again");
   await page.context().close();

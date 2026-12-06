@@ -208,6 +208,7 @@ async function main() {
   check(await until(async () => !(await onScreen(out, "logo"))), "switching a layer off on the control page takes it off the output within a second");
   check((await ctl.locator(".layer").first().locator(".chip").textContent()) === "Apagada", "and the control page shows it as off");
   await ctl.locator(".layer").first().locator(".switch").click();
+  await ctl.keyboard.press("Escape");
   check(await until(() => onScreen(out, "logo")), "switching it on brings it back");
 
   await ctl.getByText("Pausa", { exact: true }).click();
@@ -217,9 +218,13 @@ async function main() {
   check(shownText === "Esta transmisión es gracias a:", "the text of the waiting screen is drawn");
 
   // A text typed on the phone appears on the output.
+  // The live text is in the options sheet of its pad (marked "Aa").
+  await ctl.locator(".layer").filter({ has: ctl.locator(".text") }).locator(".more").click();
   await ctl.locator(".text input").fill("Gracias a: ACME");
   await ctl.locator(".text button").click();
   check(await until(() => out.evaluate(() => document.querySelector(".zone.text").textContent === "Gracias a: ACME")), "a text typed on the control page appears on the output");
+
+  await ctl.keyboard.press("Escape");
 
   // Markup typed there is shown as text and never runs.
   const markup = `<img src=x onerror="window.__pwned=1"><b>x</b>`;

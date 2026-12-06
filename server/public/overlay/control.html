@@ -9,98 +9,86 @@
 <title>Control del overlay</title>
 <link rel="stylesheet" href="/o/assets/tokens.css">
 <style>
-  /* Cine tokens (design/theme.css), light and dark by the phone's own setting. */
   /* The values come from /o/assets/tokens.css (generated from design/tokens.json); these are only the short names this page uses. */
   :root { --bg: var(--background); --card: var(--surface); --line: var(--border); --text: var(--foreground); --accent-text: var(--rs-vivid-text); --accent-tint: var(--rs-vivid-tint); --ok-tint: var(--rs-estado-tint); --ok-text: var(--rs-estado); --ok: var(--success); --off: var(--muted); --warn-bg: var(--rs-warning-gradient); --warn-edge: var(--rs-warning-edge); --field: var(--field-background); --danger-text: var(--rs-seguridad); --danger-tint: var(--rs-seguridad-tint); }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
-  main { max-width: 1120px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 8px; position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 2; }
-  header h1 { flex: 1 1 10rem; margin: 0; font-size: clamp(18px, 4.5vw, 24px); min-width: 0; overflow-wrap: anywhere; }
+  main { max-width: 1120px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 4px; padding: 8px 0; }
+  .titlebox { flex: 1 1 10rem; min-width: 0; }
+  header h1 { margin: 0; font-size: clamp(18px, 4.5vw, 24px); overflow-wrap: anywhere; }
+  #summary { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  #summary.on { color: var(--ok-text); font-weight: 600; }
   .conn { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--text); white-space: nowrap; flex: none; }
   .conn.on { background: var(--ok-tint); color: var(--ok-text); }
+  .conn.off { background: var(--danger-tint); color: var(--danger-text); }
   #offline { display: none; margin: 0 0 12px; padding: 10px 12px; border-radius: 16px 16px 16px 6px; background: var(--warn-bg); border: 1px solid var(--warn-edge); font-size: 13px; }
-  h2 { margin: 18px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-  .scenes { display: flex; flex-wrap: wrap; gap: 8px; }
-  #layers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
-  #layers .empty { grid-column: 1 / -1; }
-  button { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  button:disabled { opacity: .45; cursor: default; }
-  .layer { transition: box-shadow .2s; }
-  .layer.live { box-shadow: 0 0 0 2px var(--ok), 0 8px 24px var(--ok-tint); }
-  @media (max-width: 600px) {
-    .scenes { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -14px; padding: 2px 14px 6px; scrollbar-width: none; }
-    .scenes::-webkit-scrollbar { display: none; }
-    .scenes button { flex: none; scroll-snap-align: start; }
-    .layer { padding: 12px; }
-    .actions button { flex: 1 1 30%; padding: 0 8px; }
-  }
-  @media (max-height: 480px) and (orientation: landscape) { header { position: static; } }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-  button { font: inherit; font-weight: 600; color: var(--text); background: var(--default); border: 0; border-radius: 12px; min-height: 48px; padding: 0 16px; cursor: pointer; touch-action: manipulation; }
+  h2 { margin: 16px 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  button { font: inherit; font-weight: 600; color: var(--text); background: var(--default); border: 0; border-radius: 12px; min-height: 48px; padding: 0 16px; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  button:active { transform: scale(.98); }
-  button.primary, button.scene.active { background: var(--accent); color: #fff; }
-  .layer { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
-  .layer .top { display: flex; align-items: center; gap: 10px; }
-  .layer .name { flex: 1; min-width: 0; }
-  .layer .name b { display: block; overflow-wrap: anywhere; }
-  .layer .name small { color: var(--muted); }
-  .chip { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--default); color: var(--muted); white-space: nowrap; }
-  .chip.live { background: var(--ok-tint); color: var(--ok-text); }
-  .chip.wait { background: var(--accent-tint); color: var(--accent-text); }
+  button:active { transform: scale(.97); }
+  button:disabled { opacity: .45; cursor: default; }
+
+  /* The pads: a grid of big buttons, like a stream deck. One tap does the thing; the colour says the state at a glance. */
+  #layers, #scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
+  #layers .empty { grid-column: 1 / -1; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+
+  .scene { min-height: 76px; border-radius: 18px; padding: 8px 12px; font-size: 16px; font-weight: 700; background: var(--accent-tint); color: var(--accent-text); display: flex; align-items: center; justify-content: center; text-align: center; overflow-wrap: anywhere; }
+  .scene.active { background: var(--accent); color: #fff; box-shadow: 0 6px 18px var(--accent-tint); }
+
+  .layer { position: relative; }
+  .layer .main { width: 100%; min-height: 132px; border-radius: 18px; padding: 12px; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 6px; text-align: left; background: var(--default); transition: background .15s, box-shadow .15s; }
+  .layer .main .top { display: flex; align-items: center; gap: 6px; color: var(--muted); min-height: 28px; }
+  .layer .main .tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--card); color: var(--muted); }
+  .layer .main .name { display: block; width: 100%; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .layer .main .chip { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--card); color: var(--muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .layer .main .chip.wait { background: var(--accent-tint); color: var(--accent-text); }
+  .layer .main .act { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .7; font-weight: 700; }
+  /* On air: lit, with a glow. */
+  .layer.live .main { background: var(--ok); color: #06240f; box-shadow: 0 0 0 3px var(--ok-tint), 0 10px 28px var(--ok-tint); }
+  .layer.live .main .top { color: #06240f; }
+  .layer.live .main .chip { background: rgba(0, 0, 0, .14); color: #06240f; }
+  .layer.live .main .tag { background: rgba(0, 0, 0, .14); color: #06240f; }
+  .layer.off .main { opacity: .62; }
+  .layer.busy .main { opacity: .8; }
+  .layer .more { position: absolute; top: 4px; right: 4px; width: 44px; min-height: 44px; height: 44px; padding: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; opacity: .75; }
+  .layer.live .more { color: #06240f; }
+
+  /* The options of a layer open as a sheet from the bottom: the schedule switch, next, restart and the live texts. */
+  .extra { display: none; }
+  .layer.open .extra { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-height: 82vh; overflow-y: auto; background: var(--card); border-radius: 22px 22px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .3); padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+  .sheethead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sheethead b { flex: 1; font-size: 18px; overflow-wrap: anywhere; }
+  .autorow { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+  .autolabel { font-size: 15px; color: var(--muted); }
   .switch { width: 56px; min-height: 32px; height: 32px; padding: 0; border-radius: 999px; position: relative; background: var(--off); border: 0; flex: none; }
   .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
   .switch[aria-checked="true"] { background: var(--ok); }
   .switch[aria-checked="true"]::after { transform: translateX(24px); }
-  .autorow { display: flex; align-items: center; gap: 12px; margin-top: 12px; min-height: 44px; }
-  .autolabel { font-size: 14px; color: var(--muted); }
-  .textbox { margin-top: 12px; }
+  .pair { display: flex; gap: 8px; margin-top: 8px; }
+  .skip { flex: 1 1 0; min-height: 52px; font-weight: 500; padding: 0 8px; }
+  .textbox { margin-top: 14px; }
   .textbox .textlabel { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  .textbox .text { margin-top: 0; }
-  .layer.busy { opacity: .85; }
-  .conn.off { background: var(--danger-tint); color: var(--danger-text); }
-  main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
-  .titlebox { flex: 1 1 10rem; min-width: 0; }
-  header h1 { flex: none; }
-  #summary { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  #summary.on { color: var(--ok-text); font-weight: 600; }
-  /* One tile per layer: the whole row is the on/off button (62 px high), the less used things are one tap away behind the dots. */
-  .layer { padding: 8px; }
-  .layer .line { display: flex; gap: 8px; align-items: stretch; }
-  .layer .main { flex: 1 1 auto; min-width: 0; min-height: 64px; display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 12px; background: var(--default); }
-  .layer .main .name { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-  .layer .main .name .chip { margin-top: 4px; }
-  .layer .main .name b { overflow-wrap: anywhere; }
-  .layer .main .name small { color: var(--muted); font-weight: 400; }
-  .layer .main .act { flex: none; white-space: nowrap; min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 14px; }
-  .layer .main.on .act { background: transparent; color: var(--danger-text); box-shadow: inset 0 0 0 2px var(--danger-text); }
-  .layer .main.on { background: var(--ok-tint); }
-  .layer .more { flex: none; width: 52px; min-height: 64px; padding: 0; display: grid; place-items: center; }
-  .layer .extra { margin-top: 8px; padding: 4px 4px 2px; border-top: 1px solid var(--line); }
-  .layer .pair { display: flex; gap: 8px; margin-top: 8px; }
-  .layer .skip { flex: 1 1 0; min-height: 48px; font-weight: 500; padding: 0 8px; }
-  .layer .textbox { padding: 0 4px; }
-  /* The dock: what is needed during a broadcast, fixed where the thumb rests. */
-  #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0, 0, 0, .12); padding: 8px calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
-  #dock > * { max-width: 1096px; margin: 0 auto; }
-  #dock .scenes { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 0 8px; padding: 0 0 2px; scrollbar-width: none; }
-  #dock .scenes::-webkit-scrollbar { display: none; }
-  #dock .scenes button { flex: none; scroll-snap-align: start; min-height: 52px; }
-  .dockrow { display: flex; gap: 8px; }
-  .dockrow button { flex: 1 1 0; min-height: 52px; font-size: 15px; }
-  #pauseAll { background: var(--default); }
+  .text { display: flex; gap: 8px; }
+  .text input { flex: 1; min-width: 0; min-height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--text); padding: 0 12px; font: inherit; }
+  #scrim { display: none; position: fixed; inset: 0; z-index: 25; background: rgba(0, 0, 0, .45); }
+  body.sheet #scrim { display: block; }
+
+  /* The global actions, fixed where the thumb rests. */
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0, 0, 0, .1); padding: 8px calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+  .dockrow { display: flex; gap: 8px; max-width: 1096px; margin: 0 auto; }
+  .dockrow button { flex: 1 1 0; min-height: 54px; font-size: 15px; }
   #pauseAll.armed { background: var(--warn-bg); box-shadow: inset 0 0 0 2px var(--warn-edge); }
   #hideAll { color: var(--danger-text); background: var(--danger-tint); }
   #hideAll.armed { background: var(--danger); color: #fff; }
-  @media (max-height: 480px) and (orientation: landscape) { main { padding-bottom: 100px; } #dock { display: flex; gap: 8px; align-items: center; } #dock > * { max-width: none; margin: 0; } #dock .scenes { margin: 0; } #scenesBox { flex: 1 1 auto; min-width: 0; } .dockrow { flex: none; } }
-  details.help { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+
+  details.help { margin: 4px 0 4px; font-size: 14px; color: var(--muted); }
   details.help summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
   details.help ul { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
-  .text { margin-top: 12px; display: flex; gap: 8px; }
-  .text input { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--text); padding: 0 12px; font: inherit; }
-  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
-  #toast { position: fixed; left: 14px; right: 14px; bottom: 18px; max-width: 652px; margin: 0 auto; background: var(--danger); bottom: calc(18px + env(safe-area-inset-bottom)); color: #fff; padding: 12px 14px; border-radius: 12px; display: none; }
+  #toast { position: fixed; left: 14px; right: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 40; max-width: 652px; margin: 0 auto; background: var(--danger); color: #fff; padding: 12px 14px; border-radius: 12px; display: none; }
+  @media (max-height: 480px) and (orientation: landscape) { main { padding-bottom: 80px; } .layer .main { min-height: 100px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -110,16 +98,18 @@
     <span class="conn" id="dot" role="status">Reconectando…</span>
   </header>
   <p id="offline" role="status">Sin conexión: los cambios van por la red normal y pueden tardar.</p>
-  <details class="help"><summary>¿Cómo se usa?</summary><ul><li>Toca una <b>capa</b> para sacarla en pantalla (<b>Mostrar ahora</b>) o quitarla (<b>Ocultar</b>). Si sigue un horario, al ocultarla queda apagada hasta que la actives.</li><li><b>⋯</b> abre más opciones: que siga su horario, pasar a la siguiente y <b>Reiniciar</b> (vuelve al primer elemento y cuenta el horario desde ahora).</li><li>Abajo, siempre a mano: las <b>escenas</b> (cambian varias capas de una vez), <b>Pausar automáticas</b> y <b>Ocultar todo</b>.</li><li>Si se va la señal, los cambios se guardan y se envían solos al volver.</li></ul></details>
+  <details class="help"><summary>¿Cómo se usa?</summary><ul><li>Cada botón grande es una <b>capa</b>: tócalo para sacarla en pantalla y vuelve a tocarlo para quitarla. Se ilumina en verde mientras está al aire.</li><li><b>⋯</b> (arriba a la derecha de cada botón) abre sus opciones: que siga su horario, pasar a la siguiente, <b>Reiniciar</b> y el texto en vivo (si lo tiene, verás <b>Aa</b>).</li><li>Las <b>escenas</b> cambian varias capas de una vez.</li><li>Abajo, siempre a mano: <b>Pausar automáticas</b> y <b>Ocultar todo</b>.</li><li>Si se va la señal, los cambios se guardan y se envían solos al volver.</li></ul></details>
+  <div id="scenesBox" hidden><h2>Escenas</h2><div id="scenes" role="group" aria-label="Escenas"></div></div>
+  <h2>Capas</h2>
   <div id="layers"><p class="empty">Conectando…</p></div>
 </main>
 <nav id="dock" aria-label="Acciones rápidas">
-  <div id="scenesBox" hidden><div class="scenes" id="scenes" role="group" aria-label="Escenas"></div></div>
   <div class="dockrow">
     <button id="pauseAll" type="button">Pausar automáticas</button>
     <button id="hideAll" type="button">Ocultar todo</button>
   </div>
 </nav>
+<div id="scrim"></div>
 <div id="toast" role="alert"></div>
 <script src="/o/assets/core.js"></script>
 <script src="/o/assets/control.js"></script>
