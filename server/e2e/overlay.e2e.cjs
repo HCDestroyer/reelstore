@@ -299,6 +299,29 @@ async function main() {
       check(left.a === 255 && left.r > 200 && left.g < 60, `the opaque part of the animation is drawn (rgba ${left.r},${left.g},${left.b},${left.a})`);
       check(right.a < 20, `and its see-through part is still see-through over the overlay's transparent page (alpha ${right.a}), not a black rectangle`);
       await avPage.context().close();
+
+      // For apps that open a video in a player of their own (Camerafi Live): the same clip as an animated picture, drawn by the page itself, transparency included.
+      const made = await api(`media/${alphaUp.id}/animation`, "POST", { fps: 10 });
+      let anim = null;
+      for (let n = 0; n < 300; n++) {
+        anim = (await api("media")).find((x) => x.id === made.id);
+        if (anim && anim.processing !== "converting") break;
+        await sleep(200);
+      }
+      check(!!anim && anim.processing === null && anim.type === "image" && anim.animated === true, "a video can be turned into an animated picture of the library");
+      const an = await api("overlays", "POST", { name: "Animacion", layers: [layer("v", "manual", [zone("i", "image", 0, 0, 100, 100, { content: { type: "media", mediaId: anim.id } })], [slide("a", 0)], {}, fade(50))] });
+      const anPage = await open(`${base}/o/${an.outKey}`);
+      await until(() => anPage.evaluate(() => !!document.querySelector(".layer")));
+      await control(an, { cmd: "show", layerId: "v" });
+      await until(() => anPage.evaluate(() => { const i = document.querySelector(".zone.image img"); return !!i && i.complete && i.naturalWidth > 0 && !!i.getAttribute("data-anim"); }), 10000);
+      await sleep(300);
+      const shotAnim = await anPage.screenshot({ omitBackground: true });
+      const al = pngPixel(shotAnim, 150, 300);
+      const ar = pngPixel(shotAnim, 1000, 300);
+      check(al.a === 255 && al.r > 200 && al.g < 60, `the animated picture draws the opaque part (rgba ${al.r},${al.g},${al.b},${al.a})`);
+      check(ar.a < 20, `and keeps its see-through part over the transparent page (alpha ${ar.a})`);
+      check(!(await anPage.evaluate(() => document.querySelector("video"))), "and no video element exists at all");
+      await anPage.context().close();
     } else {
       check(true, "(no HEVC or ProRes encoder in this ffmpeg: the phone and alpha video checks were skipped)");
     }
@@ -314,8 +337,7 @@ async function main() {
     await until(() => oncePage.evaluate(() => !!document.querySelector(".layer")));
     await control(once, { cmd: "show", layerId: "spot" });
     check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.currentTime > 0.2 && !v.paused; }), 8000), "a spot that is shown until hidden starts playing");
-    check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.ended && v.style.visibility === "hidden"; }), 9000), "played once, the video that has ended is taken away (what is behind the overlay shows through, not a black frame)");
-    check(await oncePage.evaluate(() => document.querySelector(".zone.video video").loop === false), "and it was not looping");
+    check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !document.querySelector(".zone.video video"); }), 9000), "played once, the video that has ended is taken away (what is behind the overlay shows through, not a black frame)");
     await control(once, { cmd: "hide", layerId: "spot" });
     await sleep(400);
     await control(once, { cmd: "show", layerId: "spot" });

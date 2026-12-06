@@ -97,7 +97,7 @@ export function createOverlays({ db, save, historyDir = null }) {
     if (content.type === "text") return { type: "text", text: content.text };
     if (content.type === "media") {
       const media = db.media.find((m) => m.id === content.mediaId);
-      return media ? { type: media.type, url: mediaUrl(media, key) } : null;
+      return media ? { type: media.type, url: mediaUrl(media, key), animated: media.animated === true } : null;
     }
     if (content.type === "sponsor") {
       const sponsor = db.sponsors.find((s) => s.id === content.sponsorId);

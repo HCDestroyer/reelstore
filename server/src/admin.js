@@ -449,6 +449,17 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
         void converter.consider(media.id, { force: true });
         return sendJson(res, 202, mediaView(actor, media));
       }
+      // An animated picture (WebP, with its transparency) made from a video: for apps whose browser cannot show a video as an overlay. A new file, owned by who asks.
+      if (id && sub === "animation" && method === "POST") {
+        if (media.type !== "video") throw new HttpError(400, "only videos can become an animation");
+        const body = await readJson(req).catch(() => ({}));
+        try {
+          const entry = await converter.animate(media.id, actor, { fps: Number(body?.fps) || 15, maxWidth: Number(body?.maxWidth) || 960, loop: body?.loop === true });
+          return sendJson(res, 202, mediaView(actor, entry));
+        } catch (e) {
+          throw new HttpError(400, e.message);
+        }
+      }
       if (id && method === "DELETE") {
         if (!canManage(actor, media)) throw new HttpError(403, "only the owner can delete this file");
         db.removeMedia(id);

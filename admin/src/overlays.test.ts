@@ -275,7 +275,7 @@ describe("previewDraft", () => {
   const slides = out.layers[0]!.slides;
 
   it("gives every slide the content of every zone: its own, or else the zone's default", () => {
-    expect(slides[0]!.contents).toEqual({ img: { type: "image", url: "/media/m1?t=x", name: "ACME" }, vid: { type: "video", url: "/media/m2?t=x" }, txt: { type: "text", text: "Hola" } });
+    expect(slides[0]!.contents).toEqual({ img: { type: "image", url: "/media/m1?t=x", name: "ACME" }, vid: { type: "video", url: "/media/m2?t=x", animated: false }, txt: { type: "text", text: "Hola" } });
   });
   it("lets a slide choose another logo of the sponsor, empty a zone or give another text", () => {
     expect(slides[1]!.contents.img).toEqual({ type: "image", url: "/media/m3?t=x", name: "ACME" });

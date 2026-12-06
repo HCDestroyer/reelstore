@@ -56,6 +56,9 @@ export interface Media {
   codec?: string | null;
   alpha?: boolean;
   convertedFrom?: string;
+  /** An animated picture made from a video (for apps that cannot show a video as an overlay): the video it came from. */
+  animated?: boolean;
+  animatedFrom?: string;
   size: number;
   sha256: string;
   uploadedAt: string;

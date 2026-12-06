@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
-import { convertArgs, isWebSafe, parseStreams } from "../src/media-convert.js";
+import { animateArgs, convertArgs, isWebSafe, parseDuration, parseStreams } from "../src/media-convert.js";
 
 const HEVC = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mov':
   Duration: 00:00:03.00, start: 0.000000, bitrate: 108 kb/s
@@ -211,4 +211,46 @@ test("without ffmpeg the file is kept and marked, so the panel can say why it do
     await a.close();
     await rm(d, { recursive: true, force: true });
   }
+});
+
+test("the duration is read from ffmpeg's listing, and the animation arguments drop the sound and keep the alpha", () => {
+  assert.equal(parseDuration(HEVC), 3);
+  assert.equal(parseDuration("  Duration: 01:02:03.50, start"), 3723.5);
+  assert.equal(parseDuration("nothing"), null);
+  const args = animateArgs("/m/a.webm", "/m/a.webp.converting", { fps: 12, maxWidth: 800, loop: false });
+  assert.ok(args.includes("-an") && args.includes("libwebp_anim"));
+  assert.ok(args[args.indexOf("-vf") + 1].includes("fps=12") && args[args.indexOf("-vf") + 1].includes("min(800,iw)") && args[args.indexOf("-vf") + 1].includes("rgba"));
+  assert.equal(args[args.indexOf("-loop") + 1], "1", "once");
+  assert.equal(animateArgs("a", "b", { loop: true })[animateArgs("a", "b", { loop: true }).indexOf("-loop") + 1], "0", "forever");
+});
+
+test("a video becomes an animated WebP with its transparency, as a new picture; a picture cannot, and the video stays", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const up = await upload("alpha.mov", "logo.mov");
+  await settled(up.id);
+  const res = await fetch(`${base}/api/admin/media/${up.id}/animation`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ fps: 10 }) });
+  assert.equal(res.status, 202);
+  const made = await res.json();
+  assert.equal(made.type, "image");
+  assert.equal(made.animatedFrom, up.id);
+  let m;
+  for (let i = 0; i < 300; i++) {
+    m = (await list()).find((x) => x.id === made.id);
+    if (m.processing !== "converting") break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.equal(m.processing, null, JSON.stringify(m));
+  assert.ok(m.size > 0 && /^[0-9a-f]{64}$/.test(m.sha256) && m.filename.endsWith(".webp"));
+  assert.ok((await list()).some((x) => x.id === up.id), "the video is still there");
+  const served = await fetch(`${base}/media/${made.id}.webp`, { headers: { Authorization: "Bearer player" } });
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "image/webp");
+  // The file is a lossless WebP (VP8L): this ffmpeg's lossy WebP loses the alpha channel. Its pixels are checked in Chromium by the e2e.
+  const file = await readFile(join(dir, "media", `${made.id}.webp`));
+  assert.equal(file.toString("latin1", 0, 4), "RIFF");
+  assert.equal(file.toString("latin1", 8, 12), "WEBP");
+  // (a clip that never changes collapses to one frame, stored as a plain lossless picture: still a WebP with its alpha inside)
+  assert.ok(file.includes(Buffer.from("VP8L")), "lossless frames");
+  // A picture cannot be animated.
+  assert.equal((await fetch(`${base}/api/admin/media/${made.id}/animation`, { method: "POST", headers: { Authorization: `Bearer ${token}` } })).status, 400);
+  assert.equal((await fetch(`${base}/api/admin/media/${up.id}/animation`, { method: "POST" })).status, 401);
 });

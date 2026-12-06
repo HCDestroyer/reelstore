@@ -60,7 +60,13 @@ export const previewSeconds = (durationMs: number | undefined, fallbackMs = 10_0
 export type MediaNotice = { kind: "checking" | "converting" | "failed" | "unavailable" | "converted" | "alpha"; note?: string } | null;
 
 /** What a person should know about a video's file: it is being converted, the conversion failed, there is no ffmpeg to do it, or what it was converted from. */
-export function mediaNotice(m: Pick<Media, "type" | "processing" | "processingNote" | "convertedFrom" | "alpha">): MediaNotice {
+export function mediaNotice(m: Pick<Media, "type" | "processing" | "processingNote" | "convertedFrom" | "alpha"> & { animated?: boolean }): MediaNotice {
+  // An animated picture made from a video has a state of its own while it is made (and when that failed).
+  if (m.type === "image" && m.animated) {
+    if (m.processing === "converting") return { kind: "converting" };
+    if (m.processing === "failed") return { kind: "failed", note: m.processingNote ?? undefined };
+    return null;
+  }
   if (m.type !== "video") return null;
   if (m.processing === "checking") return { kind: "checking" };
   if (m.processing === "converting") return { kind: "converting" };

@@ -158,6 +158,8 @@
         img.draggable = false;
         img.style.objectFit = zone.fit;
         img.src = content.url;
+        // An animated picture (made from a video for apps that cannot show one) must start from its first frame each time the layer is shown.
+        if (content.animated) img.setAttribute("data-anim", content.url);
         el.appendChild(img);
       } else if (content.type === "video") {
         var video = document.createElement("video");
@@ -170,7 +172,16 @@
         video.loop = zone.loop === true;
         video.style.objectFit = zone.fit;
         video.onended = function () {
-          if (!video.loop) video.style.visibility = "hidden";
+          if (video.loop) return;
+          // Hidden and taken out of the page: some apps open a video in a player of their own and leave a black window when it ends. The next show draws it again.
+          video.style.visibility = "hidden";
+          try {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+            if (video.parentNode) video.parentNode.removeChild(video);
+          } catch (e) {}
+          rt.rendered = null;
         };
         video.src = content.url;
         el.appendChild(video);
@@ -214,7 +225,29 @@
     };
   }
 
+  /** Starts every animated picture of a layer from its first frame: a new element replaces the old one once it has loaded (no empty flash). */
+  function restartAnimations(rt) {
+    var imgs = rt.el.getElementsByTagName("img");
+    for (var i = 0; i < imgs.length; i++) {
+      var old = imgs[i];
+      var url = old.getAttribute("data-anim");
+      if (!url) continue;
+      (function (old, url) {
+        var fresh = new Image();
+        fresh.alt = "";
+        fresh.draggable = false;
+        fresh.style.objectFit = old.style.objectFit;
+        fresh.setAttribute("data-anim", url);
+        fresh.onload = function () {
+          if (old.parentNode) old.parentNode.replaceChild(fresh, old);
+        };
+        fresh.src = url + (url.indexOf("?") >= 0 ? "&" : "?") + "r=" + Date.now();
+      })(old, url);
+    }
+  }
+
   function playVideos(rt) {
+    restartAnimations(rt);
     var videos = rt.el.getElementsByTagName("video");
     for (var i = 0; i < videos.length; i++) {
       try {

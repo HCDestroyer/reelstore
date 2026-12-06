@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { Db } from "./db.js";
 import { extensionOf } from "./model.js";
 
 const WEB_VIDEO = new Set(["h264", "vp8", "vp9", "av1"]);
@@ -47,6 +48,26 @@ export function parseStreams(text) {
     },
     audio: audio ? /Audio: (\w+)/.exec(audio)?.[1] ?? null : null,
   };
+}
+
+/** Seconds of "Duration: 00:01:02.50" in what `ffmpeg -i` prints, or null. */
+export function parseDuration(text) {
+  const m = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(text);
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+}
+
+/** The longest video that is turned into an animated picture (a picture holds every frame: a long video would be hundreds of MB). */
+export const ANIMATION_MAX_SECONDS = 120;
+export const ANIMATION_MAX_BYTES = 80 * 1024 * 1024;
+
+/**
+ * Arguments that make an animated WebP (a picture the page draws itself: it keeps its transparency and no app opens a player window for it) from a video.
+ * Lossless on purpose: this ffmpeg's lossy animated WebP drops the alpha channel (checked), lossless keeps it. No sound. `loop` false = it plays once (the page starts it again each time the layer is shown).
+ */
+export function animateArgs(input, output, { fps = 15, maxWidth = 960, loop = false, decoder = null } = {}) {
+  const vf = `fps=${fps},scale='min(${maxWidth},iw)':-2:flags=lanczos,format=rgba`;
+  // A VP9 with alpha only keeps its alpha through libvpx's decoder: ffmpeg's own VP9 decoder drops it.
+  return ["-hide_banner", "-loglevel", "error", "-y", ...(decoder ? ["-c:v", decoder] : []), "-i", input, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", vf, "-c:v", "libwebp_anim", "-lossless", "1", "-compression_level", "4", "-loop", loop ? "0" : "1", "-f", "webp", output];
 }
 
 /** True when a browser can show the picture. */
@@ -213,7 +234,12 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
   async function recover() {
     let changed = false;
     for (const m of db.media) {
-      if (m.processing === "converting" || m.processing === "checking") {
+      if (m.animated && m.processing === "converting") {
+        m.processing = "failed";
+        m.processingNote = "the server stopped before it finished";
+        changed = true;
+        await rm(join(db.mediaDir, `${m.id}.webp.converting`), { force: true });
+      } else if (m.processing === "converting" || m.processing === "checking") {
         m.processing = null;
         changed = true;
         await rm(join(db.mediaDir, `${m.id}.mp4.converting`), { force: true });
@@ -222,5 +248,75 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
     if (changed) await commit();
   }
 
-  return { consider, inspect, recover, idle: () => chain };
+  /**
+   * Makes an animated picture from a video, as a NEW file of the library (the video stays). Returns the new record at once (`processing: "converting"`);
+   * the work runs in the background, one at a time like the conversions. Throws an `Error` with a reason fit to show when it cannot be done.
+   */
+  async function animate(mediaId, actor, { fps = 15, maxWidth = 960, loop = false } = {}) {
+    const source = db.media.find((m) => m.id === mediaId);
+    if (!source || source.type !== "video") throw new Error("only a video can become an animation");
+    fps = Math.min(30, Math.max(5, Math.round(fps)));
+    maxWidth = Math.min(1920, Math.max(120, Math.round(maxWidth)));
+    const streams = await inspectText(source);
+    if (streams === null) throw new Error("ffmpeg is not available on this server");
+    if (!streams.parsed.video) throw new Error("the file has no video stream");
+    if (streams.duration !== null && streams.duration > ANIMATION_MAX_SECONDS) throw new Error(`the video lasts ${Math.round(streams.duration)} s: an animation is limited to ${ANIMATION_MAX_SECONDS} s`);
+    const id = Db.newId();
+    const base = source.name || source.filename.replace(/\.[^.]+$/, "");
+    const entry = {
+      id,
+      filename: `${base}-animacion.webp`,
+      name: `${base} (animación)`,
+      type: "image",
+      size: 0,
+      sha256: "",
+      uploadedAt: new Date().toISOString(),
+      ownerId: actor.id,
+      categoryId: source.ownerId === actor.id ? source.categoryId : null,
+      groupIds: [],
+      processing: "converting",
+      animatedFrom: source.id,
+      animated: true,
+    };
+    db.addMedia(entry);
+    await commit();
+    const job = chain.then(async () => {
+      const partial = join(db.mediaDir, `${id}.webp.converting`);
+      const final = join(db.mediaDir, `${id}.webp`);
+      const fail = async (note) => {
+        await rm(partial, { force: true });
+        if (db.media.includes(entry)) {
+          entry.processing = "failed";
+          entry.processingNote = String(note).slice(0, 200);
+          await commit();
+        }
+      };
+      try {
+        const r = await run(animateArgs(fileOf(source), partial, { fps, maxWidth, loop, decoder: streams.parsed.video.codec === "vp9" ? "libvpx-vp9" : null }));
+        if (r.code !== 0) return await fail(r.stderr.trim().split("\n").pop() || "ffmpeg failed");
+        if (!db.media.includes(entry)) return void (await rm(partial, { force: true })); // deleted meanwhile
+        const { size } = await stat(partial);
+        if (size > ANIMATION_MAX_BYTES) return await fail(`the animation would weigh ${Math.round(size / 1048576)} MB: try a shorter video`);
+        await rename(partial, final);
+        entry.size = size;
+        entry.sha256 = await hashOf(final);
+        entry.processing = null;
+        entry.processingNote = null;
+        await commit();
+      } catch (e) {
+        await fail(e.message);
+      }
+    });
+    chain = job.catch(() => {});
+    return entry;
+  }
+
+  /** Streams and duration of a stored video, or null when ffmpeg is missing. */
+  async function inspectText(media) {
+    const r = await run(["-hide_banner", "-i", fileOf(media)], { keepStderr: true });
+    if (r.code === -1 && /ENOENT/.test(r.stderr)) return null;
+    return { parsed: parseStreams(r.stderr), duration: parseDuration(r.stderr) };
+  }
+
+  return { consider, animate, inspect, recover, idle: () => chain };
 }

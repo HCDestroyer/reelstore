@@ -278,14 +278,14 @@ export function readVideoSeconds(url: string, timeoutMs = 8000): Promise<number 
 // ------------------------------------------------------------------------------------------------------ preview
 
 /** A zone's content as the preview page draws it (what the server's output view gives it, with the panel's own file addresses). */
-export type PreviewContent = { type: "image" | "video"; url: string; name?: string } | { type: "text"; text: string } | null;
+export type PreviewContent = { type: "image" | "video"; url: string; name?: string; animated?: boolean } | { type: "text"; text: string } | null;
 
 function previewContent(content: ZoneContent, media: readonly Media[], sponsors: readonly Sponsor[], url: (m: Media) => string): PreviewContent {
   if (!content) return null;
   if (content.type === "text") return { type: "text", text: content.text };
   if (content.type === "media") {
     const m = media.find((x) => x.id === content.mediaId);
-    return m ? { type: m.type, url: url(m) } : null;
+    return m ? { type: m.type, url: url(m), animated: m.animated === true } : null;
   }
   const sponsor = sponsors.find((s) => s.id === content.sponsorId);
   const m = media.find((x) => x.id === (sponsor?.logoMediaIds[content.logoIndex ?? 0] ?? sponsor?.logoMediaIds[0] ?? ""));

@@ -116,6 +116,17 @@ function Body({ state, media, categories, groups, onSaved, onDelete }: Omit<Prop
             </RsAlert>
           );
         })()}
+        {media.type === "video" && !media.processing ? (
+          <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-secondary)] p-3" data-animate>
+            <p className="text-xs text-[var(--muted)]">{t.media.animateHelp}</p>
+            <div>
+              <Button size="sm" variant="secondary" onPress={async () => { try { await api.animateMedia(media.id); toast.success(t.media.animateStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
+                {t.media.animateButton}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {media.type === "image" && media.animated && !media.processing ? <p className="text-xs text-[var(--muted)]">{t.media.animatedFrom}</p> : null}
         {media.type === "video" && !media.processing && !media.convertedFrom && media.canManage ? (
           <div>
             <Button size="sm" variant="secondary" onPress={async () => { try { await api.convertMedia(media.id); toast.success(t.media.convertStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
