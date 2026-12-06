@@ -211,7 +211,7 @@ async function main() {
   await ctl.keyboard.press("Escape");
   check(await until(() => onScreen(out, "logo")), "switching it on brings it back");
 
-  await ctl.getByText("Pausa", { exact: true }).click();
+  await ctl.locator(".scene", { hasText: "Pausa" }).click();
   check(await until(() => onScreen(out, "break")), "a scene puts the waiting screen on air");
   check(await until(async () => !(await onScreen(out, "logo"))), "and takes the other layer off");
   const shownText = await out.evaluate(() => document.querySelector(".zone.text").textContent);
@@ -233,7 +233,7 @@ async function main() {
   const safe = await out.evaluate(() => ({ pwned: window.__pwned, children: document.querySelector(".zone.text").children.length }));
   check(safe.pwned === undefined && safe.children === 0, "a text with markup is shown as text: nothing runs, no element is created");
 
-  await ctl.getByText("Normal", { exact: true }).click();
+  await ctl.locator(".scene", { hasText: "Normal" }).click();
   check(await until(async () => !(await onScreen(out, "break")) && (await onScreen(out, "logo"))), "going back to the first scene restores the overlay");
   check(out.errors.length === 0 && ctl.errors.length === 0, `no script errors in either page (${[...out.errors, ...ctl.errors].join("; ") || "none"})`);
 

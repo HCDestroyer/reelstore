@@ -361,7 +361,7 @@
   function customizeBlock(kind, id, defaultName, pad) {
     var box = el("div", "custom");
     box.appendChild(el("p", "customtitle", T.customize));
-    var row = el("div", "text");
+    var row = el("div", "labelrow");
     var input = el("input");
     input.type = "text";
     input.maxLength = 40;
