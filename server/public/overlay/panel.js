@@ -19,7 +19,7 @@
   var COLORS = ["#e11d48", "#f97316", "#facc15", "#16a34a", "#0ea5e9", "#2563eb", "#7c3aed", "#db2777", "#ffffff", "#94a3b8", "#334155", "#000000"];
   var PRESETS = [20, 30, 45, 90];
   var S = {
-    close: "Cerrar", undo: "Deshacer", show: "Mostrar", hide: "Ocultar", onAir: "En pantalla", off: "Oculto",
+    close: "Cerrar", noAnimation: "Este overlay no tiene ninguna animación con panel.", undo: "Deshacer", show: "Mostrar", hide: "Ocultar", onAir: "En pantalla", off: "Oculto",
     score: "Marcador", clock: "Reloj", events: "Eventos", settings: "Ajustes",
     start: "Iniciar", stop: "Detener", reset: "Reiniciar", up: "Sube", down: "Baja", duration: "Duración",
     periods: "Periodo", set: "Poner", typed: "Escribe el tiempo", clear: "Borrar", addMin: "+1 min", subMin: "−1 min", addSec: "+10 s", subSec: "−10 s",
@@ -78,7 +78,16 @@
     document.body.appendChild(host);
     document.addEventListener("keydown", function (e) {
       if (host.hidden) return;
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") { close(); return; }
+      // Shortcuts for a keyboard on the desk: space = clock start/stop, left and right arrows = a goal for the first and the second score.
+      var t = e.target;
+      var typing = t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA");
+      if (typing || e.ctrlKey || e.metaKey || e.altKey || !dyn) return;
+      if (e.key === " " && dyn.clocks.length) { e.preventDefault(); dyn.clocks[0].go.click(); }
+      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && dyn.scoreButtons.length) {
+        var b = dyn.scoreButtons[e.key === "ArrowLeft" ? 0 : 1];
+        if (b) { e.preventDefault(); b.click(); }
+      }
     });
   }
 
@@ -96,8 +105,20 @@
     if (first) first.focus();
   }
 
+  var solo = function () { return !!cfg && cfg.view() && cfg.view().role === "score"; };
+
+  /** The scorer's link: open the first animation that has a panel; with several, a row of buttons picks the one. */
+  function openFirst() {
+    var v = cfg.view();
+    for (var i = 0; i < v.layers.length; i++) if (v.layers[i].widgets && v.layers[i].widgets.length) return open(v.layers[i].id, 0);
+    ensure();
+    host.hidden = false;
+    host.textContent = "";
+    host.appendChild(el("p", "pnote pempty", S.noAnimation));
+  }
+
   function close() {
-    if (!host || host.hidden) return;
+    if (!host || host.hidden || solo()) return;
     host.hidden = true;
     host.textContent = "";
     cur = null;
@@ -120,7 +141,7 @@
     var layer = layerOf(v, cur.layerId);
     var widget = layer.widgets[cur.index];
     host.textContent = "";
-    dyn = { score: [], clocks: [], fields: [], teamSelects: [], texts: [] };
+    dyn = { scoreButtons: [], score: [], clocks: [], fields: [], teamSelects: [], texts: [] };
 
     var sheet = el("div", "psheet");
     var head = el("div", "phead");
@@ -133,8 +154,23 @@
     head.appendChild(undo);
     var closeBtn = el("button", "pclose", S.close);
     closeBtn.onclick = close;
-    head.appendChild(closeBtn);
+    if (!solo()) head.appendChild(closeBtn);
     sheet.appendChild(head);
+    if (solo()) {
+      // several animations: one button each
+      var all = [];
+      v.layers.forEach(function (l) { (l.widgets || []).forEach(function (w, wi) { all.push({ layer: l, widget: w, index: wi }); }); });
+      if (all.length > 1) {
+        var pick = el("div", "pchips");
+        all.forEach(function (x) {
+          var pb = el("button", "pchip", x.widget.name + " · " + x.layer.name);
+          pb.setAttribute("aria-pressed", x.layer.id === cur.layerId && x.index === cur.index ? "true" : "false");
+          pb.onclick = function () { open(x.layer.id, x.index); };
+          pick.appendChild(pb);
+        });
+        sheet.appendChild(pick);
+      }
+    }
     dyn.undo = undo;
 
     var bar = el("div", "pbar");
@@ -144,7 +180,7 @@
       cfg.send({ cmd: l && l.state.enabled && l.visible ? "hide" : "show", layerId: cur.layerId });
     };
     bar.appendChild(vis);
-    sheet.appendChild(bar);
+    if (!solo()) sheet.appendChild(bar);
     dyn.vis = vis;
 
     // Which sections exist depends on what the animation offers.
@@ -192,6 +228,7 @@
     panes.forEach(function (p, j) { p.hidden = j !== 0; });
     host.appendChild(sheet);
     host.onclick = function (e) { if (e.target === host) close(); };
+    if (solo()) host.className = "panel solo";
   }
 
   function buildScore(body, widget, controls) {
@@ -209,6 +246,7 @@
         minus.onclick = function () { cfg.send({ cmd: "var", name: c.var, delta: -c.delta }); };
         row.appendChild(minus);
         row.appendChild(plus);
+        if (c.delta > 0) dyn.scoreButtons.push(plus);
         dyn.score.push({ el: value, name: c.var, start: widget.vars[c.var] });
       } else {
         var set = el("button", "pbig", c.label);
@@ -514,6 +552,7 @@
   window.ControlPanel = {
     init: function (c) { cfg = c; ensure(); },
     open: open,
+    openFirst: openFirst,
     close: close,
     refresh: refresh,
     isOpen: function () { return !!host && !host.hidden; }

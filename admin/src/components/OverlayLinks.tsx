@@ -28,7 +28,7 @@ function LinksBody({ state, overlay, onChanged }: Props) {
   const [stretch, setStretch] = useState(false);
   const [target, setTarget] = useState<"normal" | "camerafi">("normal");
   const [audioDelay, setAudioDelay] = useState("0");
-  const [which, setWhich] = useState<"out" | "ctl" | "both">("both");
+  const [which, setWhich] = useState<"out" | "ctl" | "score" | "both">("both");
   const confirm = useOverlayState();
   useBackToClose(confirm.isOpen, confirm.close);
 
@@ -112,6 +112,8 @@ function LinksBody({ state, overlay, onChanged }: Props) {
 
             <LinkRow label={t.overlays.controlLink} help={t.overlays.controlHelp} value={links.control} testId="link-control" />
 
+            {links.scorer ? <LinkRow label={t.overlays.scorerLink} help={t.overlays.scorerHelp} value={links.scorer} testId="link-scorer" /> : null}
+
             {current.ctlKey ? (
               <div className="flex flex-col gap-3" data-testid="triggers">
                 <div>
@@ -154,7 +156,7 @@ function LinksBody({ state, overlay, onChanged }: Props) {
 
             {current.canManage ? (
               <div className="flex flex-wrap gap-2">
-                {([["out", t.overlays.regenerateOut], ["ctl", t.overlays.regenerateCtl], ["both", t.overlays.regenerate]] as const).map(([w, label]) => (
+                {([["out", t.overlays.regenerateOut], ["ctl", t.overlays.regenerateCtl], ["score", t.overlays.regenerateScore], ["both", t.overlays.regenerate]] as const).map(([w, label]) => (
                   <Button key={w} size="sm" variant="secondary" onPress={() => { setWhich(w); confirm.open(); }}>
                     <KeyRound size={16} aria-hidden />
                     {label}

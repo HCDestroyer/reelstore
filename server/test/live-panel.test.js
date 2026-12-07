@@ -239,3 +239,72 @@ test("the panel layout of an animation is validated and reaches the control view
     assert.throws(() => parseAnimationDoc({ ...base, panel: bad }), /panel/);
   }
 });
+
+test("the scorer's link keeps the score and nothing else", async () => {
+  const a = await board();
+  const t = (await api(root, "teams", "POST", team("Tigres"))).body;
+  const o = (await api(root, "overlays", "POST", overlayWith(a, { controlTeams: [t.id] }))).body;
+  assert.match(o.scoreKey, /^os_/);
+  assert.notEqual(o.scoreKey, o.ctlKey);
+  const send = (key, body, kind = "m") => fetch(`${base}/${kind}/${key}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // allowed: numbers, clocks, events, settings, undo
+  for (const body of [{ cmd: "var", name: "local.goles", delta: 1 }, { cmd: "clock", name: "reloj", action: "start" }, { cmd: "event", name: "gol" }, { cmd: "undo" }, { cmd: "var", name: "local.goles", delta: 1 }, { cmd: "param", layerId: "L", zoneId: "z", params: { local: "LEONES" } }]) {
+    assert.equal((await send(o.scoreKey, body)).status, 200, JSON.stringify(body));
+  }
+  // refused: everything that changes what is on air or the look of the control
+  for (const body of [{ cmd: "show", layerId: "L" }, { cmd: "hide", layerId: "L" }, { cmd: "toggle", layerId: "L", enabled: false }, { cmd: "next", layerId: "L" }, { cmd: "reset", layerId: "L" }, { cmd: "text", layerId: "L", zoneId: "z", text: "x" }, { cmd: "scene", sceneId: "s" }, { cmd: "pad", kind: "layer", id: "L", label: "x" }, { cmd: "paramsave", layerId: "L", zoneId: "z" }]) {
+    assert.equal((await send(o.scoreKey, body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await outParams(o))["p.local"], "LEONES");
+  // the state it sees has the widgets and its own role; the control link still does everything
+  const view = await state(`/m/${o.scoreKey}/state`);
+  assert.equal(view.role, "score");
+  assert.equal(view.layers[0].widgets.length, 1);
+  assert.equal(view.vars["local.goles"], 2, "the first goal stayed, the second was added after the undo");
+  assert.equal((await send(o.ctlKey, { cmd: "show", layerId: "L" }, "c")).status, 200);
+  // the keys do not cross: the score key is no control link and no output, and the other links are no score link
+  assert.equal((await fetch(`${base}/c/${o.scoreKey}/state`)).status, 404);
+  assert.equal((await fetch(`${base}/o/${o.scoreKey}/state`)).status, 404);
+  assert.equal((await fetch(`${base}/m/${o.ctlKey}/state`)).status, 404);
+  assert.equal((await fetch(`${base}/m/${o.outKey}/state`)).status, 404);
+  assert.equal((await fetch(`${base}/m/${o.scoreKey}`)).status, 200, "the page");
+  // trigger links are the control link's
+  assert.equal((await fetch(`${base}/m/${o.scoreKey}/do/layer/L/show`)).status, 404);
+});
+
+test("the scorer's link: only whoever manages the overlay sees it, it can be regenerated alone, and old overlays get one", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  const other = await newUser("ana");
+  const shared = await api(root, "groups", "POST", { name: "g", memberIds: [other.id] });
+  await api(root, `overlays/${o.id}`, "PUT", { ...overlayWith(a), groupIds: [shared.body.id] });
+  const seen = (await api(other.token, `overlays/${o.id}`)).body;
+  assert.equal(seen.scoreKey, undefined, "a member of a shared overlay does not get the links");
+  assert.equal(seen.ctlKey, undefined);
+  // regenerate only the scorer's link
+  const before = (await api(root, `overlays/${o.id}`)).body;
+  const re = await api(root, `overlays/${o.id}/regenerate`, "POST", { which: "score" });
+  assert.equal(re.status, 200);
+  assert.notEqual(re.body.scoreKey, before.scoreKey);
+  assert.equal(re.body.ctlKey, before.ctlKey);
+  assert.equal(re.body.outKey, before.outKey);
+  assert.equal((await fetch(`${base}/m/${before.scoreKey}/state`)).status, 404);
+  assert.equal((await fetch(`${base}/m/${re.body.scoreKey}/state`)).status, 200);
+  assert.equal((await api(other.token, `overlays/${o.id}/regenerate`, "POST", { which: "score" })).status, 403);
+  // a copy has its own key; the key survives a restart
+  const copy = (await api(root, `overlays/${o.id}/duplicate`, "POST", {})).body;
+  assert.notEqual(copy.scoreKey, re.body.scoreKey);
+  await app.close();
+  await start();
+  assert.equal((await fetch(`${base}/m/${re.body.scoreKey}/state`)).status, 200);
+});
+
+test("a scorer's link serves the crests of the short list of teams", async () => {
+  const logo = await upload(root, "crest.png");
+  const t = (await api(root, "teams", "POST", team("Tigres", { logoMediaId: logo.id }))).body;
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a, { controlTeams: [t.id] }))).body;
+  const view = await state(`/m/${o.scoreKey}/state`);
+  assert.match(view.teams[0].logo, /ov=os_/);
+  assert.equal((await fetch(`${base}${view.teams[0].logo}`)).status, 200);
+});

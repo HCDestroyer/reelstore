@@ -107,7 +107,7 @@ export const api = {
   updateOverlay: (id: string, draft: OverlayDraft) => call<Overlay>(`overlays/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
   deleteOverlay: (id: string) => call<void>(`overlays/${id}`, { method: "DELETE" }),
   /** New secret links: the old ones stop working at once. */
-  regenerateOverlay: (id: string, which: "out" | "ctl" | "both") => call<Overlay>(`overlays/${id}/regenerate`, { method: "POST", body: JSON.stringify({ which }) }),
+  regenerateOverlay: (id: string, which: "out" | "ctl" | "score" | "both") => call<Overlay>(`overlays/${id}/regenerate`, { method: "POST", body: JSON.stringify({ which }) }),
   controlOverlay: (id: string, command: OverlayCommand) => call<Overlay>(`overlays/${id}/control`, { method: "POST", body: JSON.stringify(command) }),
   overlayReport: (id: string, from: number, to: number) => call<OverlayReport>(`overlays/${id}/report?from=${from}&to=${to}`),
   /** The report as a CSV file: fetched with the session (a plain link cannot send it) and handed to the browser as a download. */

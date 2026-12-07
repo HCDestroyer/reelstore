@@ -61,9 +61,9 @@ describe("pixels", () => {
 });
 
 describe("overlayLinks", () => {
-  const keys = { outKey: "ou_abc", ctlKey: "oc_xyz" };
-  it("builds the two links on the given address", () => {
-    expect(overlayLinks("https://tv.example.com/", keys)).toEqual({ output: "https://tv.example.com/o/ou_abc", control: "https://tv.example.com/c/oc_xyz" });
+  const keys = { outKey: "ou_abc", ctlKey: "oc_xyz", scoreKey: "os_123" };
+  it("builds the three links on the given address", () => {
+    expect(overlayLinks("https://tv.example.com/", keys)).toEqual({ output: "https://tv.example.com/o/ou_abc", control: "https://tv.example.com/c/oc_xyz", scorer: "https://tv.example.com/m/os_123" });
   });
   it("adds the chroma colour and the stretch option to the output link only", () => {
     const links = overlayLinks("https://x.test", keys, { chroma: "00FF00", stretch: true });
@@ -78,7 +78,7 @@ describe("overlayLinks", () => {
     expect(overlayLinks("https://x.test", keys, { target: "camerafi", audioDelayMs: 0 }).output).toBe("https://x.test/o/ou_abc?para=camerafi");
   });
   it("gives no link for a key the person may not see", () => {
-    expect(overlayLinks("https://x.test", {})).toEqual({ output: "", control: "" });
+    expect(overlayLinks("https://x.test", {})).toEqual({ output: "", control: "", scorer: "" });
   });
   it("warns about an address that cannot work from another device", () => {
     expect(baseProblem("")).toBe("empty");

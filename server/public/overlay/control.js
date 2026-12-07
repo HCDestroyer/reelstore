@@ -9,6 +9,8 @@
 
   var core = window.OverlayCore;
   var key = decodeURIComponent(location.pathname.split("/")[2] || "");
+  // /c/<key> is the full control; /m/<key> is the scorer's link (only the panel of the animation)
+  var base = "/" + (location.pathname.split("/")[1] === "m" ? "m" : "c") + "/";
   var view = null;
   var offset = 0;
   var ws = null;
@@ -188,7 +190,7 @@
     if (!pending[entry.cmd.cid]) return;
     var xhr = new XMLHttpRequest();
     entry.xhr = xhr;
-    xhr.open("POST", "/c/" + encodeURIComponent(key) + "/cmd");
+    xhr.open("POST", base + encodeURIComponent(key) + "/cmd");
     xhr.setRequestHeader("Content-Type", "application/json");
     xhr.timeout = 8000;
     xhr.onload = function () {
@@ -817,6 +819,11 @@
     offset = next.now - Date.now();
     gotState = Date.now();
     if (structureKey(next) !== built) build(next);
+    // The scorer's link has no pads: the panel of the animation is the page.
+    if (next.role === "score" && window.ControlPanel) {
+      document.documentElement.setAttribute("data-score", "1");
+      if (!window.ControlPanel.isOpen()) window.ControlPanel.openFirst();
+    }
     refresh();
     markBusy();
   }
@@ -956,7 +963,7 @@
   function pull() {
     if (dead) return;
     var xhr = new XMLHttpRequest();
-    xhr.open("GET", "/c/" + encodeURIComponent(key) + "/state");
+    xhr.open("GET", base + encodeURIComponent(key) + "/state");
     xhr.timeout = 8000;
     xhr.onload = function () {
       if (xhr.status === 404) return revoke();

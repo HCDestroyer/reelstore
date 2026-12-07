@@ -72,6 +72,10 @@ async function main() {
   await page.locator(".pscore").first().locator(".pbig").click();
   check(await until(async () => (await page.locator(".pvalue").first().textContent()) === "1"), "+1 changes the local score in the panel");
   check(await until(async () => (await outTexts()).some((t) => /1\s*-\s*0|^1$/.test(t))), `the output shows the new score (${JSON.stringify(await outTexts())})`);
+  await page.locator("#panel .pvis").focus();
+  await page.keyboard.press("ArrowRight");
+  check(await until(async () => (await page.locator(".pvalue").nth(1).textContent()) === "1"), "the right arrow scores for the second team");
+  await page.locator(".pscore").nth(1).locator(".pminus").click();
   await page.locator(".pscore").first().locator(".pminus").click();
   check(await until(async () => (await page.locator(".pvalue").first().textContent()) === "0"), "the minus button takes it back");
   check((await page.locator(".pscore").count()) === 2, "a 'remove one' control is not a cell of its own");
@@ -122,6 +126,17 @@ async function main() {
   check(page.errors.length === 0, `no page errors (${page.errors.join(" | ")})`);
   await page.keyboard.press("Escape");
   check(!(await page.locator("#panel").isVisible()), "Escape closes the panel");
+
+  // ---------------------------------------------------------------------------------------- the scorer's link
+  const scorer = await open(`${base}/m/${o.scoreKey}`, { width: 390, height: 844 });
+  check(await until(() => scorer.locator("#panel .pscore").count().then((n) => n === 2)), "the scorer's link opens the panel by itself");
+  check((await scorer.locator("#layers .layer, #dock").first().isVisible().catch(() => false)) === false, "and shows no pads or dock");
+  check((await scorer.locator(".pvis").count()) === 0 && (await scorer.locator(".pclose").count()) === 0, "with no Mostrar/Ocultar and no close button");
+  await scorer.locator(".pscore").first().locator(".pbig").click();
+  check(await until(async () => (await scorer.locator(".pvalue").first().textContent()) === "1"), "a goal from the scorer's link counts");
+  await scorer.keyboard.press("Escape");
+  check(await scorer.locator("#panel").isVisible(), "Escape does not close the scorer's panel");
+  check(scorer.errors.length === 0, `no page errors on the scorer's link (${scorer.errors.join(" | ")})`);
 
   // ---------------------------------------------------------------------------------------- wide screen
   const wide = await open(`${base}/c/${o.ctlKey}`, { width: 1366, height: 768 });

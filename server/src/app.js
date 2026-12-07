@@ -19,7 +19,7 @@ import { createProbe } from "./probe.js";
 import { buildManifest, visibleCarousels } from "./manifest.js";
 import { classify, extensionOf, ORIENTATIONS, ValidationError, viaOf } from "./model.js";
 import { hashPassword } from "./passwords.js";
-import { createOverlays } from "./overlays.js";
+import { createOverlays, newScoreKey } from "./overlays.js";
 import { createConverter } from "./media-convert.js";
 
 const HEARTBEAT_MS = 30_000;
@@ -104,6 +104,8 @@ export async function createApp({
   }
   // Data written before users existed belonged to "the administrator".
   db.migrate((db.users.find((u) => u.role === "admin") ?? db.users[0]).id);
+  // Overlays made before the scorer's link existed get one now (it is the credential of that link, so it must be stored).
+  for (const overlay of db.overlays) if (!overlay.scoreKey) overlay.scoreKey = newScoreKey();
   await db.save();
   const auth = await createAuth({ dataDir, getUser: (id) => db.user(id) });
   // Converted live streams live in a work folder that is emptied at every start.
@@ -375,7 +377,7 @@ export async function createApp({
     }
     // A file shared with a link (made in the library): no account, only the secret address.
     if (path.startsWith("/s/") && (req.method === "GET" || req.method === "HEAD")) return serveShare(req, res, url, path);
-    if (path.startsWith("/o/") || path.startsWith("/c/")) return serveOverlayPublic(req, res, url, path);
+    if (path.startsWith("/o/") || path.startsWith("/c/") || path.startsWith("/m/")) return serveOverlayPublic(req, res, url, path);
     if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) {
       const access = playerAccess(req, url);
       if (!access) throw new HttpError(401, "invalid token");
@@ -454,17 +456,17 @@ export async function createApp({
     // Shared scripts of the pages (the same rules file the server uses).
     if (kind === "o" && parts[1] === "assets" && parts.length === 3 && req.method === "GET") return serveOverlayAsset(res, parts[2]);
     const found = overlays.byKey(decodeURIComponent(parts[1] ?? ""));
-    const role = kind === "o" ? "out" : "ctl";
+    const role = kind === "o" ? "out" : kind === "m" ? "score" : "ctl";
     if (!found || found.role !== role) throw new HttpError(404, "not found");
     const { overlay } = found;
     const rest = parts[2];
     if (!rest && (req.method === "GET" || req.method === "HEAD")) return serveOverlayPage(req, res, role);
     if (rest === "state" && req.method === "GET") {
       res.setHeader("Cache-Control", "no-store");
-      return sendJson(res, 200, role === "out" ? overlays.outputView(overlay) : overlays.controlView(overlay));
+      return sendJson(res, 200, role === "out" ? overlays.outputView(overlay) : overlays.controlView(overlay, Date.now(), role));
     }
-    if (rest === "cmd" && role === "ctl" && req.method === "POST") {
-      const result = await overlays.command(overlay, await readJson(req));
+    if (rest === "cmd" && role !== "out" && req.method === "POST") {
+      const result = await overlays.command(overlay, await readJson(req), role);
       return sendJson(res, result.ok ? 200 : 400, result);
     }
     if (rest === "do" && role === "ctl" && (req.method === "GET" || req.method === "POST")) {

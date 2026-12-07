@@ -72,7 +72,7 @@ export interface LinkOptions {
 }
 
 /** The two links of an overlay on `base` (the public address of the server, which the person can edit: the panel may be open on a LAN address). */
-export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ctlKey">, options: LinkOptions = {}) {
+export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ctlKey"> & { scoreKey?: string }, options: LinkOptions = {}) {
   const root = base.trim().replace(/\/+$/, "");
   const query = new URLSearchParams();
   if (options.chroma && /^[0-9a-fA-F]{6}$/.test(options.chroma)) query.set("bg", options.chroma.toLowerCase());
@@ -83,6 +83,7 @@ export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ct
   return {
     output: overlay.outKey ? `${root}/o/${overlay.outKey}${suffix}` : "",
     control: overlay.ctlKey ? `${root}/c/${overlay.ctlKey}` : "",
+    scorer: overlay.scoreKey ? `${root}/m/${overlay.scoreKey}` : "",
   };
 }
 

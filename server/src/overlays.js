@@ -21,6 +21,7 @@ const anim = createRequire(import.meta.url)("./overlay-anim.cjs");
  */
 
 export const newOutKey = () => `ou_${randomBytes(18).toString("base64url")}`;
+export const newScoreKey = () => `os_${randomBytes(18).toString("base64url")}`;
 export const newCtlKey = () => `oc_${randomBytes(18).toString("base64url")}`;
 
 const MAX_SOCKETS_PER_OVERLAY = 24;
@@ -61,6 +62,8 @@ export function createOverlays({ db, save, historyDir = null }) {
     for (const overlay of db.overlays) {
       if (sameSecret(key, overlay.outKey)) return { overlay, role: "out" };
       if (sameSecret(key, overlay.ctlKey)) return { overlay, role: "ctl" };
+      // The scorer's link: the score, the clock, the events and the settings of the animations, and nothing else.
+      if (overlay.scoreKey && sameSecret(key, overlay.scoreKey)) return { overlay, role: "score" };
     }
     return null;
   }
@@ -248,7 +251,8 @@ export function createOverlays({ db, save, historyDir = null }) {
   }
 
   /** What the control page shows: the buttons (in their order, with the look they were given), the scenes, and the texts that can be edited live. */
-  function controlView(overlay, now = Date.now()) {
+  function controlView(overlay, now = Date.now(), role = "ctl") {
+    const linkKey = role === "score" ? overlay.scoreKey : overlay.ctlKey;
     core.ensureLive(overlay, now);
     const byId = (list) => new Map(list.map((x) => [x.id, x]));
     const layerById = byId(overlay.layers);
@@ -259,6 +263,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       name: overlay.name,
       rev: overlay.rev ?? 0,
       now,
+      role,
       scene: overlay.live.scene ?? null,
       vars: overlay.live.vars ?? {},
       clocks: overlay.live.clocks ?? {},
@@ -268,7 +273,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       teams: (overlay.controlTeams ?? []).flatMap((id) => {
         const t = db.teams.find((x) => x.id === id);
         const logo = t?.logoMediaId ? db.media.find((m) => m.id === t.logoMediaId && m.type === "image") : undefined;
-        return t ? [{ id: t.id, name: t.name, short: t.short, color: t.color, color2: t.color2, logo: logo ? mediaUrl(logo, overlay.ctlKey) : null }] : [];
+        return t ? [{ id: t.id, name: t.name, short: t.short, color: t.color, color2: t.color2, logo: logo ? mediaUrl(logo, linkKey) : null }] : [];
       }),
       scenes: core.padOrder(overlay, "scene").map((id) => ({ id, name: sceneById.get(id).name, pad: padOf(sceneById.get(id)) })),
       layers: core.padOrder(overlay, "layer").map((id) => {
@@ -300,7 +305,7 @@ export function createOverlays({ db, save, historyDir = null }) {
   }
 
 
-  const viewFor = (overlay, role) => (role === "out" ? outputView(overlay) : controlView(overlay));
+  const viewFor = (overlay, role) => (role === "out" ? outputView(overlay) : controlView(overlay, Date.now(), role));
 
   const send = (ws, message) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -338,7 +343,11 @@ export function createOverlays({ db, save, historyDir = null }) {
    * Applies a command (from the control link, a control socket or the panel). Returns { ok, error? } and, when something changed,
    * saves it and tells everybody.
    */
-  async function command(overlay, cmd) {
+  /** What the scorer's link may send: numbers, clocks, events and the settings of an animation (never show, hide, scenes, texts, buttons or links). */
+  const SCORE_COMMANDS = new Set(["var", "clock", "event", "param", "undo"]);
+
+  async function command(overlay, cmd, role = "ctl") {
+    if (role === "score" && !SCORE_COMMANDS.has(cmd?.cmd)) return { ok: false, error: "this link only keeps the score" };
     // A command may carry a `cid` chosen by the sender. A phone on a bad connection sends it again when the answer is lost, and the
     // second copy must not toggle or skip twice, even while the first is still being saved: both get the same answer.
     const cid = typeof cmd?.cid === "string" && cmd.cid.length > 0 && cmd.cid.length <= 64 ? cmd.cid : null;
@@ -596,7 +605,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       if (message?.type === "sync") return send(ws, { type: "state", view: viewFor(current, info.role) });
       if (message?.type === "cmd") {
         // Only the control link may change anything; the output link is read only.
-        const result = info.role === "ctl" ? await command(current, message.cmd) : { ok: false, error: "this link cannot control" };
+        const result = info.role === "ctl" || info.role === "score" ? await command(current, message.cmd, info.role) : { ok: false, error: "this link cannot control" };
         send(ws, { type: "ack", id: message.id ?? null, ok: result.ok, error: result.error });
       }
     });

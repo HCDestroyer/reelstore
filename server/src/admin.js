@@ -30,7 +30,7 @@ import { defaultLayer, OVERLAY_FORMATS, parseOverlay, parseSponsor } from "./ove
 import { parseAnimationDoc } from "./animation-model.js";
 import { parseTeam } from "./team-model.js";
 import { GALLERY } from "./animation-gallery.js";
-import { newCtlKey, newOutKey } from "./overlays.js";
+import { newCtlKey, newOutKey, newScoreKey } from "./overlays.js";
 
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -230,13 +230,13 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
   /** Everything an overlay shows; its two links only to whoever manages it (a member of a shared overlay can operate it, not hand it out). */
   const overlayView = (actor, o) => {
     overlays.ensureLive(o);
-    const { outKey, ctlKey, ...rest } = o;
+    const { outKey, ctlKey, scoreKey, ...rest } = o;
     return {
       ...rest,
       ownerName: ownerName(o.ownerId),
       mine: o.ownerId === actor.id,
       canManage: canManage(actor, o),
-      ...(canManage(actor, o) ? { outKey, ctlKey } : {}),
+      ...(canManage(actor, o) ? { outKey, ctlKey, scoreKey } : {}),
     };
   };
 
@@ -851,6 +851,7 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
           ...parseOverlay(body, overlayContext(actor)),
           outKey: newOutKey(),
           ctlKey: newCtlKey(),
+          scoreKey: newScoreKey(),
           rev: 1,
           live: null,
           createdAt: new Date().toISOString(),
@@ -902,6 +903,7 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
           ...parseOverlay(body, overlayContext(actor)),
           outKey: newOutKey(),
           ctlKey: newCtlKey(),
+          scoreKey: newScoreKey(),
           rev: 1,
           live: null,
           createdAt: new Date().toISOString(),
@@ -915,9 +917,10 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
       if (id && sub === "regenerate" && method === "POST") {
         if (!canManage(actor, overlay)) throw new HttpError(403, "only the owner can regenerate the links");
         const which = (await readJson(req).catch(() => ({})))?.which ?? "both";
-        if (!["out", "ctl", "both"].includes(which)) throw new HttpError(400, "which must be out, ctl or both");
-        if (which !== "ctl") overlay.outKey = newOutKey();
-        if (which !== "out") overlay.ctlKey = newCtlKey();
+        if (!["out", "ctl", "score", "both"].includes(which)) throw new HttpError(400, "which must be out, ctl, score or both");
+        if (which === "out" || which === "both") overlay.outKey = newOutKey();
+        if (which === "ctl" || which === "both") overlay.ctlKey = newCtlKey();
+        if (which === "score" || which === "both") overlay.scoreKey = newScoreKey();
         overlay.rev = (overlay.rev ?? 0) + 1;
         overlays.drop(overlay.id);
         await commit();

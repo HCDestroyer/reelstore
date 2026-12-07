@@ -151,6 +151,10 @@
   .pfoot { display: flex; flex-direction: column; gap: 6px; }
   .psave { min-height: 52px; }
   .pnote { margin: 0; font-size: 12px; color: var(--muted); }
+  html[data-score] main, html[data-score] #dock, html[data-score] .brandrow { display: none; }
+  .panel.solo { background: var(--bg); justify-content: center; }
+  .panel.solo .psheet { max-width: 640px; }
+  .pempty { margin: auto; padding: 24px; }
   @media (max-width: 520px) { .psheet { max-width: none; } }
   #scrim { display: none; position: fixed; inset: 0; z-index: 25; background: rgba(0, 0, 0, .45); }
   body.sheet #scrim { display: block; }

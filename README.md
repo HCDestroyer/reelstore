@@ -208,6 +208,12 @@ Las **animaciones** (menú *Contenido → Animaciones*) son gráficos animados q
 - **Desde fuera** (un script, una hoja de cálculo, un marcador físico, Stream Deck): en *Enlaces → Disparadores* hay direcciones para sumar a una variable
   (`/c/…/do/var/local.goles?delta=1`), fijarla (`?value=FALTA`), manejar un reloj (`/do/clock/reloj/start`, `/stop`, `/reset`, `/set?seconds=600`) y disparar un evento
   (`/do/event/gol`). Son secretas como el enlace de control; no hay todavía un webhook ni una hoja que se consulte sola.
+- **Panel en vivo de cada animación**: en la página de control, un marcador (u otra animación con botones) tiene un botón **Panel ▸** que abre su propio panel: goles con + y −,
+  el reloj (iniciar/detener, Sube/Baja, 20/30/45/90 min, ±1 min y ±10 s, ampliar el tiempo, teclado numérico para escribir el tiempo, periodos como 1T/2T/prórroga), eventos,
+  nombres de equipos (a mano o de una lista corta que eliges en el diseñador del overlay), colores, **Deshacer** y **Guardar como predeterminado**. Los cambios en vivo se quedan
+  aunque se reinicie el servidor. En ordenador: espacio = reloj, flechas ← → = gol del primer/segundo marcador.
+- **Enlace del anotador** (*Enlaces*): para quien solo lleva el marcador. Abre directamente el panel de la animación y no puede mostrar ni ocultar capas ni cambiar nada más. Es secreto
+  como los otros y se puede regenerar solo.
 - Todo tiene dueño y se comparte por grupos igual que los archivos. Un overlay solo usa animaciones, equipos e imágenes que su editor puede ver.
 
 ### Usuarios, grupos y quién ve qué

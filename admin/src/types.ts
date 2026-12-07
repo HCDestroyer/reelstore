@@ -346,6 +346,7 @@ export interface Overlay {
   /** Only for whoever manages it. */
   outKey?: string;
   ctlKey?: string;
+  scoreKey?: string;
 }
 
 export interface OverlayDraft {
