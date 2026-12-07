@@ -647,3 +647,4 @@ const MORE_BOARDS = [
 ];
 
 export const SPORTS_GALLERY = [...BOARDS, ...MORE_BOARDS, ...EVENTS];
+export { FOOT_CONTROLS, GOAL_RULES };

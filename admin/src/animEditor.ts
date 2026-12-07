@@ -18,6 +18,10 @@ export interface Element {
   radius: number;
   opacity: number;
   bgParam?: string;
+  /** Looks of a box: a gradient to a second colour, a static slant (degrees) and a cut shape. */
+  gradient?: { to: string; angle: number };
+  skew?: number;
+  clip?: "arrowR" | "arrowL" | "slantR" | "slantL" | "parallelogram";
   /** A bar that fills with a variable or a clock (clock values in seconds). */
   fill?: { var?: string; clock?: string; min: number; max: number };
   text?: string;

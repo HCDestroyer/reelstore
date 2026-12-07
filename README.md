@@ -190,7 +190,7 @@ teléfono, sin cuenta). Se diseña en **Overlays** (capas, zonas, horarios) y se
 
 Las **animaciones** (menú *Contenido → Animaciones*) son gráficos animados que se **eligen** en la zona de un overlay, como una foto o un video:
 
-- **Galería**: más de 65 diseños listos. Marcadores (fútbol, baloncesto, tenis y voleibol, tanda de penales, medio tiempo, tabla…), avisos de
+- **Galería**: más de 65 diseños listos. Marcadores (fútbol, estilo copa con bloques con punta, segmentos inclinados, baloncesto, tenis y voleibol, tanda de penales, medio tiempo, tabla…), avisos de
   partido (gol, tarjetas, cambio, VAR…), tercios inferiores (nombres, cargos, última hora, cita, y para eventos: moda, desfiles, exposiciones, conciertos,
   inauguraciones, actividades públicas), alineaciones, pantallas de espera, de carga y salvapantallas, contadores y logos. «Usar» copia el diseño a
   *Mis animaciones*, donde es tuyo.

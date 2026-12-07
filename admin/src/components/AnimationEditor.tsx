@@ -139,6 +139,24 @@ export function AnimationEditor({ animation, onSaved }: Props) {
           </div>
         ) : null}
         {e.type === "box" ? (
+          <div className="flex min-w-0 flex-col gap-2" data-testid="shape-form">
+            <span className="text-sm font-medium">{t.animEditor.shapeTitle}</span>
+            <div className="flex flex-wrap items-end gap-3">
+              <SelectField<string> className="w-52" label={t.animEditor.clip} value={e.clip ?? "none"} options={(Object.keys(t.animEditor.clips) as (keyof typeof t.animEditor.clips)[]).map((k) => ({ value: k, label: t.animEditor.clips[k] }))} onChange={(v) => edit((d) => { const u = updateElement(d, e.id, v === "none" ? {} : { clip: v as Element["clip"] }); return v === "none" ? { ...u, elements: elementsOf(u).map((x) => { if (x.id !== e.id) return x; const { clip: _c, ...rest } = x; void _c; return rest; }) } : u; })} />
+              <div className="w-28"><Num label={t.animEditor.skew} value={e.skew ?? 0} onChange={(skew) => upd({ skew })} min={-45} max={45} /></div>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <Button size="sm" variant={e.gradient ? "primary" : "secondary"} isDisabled={e.bg === null} onPress={() => edit((d) => { const u = updateElement(d, e.id, e.gradient ? {} : { gradient: { to: "#0a1a8a", angle: 90 } }); return e.gradient ? { ...u, elements: elementsOf(u).map((x) => { if (x.id !== e.id) return x; const { gradient: _g, ...rest } = x; void _g; return rest; }) } : u; })}>{t.animEditor.gradient}</Button>
+              {e.gradient ? (
+                <>
+                  <Swatch label={t.animEditor.gradientTo} value={e.gradient.to} onChange={(to) => upd({ gradient: { ...e.gradient!, to } })} />
+                  <div className="w-24"><Num label="°" value={e.gradient.angle} onChange={(angle) => upd({ gradient: { ...e.gradient!, angle } })} min={0} max={360} /></div>
+                </>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+        {e.type === "box" ? (
           <div className="flex min-w-0 flex-col gap-2" data-testid="fill-form">
             <span className="text-sm font-medium">{t.animEditor.fillTitle}</span>
             <p className="text-xs text-[var(--muted)]">{t.animEditor.fillHelp}</p>

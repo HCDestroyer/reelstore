@@ -12,6 +12,7 @@ const anim = createRequire(import.meta.url)("./overlay-anim.cjs");
 
 export const ANIMATION_CATEGORIES = ["marcador", "tercio", "evento", "logo", "estadistica", "pantalla", "otro"];
 export const ANIMATION_WEIGHTS = ["light", "medium", "heavy"];
+export const CLIPS = ["none", "arrowR", "arrowL", "slantR", "slantL", "parallelogram"];
 export const MAX_ELEMENTS = 40;
 export const MAX_EVENTS = 12;
 export const MAX_RULES = 12;
@@ -55,6 +56,16 @@ function parseElement(raw, seen, label) {
   if (raw.bgParam !== undefined && raw.bgParam !== null) {
     refOf(raw.bgParam, `${label}.bgParam`);
     element.bgParam = raw.bgParam;
+  }
+  // Looks of a box: a gradient to a second colour, a static slant, and a cut shape (arrow ends, slanted ends) like the segments of a television scoreboard.
+  if (raw.gradient !== undefined && raw.gradient !== null) {
+    if (raw.type !== "box" || typeof raw.gradient !== "object" || !element.bg) fail(`${label}.gradient needs a box with a fill colour`);
+    element.gradient = { to: color(raw.gradient.to, `${label}.gradient.to`) ?? fail(`${label}.gradient.to is required`), angle: number(raw.gradient.angle ?? 90, `${label}.gradient.angle`, 0, 360) };
+  }
+  if (raw.skew !== undefined && raw.skew !== null && raw.skew !== 0) element.skew = number(raw.skew, `${label}.skew`, -45, 45);
+  if (raw.clip !== undefined && raw.clip !== null) {
+    if (!CLIPS.includes(raw.clip)) fail(`${label}.clip must be one of ${CLIPS.join(", ")}`);
+    if (raw.clip !== "none") element.clip = raw.clip;
   }
   // A bar that fills with a variable or a clock: its width is the fraction of [min, max] reached (clock values are in seconds).
   if (raw.fill !== undefined && raw.fill !== null) {

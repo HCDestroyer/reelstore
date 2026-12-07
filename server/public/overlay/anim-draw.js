@@ -13,6 +13,14 @@
 (function () {
   "use strict";
   var FONTS = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, Consolas, monospace" };
+  // The cut shapes of a box (percent of the element): the pointed ends of a scoreboard segment.
+  var CLIPS = {
+    arrowR: "polygon(0 0, 88% 0, 100% 50%, 88% 100%, 0 100%)",
+    arrowL: "polygon(12% 0, 100% 0, 100% 100%, 12% 100%, 0 50%)",
+    slantR: "polygon(0 0, 100% 0, 90% 100%, 0 100%)",
+    slantL: "polygon(10% 0, 100% 0, 100% 100%, 0 100%)",
+    parallelogram: "polygon(10% 0, 100% 0, 90% 100%, 0 100%)"
+  };
   var live = [];
   var raf = null;
   // Light mode (the link says `?para=camerafi` or `?ligero=1`): a phone that decodes, draws and broadcasts at once gets about 12 pictures a second
@@ -51,7 +59,9 @@
       s.width = d.w + "%";
       s.height = d.h + "%";
       s.boxSizing = "border-box";
-      if (d.bg) s.background = d.bg;
+      if (d.bg) s.background = d.gradient ? "linear-gradient(" + d.gradient.angle + "deg, " + d.bg + ", " + d.gradient.to + ")" : d.bg;
+      if (d.clip && CLIPS[d.clip]) s.clipPath = CLIPS[d.clip];
+      if (d.skew) e.__skew = d.skew;
       if (d.bgParam && content.params && typeof content.params["p." + d.bgParam] === "string") s.background = content.params["p." + d.bgParam];
       if (d.radius) e.__radius = d.radius;
       s.opacity = String(d.opacity);
@@ -181,6 +191,7 @@
           frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
           transform = (transform ? transform + " " : "") + "scaleX(" + frac + ")";
         }
+        if (els[id].__skew) transform = "skewX(" + els[id].__skew + "deg)" + (transform ? " " + transform : "");
         els[id].style.transform = transform;
         els[id].style.opacity = String(els[id].__base * (css.opacity === null ? 1 : css.opacity));
         els[id].style.filter = css.blur ? "blur(" + css.blur + "px)" : "";

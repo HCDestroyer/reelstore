@@ -12,6 +12,7 @@ import { SPORTS_GALLERY } from "./animation-gallery-sports.js";
 import { LOWER_GALLERY } from "./animation-gallery-lower.js";
 import { LINEUP_GALLERY } from "./animation-gallery-lineups.js";
 import { SCREENS_GALLERY } from "./animation-gallery-screens.js";
+import { CUP_GALLERY } from "./animation-gallery-cup.js";
 
 const BASE = [
   {
@@ -104,4 +105,4 @@ const BASE = [
   },
 ];
 
-export const GALLERY = [...BASE, ...SPORTS_GALLERY, ...LOWER_GALLERY, ...LINEUP_GALLERY, ...SCREENS_GALLERY];
+export const GALLERY = [...BASE, ...SPORTS_GALLERY, ...LOWER_GALLERY, ...LINEUP_GALLERY, ...SCREENS_GALLERY, ...CUP_GALLERY];

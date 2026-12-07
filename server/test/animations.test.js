@@ -275,3 +275,17 @@ test("a bar that fills with a variable or a clock: one source, a range, only on 
   }
   assert.throws(() => parseAnimationDoc(simple({ elements: [{ id: "t", type: "text", x: 0, y: 0, w: 5, h: 5, text: "x", fill: { var: "a" } }], motions: { events: {} }, rules: [], controls: [], params: [] })), /only for a box/);
 });
+
+test("box looks: a gradient, a slant and a cut shape, each validated", () => {
+  const el = (extra) => ({ id: "b", type: "box", x: 0, y: 0, w: 50, h: 10, bg: "#112233", ...extra });
+  const doc = (e) => simple({ elements: [e], motions: { events: {} }, rules: [], controls: [], params: [] });
+  const ok = parseAnimationDoc(doc(el({ gradient: { to: "#445566", angle: 90 }, skew: -10, clip: "arrowR" })));
+  assert.deepEqual(ok.elements[0].gradient, { to: "#445566", angle: 90 });
+  assert.equal(ok.elements[0].skew, -10);
+  assert.equal(ok.elements[0].clip, "arrowR");
+  assert.equal(parseAnimationDoc(doc(el({ clip: "none" }))).elements[0].clip, undefined, "none is the same as nothing");
+  for (const bad of [{ clip: "star" }, { clip: "polygon(0 0)" }, { skew: 90 }, { gradient: { to: "red" } }, { gradient: {} }, { bg: null, gradient: { to: "#445566" } }]) {
+    assert.throws(() => parseAnimationDoc(doc(el(bad))), /clip|skew|gradient|colour|fill/i, JSON.stringify(bad));
+  }
+  assert.throws(() => parseAnimationDoc(doc({ id: "t", type: "text", x: 0, y: 0, w: 5, h: 5, text: "x", bg: "#112233", gradient: { to: "#445566" } })), /gradient/);
+});
