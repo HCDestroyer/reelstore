@@ -108,6 +108,24 @@ export function faststartArgs(input, output, container) {
   return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0", "-c", "copy", "-movflags", "+faststart", "-f", container, output];
 }
 
+/** Frames per second of the video stream in what `ffmpeg -i` prints ("25 fps", "29.97 fps"), or null. */
+export function parseFps(text) {
+  const line = text.split("\n").find((l) => /Stream #\d+:\d+.*Video:/.test(l) && !/attached pic/.test(l));
+  const m = line ? /,\s*(\d+(?:\.\d+)?)\s*fps/.exec(line) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * A light copy of a video for a phone that has to decode it, draw a page and encode a broadcast at the same time: at most 720 p and 30 fps, H.264 main profile
+ * at about 2.5 Mbit/s, AAC, the index first. `fps` is the source's rate: the filter only lowers a rate, it never makes frames up.
+ */
+export function lightArgs(input, output, { fps = null, height = 720 } = {}) {
+  const filters = [`scale=-2:'min(${height},ih)'`];
+  if (fps !== null && fps > 30.5) filters.push("fps=30");
+  filters.push("format=yuv420p");
+  return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-vf", filters.join(","), "-c:v", "libx264", "-profile:v", "main", "-preset", "veryfast", "-b:v", "2500k", "-maxrate", "3000k", "-bufsize", "5000k", "-c:a", "aac", "-b:a", "128k", "-af", "aresample=async=1:first_pts=0", "-movflags", "+faststart", "-f", "mp4", output];
+}
+
 /** True when a browser can show the picture. */
 export function isWebSafe(streams) {
   const v = streams.video;
@@ -313,7 +331,12 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
   async function recover() {
     let changed = false;
     for (const m of db.media) {
-      if (m.animated && m.processing === "converting") {
+      if (m.liteOf && m.processing === "converting") {
+        m.processing = "failed";
+        m.processingNote = "the server stopped before it finished";
+        changed = true;
+        await rm(join(db.mediaDir, `${m.id}.mp4.converting`), { force: true });
+      } else if (m.animated && m.processing === "converting") {
         m.processing = "failed";
         m.processingNote = "the server stopped before it finished";
         changed = true;
@@ -390,6 +413,68 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
     return entry;
   }
 
+  /**
+   * Makes a light copy of a video (see lightArgs) as a NEW video of the library; the original stays. Returns the new record at once (`processing: "converting"`).
+   */
+  async function makeLight(mediaId, actor) {
+    const source = db.media.find((m) => m.id === mediaId);
+    if (!source || source.type !== "video") throw new Error("only a video can get a light copy");
+    const r0 = await run(["-hide_banner", "-i", fileOf(source)], { keepStderr: true });
+    if (r0.code === -1 && /ENOENT/.test(r0.stderr)) throw new Error("ffmpeg is not available on this server");
+    const parsed = parseStreams(r0.stderr);
+    if (!parsed.video) throw new Error("the file has no video stream");
+    const fps = parseFps(r0.stderr);
+    const id = Db.newId();
+    const base = source.name || source.filename.replace(/\.[^.]+$/, "");
+    const entry = {
+      id,
+      filename: `${base}-ligero.mp4`,
+      name: `${base} (ligero)`,
+      type: "video",
+      size: 0,
+      sha256: "",
+      uploadedAt: new Date().toISOString(),
+      ownerId: actor.id,
+      categoryId: source.ownerId === actor.id ? source.categoryId : null,
+      groupIds: [],
+      processing: "converting",
+      liteOf: source.id,
+      codec: "h264",
+      alpha: false,
+    };
+    db.addMedia(entry);
+    await commit();
+    const job = chain.then(async () => {
+      const partial = join(db.mediaDir, `${id}.mp4.converting`);
+      const final = join(db.mediaDir, `${id}.mp4`);
+      const fail = async (note) => {
+        await rm(partial, { force: true });
+        if (db.media.includes(entry)) {
+          entry.processing = "failed";
+          entry.processingNote = String(note).slice(0, 200);
+          await commit();
+        }
+      };
+      try {
+        const r = await run(lightArgs(fileOf(source), partial, { fps }));
+        if (r.code !== 0) return await fail(r.stderr.trim().split("\n").pop() || "ffmpeg failed");
+        if (!db.media.includes(entry)) return void (await rm(partial, { force: true }));
+        await rename(partial, final);
+        const { size } = await stat(final);
+        entry.size = size;
+        entry.sha256 = await hashOf(final);
+        entry.processing = null;
+        entry.processingNote = null;
+        entry.faststart = true;
+        await commit();
+      } catch (e) {
+        await fail(e.message);
+      }
+    });
+    chain = job.catch(() => {});
+    return entry;
+  }
+
   /** Streams and duration of a stored video, or null when ffmpeg is missing. */
   async function inspectText(media) {
     const r = await run(["-hide_banner", "-i", fileOf(media)], { keepStderr: true });
@@ -397,5 +482,5 @@ export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nod
     return { parsed: parseStreams(r.stderr), duration: parseDuration(r.stderr) };
   }
 
-  return { consider, animate, inspect, recover, idle: () => chain };
+  return { consider, animate, makeLight, inspect, recover, idle: () => chain };
 }

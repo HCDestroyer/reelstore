@@ -460,6 +460,15 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
           throw new HttpError(400, e.message);
         }
       }
+      // A light copy (720 p, 30 fps, about 2.5 Mbit/s) of a video, as a new video: for a phone that cannot keep up. The original stays.
+      if (id && sub === "light" && method === "POST") {
+        if (media.type !== "video") throw new HttpError(400, "only videos can get a light copy");
+        try {
+          return sendJson(res, 202, mediaView(actor, await converter.makeLight(media.id, actor)));
+        } catch (e) {
+          throw new HttpError(400, e.message);
+        }
+      }
       if (id && method === "DELETE") {
         if (!canManage(actor, media)) throw new HttpError(403, "only the owner can delete this file");
         db.removeMedia(id);

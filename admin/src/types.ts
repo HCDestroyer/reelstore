@@ -59,6 +59,8 @@ export interface Media {
   /** An animated picture made from a video (for apps that cannot show a video as an overlay): the video it came from. */
   animated?: boolean;
   animatedFrom?: string;
+  /** A light copy (720 p, 30 fps) made from another video: the video it came from. */
+  liteOf?: string;
   size: number;
   sha256: string;
   uploadedAt: string;

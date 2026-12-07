@@ -48,6 +48,7 @@ export const api = {
   listMedia: () => call<Media[]>("media"),
   /** Convert a video to what a browser can show (H.264 in MP4, or VP9 in WebM when it has transparency); it runs in the background. */
   convertMedia: (id: string) => call<Media>(`media/${id}/convert`, { method: "POST" }),
+  lightMedia: (id: string) => call<Media>(`media/${id}/light`, { method: "POST" }),
   animateMedia: (id: string, options: { fps?: number; maxWidth?: number; loop?: boolean } = {}) => call<Media>(`media/${id}/animation`, { method: "POST", body: JSON.stringify(options) }),
   deleteMedia: (id: string) => call<void>(`media/${id}`, { method: "DELETE" }),
   listCarousels: () => call<Carousel[]>("carousels"),

@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
-import { animateArgs, convertArgs, faststartArgs, isWebSafe, moovIsLast, parseDuration, parseStreams } from "../src/media-convert.js";
+import { animateArgs, convertArgs, faststartArgs, isWebSafe, lightArgs, moovIsLast, parseDuration, parseFps, parseStreams } from "../src/media-convert.js";
 
 const HEVC = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mov':
   Duration: 00:00:03.00, start: 0.000000, bitrate: 108 kb/s
@@ -266,4 +266,50 @@ test("an index at the end of an MP4 is found, and the copy that moves it to the 
   const args = faststartArgs("/m/a.mp4", "/m/b", "mp4");
   assert.ok(args.includes("copy") && !args.includes("libx264"), "nothing is re-encoded");
   assert.equal(await moovIsLast(join(work, "does-not-exist.mp4")).catch(() => "missing"), "missing");
+});
+
+test("a light copy lowers the size to 720 p and the rate to 30 fps, never raises them", () => {
+  assert.equal(parseFps(HEVC), 25);
+  assert.equal(parseFps(PRORES), 25);
+  assert.equal(parseFps("  Stream #0:0: Video: h264, yuv420p, 1920x1080, 59.94 fps, 60 tbr"), 59.94);
+  assert.equal(parseFps("nothing"), null);
+  const fast = lightArgs("/m/a.mp4", "/m/b", { fps: 60 });
+  assert.ok(fast[fast.indexOf("-vf") + 1].includes("fps=30"), "a 60 fps source is brought to 30");
+  const slow = lightArgs("/m/a.mp4", "/m/b", { fps: 25 });
+  assert.ok(!slow[slow.indexOf("-vf") + 1].includes("fps="), "a 25 fps source keeps its rate");
+  assert.ok(slow[slow.indexOf("-vf") + 1].includes("min(720,ih)"), "never taller than 720, and never made taller");
+  for (const needle of ["libx264", "main", "2500k", "+faststart", "mp4"]) assert.ok(slow.includes(needle), needle);
+});
+
+test("a 1080p 50 fps video gets a light 720p copy as a new video; the original stays; a picture cannot", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const big = join(work, "big.mp4");
+  const mk = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=1920x1080:r=50", "-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", big]);
+  assert.equal(mk.status, 0, String(mk.stderr));
+  clips["big.mp4"] = big;
+  const up = await upload("big.mp4", "pesado.mp4");
+  await settled(up.id);
+  const res = await fetch(`${base}/api/admin/media/${up.id}/light`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(res.status, 202);
+  const made = await res.json();
+  assert.equal(made.type, "video");
+  assert.equal(made.liteOf, up.id);
+  let m;
+  for (let i = 0; i < 400; i++) {
+    m = (await list()).find((x) => x.id === made.id);
+    if (m.processing !== "converting") break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.equal(m.processing, null, JSON.stringify(m));
+  assert.ok(m.size > 0 && /^[0-9a-f]{64}$/.test(m.sha256) && m.filename.endsWith("-ligero.mp4"), JSON.stringify(m));
+  assert.ok((await list()).some((x) => x.id === up.id), "the original is still there");
+  const probe = spawnSync("ffmpeg", ["-hide_banner", "-i", join(dir, "media", `${made.id}.mp4`)], { encoding: "utf8" });
+  assert.match(probe.stderr, /Video: h264 \(Main\)/);
+  assert.match(probe.stderr, /1280x720/, "720 p");
+  assert.ok(parseFps(probe.stderr) <= 30.5, `30 fps at most: ${parseFps(probe.stderr)}`);
+  assert.match(probe.stderr, /Audio: aac/);
+  assert.equal(await moovIsLast(join(dir, "media", `${made.id}.mp4`)), false, "starts at once");
+  const pic = await fetch(`${base}/api/admin/media?name=x.png`, { method: "PUT", headers: { Authorization: `Bearer ${token}` }, body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64") });
+  const png = await pic.json();
+  assert.equal((await fetch(`${base}/api/admin/media/${png.id}/light`, { method: "POST", headers: { Authorization: `Bearer ${token}` } })).status, 400);
+  assert.equal((await fetch(`${base}/api/admin/media/${up.id}/light`, { method: "POST" })).status, 401);
 });

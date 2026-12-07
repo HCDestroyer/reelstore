@@ -117,6 +117,17 @@ function Body({ state, media, categories, groups, onSaved, onDelete }: Omit<Prop
           );
         })()}
         {media.type === "video" && !media.processing ? (
+          <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-secondary)] p-3" data-light>
+            <p className="text-xs text-[var(--muted)]">{t.media.lightHelp}</p>
+            <div>
+              <Button size="sm" variant="secondary" onPress={async () => { try { await api.lightMedia(media.id); toast.success(t.media.lightStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
+                {t.media.lightButton}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {media.type === "video" && media.liteOf && !media.processing ? <p className="text-xs text-[var(--muted)]">{t.media.lightOf}</p> : null}
+        {media.type === "video" && !media.processing ? (
           <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-secondary)] p-3" data-animate>
             <p className="text-xs text-[var(--muted)]">{t.media.animateHelp}</p>
             <div>
