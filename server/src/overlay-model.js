@@ -152,6 +152,8 @@ function parseZone(raw, ctx, seen, label) {
   if (raw.role === "video") zone.loop = raw.loop === true;
   // Sound: off by default (browsers only autoplay muted); the streaming app decides whether it can carry the page's audio.
   if (raw.role === "video") zone.sound = raw.sound === true;
+  // Drawn on a canvas instead of showing the <video>: for apps that open a video in a player window of their own.
+  if (raw.role === "video") zone.canvas = raw.canvas === true;
   return zone;
 }
 

@@ -247,6 +247,7 @@ export interface OverlayZone {
   /** Video zones: play again from the start until the element ends (default: once, then the zone is left empty). */
   loop?: boolean;
   sound?: boolean;
+  canvas?: boolean;
   role: ZoneRole;
   x: number;
   y: number;

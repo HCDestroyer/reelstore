@@ -134,4 +134,6 @@ test("the model accepts repeat once|loop, leaves it out when absent, and keeps a
   assert.equal(parseOverlay(base({}, [{ ...box, loop: true }]), ctx).layers[0].zones[0].loop, undefined, "only a video zone has it");
   assert.equal(parseOverlay(base({}, [{ ...video, sound: true }]), ctx).layers[0].zones[0].sound, true, "a video zone can have sound");
   assert.equal(parseOverlay(base({}, [video]), ctx).layers[0].zones[0].sound, false, "and it has none by default");
+  assert.equal(parseOverlay(base({}, [{ ...video, canvas: true }]), ctx).layers[0].zones[0].canvas, true, "a video zone can be drawn on a canvas");
+  assert.equal(parseOverlay(base({}, [video]), ctx).layers[0].zones[0].canvas, false, "and is not by default");
 });

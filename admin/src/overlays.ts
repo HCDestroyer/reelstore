@@ -307,7 +307,7 @@ export function previewDraft(draft: OverlayDraft, media: readonly Media[], spons
       timing: l.timing,
       schedule: l.schedule ?? null,
       transition: l.transition,
-      zones: l.zones.map((z) => ({ id: z.id, role: z.role, x: z.x, y: z.y, w: z.w, h: z.h, fit: z.fit, bg: z.bg, radius: z.radius, opacity: z.opacity, style: z.style ?? null, loop: z.loop === true, sound: z.sound === true })),
+      zones: l.zones.map((z) => ({ id: z.id, role: z.role, x: z.x, y: z.y, w: z.w, h: z.h, fit: z.fit, bg: z.bg, radius: z.radius, opacity: z.opacity, style: z.style ?? null, loop: z.loop === true, sound: z.sound === true, canvas: z.canvas === true })),
       slides: l.slides.map((sl) => ({
         id: sl.id,
         durationMs: sl.durationMs,

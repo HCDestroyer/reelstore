@@ -295,6 +295,8 @@ export const t = {
     repeatAuto: { loop: "Se repite según su horario", once: "Solo una vez: aparece y no vuelve" },
     repeatHelpManual: "«Una sola vez» recorre sus elementos una vez y se quita sola. «En bucle» los repite sin parar hasta que tú la ocultes (por ejemplo un spot que debe seguir en pantalla).",
     repeatHelpAuto: "«Solo una vez» cuenta desde que enciendes la capa (o la reinicias) y después ya no vuelve a salir. Mostrar ahora sigue funcionando.",
+    videoCanvas: "Dibujar el video en la página (para apps que lo abren en su propio reproductor)",
+    videoCanvasHelp: "Algunas apps (Camerafi Live) sacan el video en una ventana encima de todo. Con esto el video se esconde y la página dibuja sus imágenes ella misma, así que se queda dentro del overlay. Sigue sin transparencia. Pruébalo solo si tu app abre el video aparte.",
     videoSound: "Con sonido",
     videoSoundHelp: "El video suena en la página. Tu programa de transmisión debe permitir el audio de la fuente de navegador (en OBS, «Controlar audio mediante OBS»); si el navegador no deja sonar solo, el video se ve igual, sin sonido.",
     videoLoop: "Repetir el video (bucle)",

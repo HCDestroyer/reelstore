@@ -344,6 +344,19 @@ async function main() {
     check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.style.visibility !== "hidden" && v.currentTime > 0.1 && !v.ended; }), 8000), "shown again, it plays from the start and is visible again");
     await oncePage.context().close();
 
+    // Canvas mode (for apps that open a video in a player of their own): the page draws the pictures itself; the element is a 1 px thing.
+    const cv = await api("overlays", "POST", { name: "Spot en lienzo", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: true, canvas: true, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
+    const cvPage = await open(`${base}/o/${cv.outKey}`);
+    await until(() => cvPage.evaluate(() => !!document.querySelector(".layer")));
+    await control(cv, { cmd: "show", layerId: "spot" });
+    await until(() => cvPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.currentTime > 0.3; }), 8000);
+    await sleep(400);
+    // (A screenshot of a flat blue page is stored as an indexed PNG that the small reader of this file does not decode: the canvas is read directly.)
+    const cvPix = await cvPage.evaluate(() => Array.from(document.querySelector(".zone.video canvas").getContext("2d").getImageData(900, 500, 1, 1).data));
+    check(cvPix[3] === 255 && cvPix[2] > 150 && cvPix[0] < 80, `canvas mode draws the video's picture (the clip is blue): rgba ${cvPix.join(",")}`);
+    check(await cvPage.evaluate(() => { const v = document.querySelector(".zone.video video"); const c = document.querySelector(".zone.video canvas"); return !!c && !!v && v.getBoundingClientRect().width <= 2 && c.getBoundingClientRect().width > 100; }), "and the video element itself is a 1 px thing while the canvas has the size of the zone");
+    await cvPage.context().close();
+
     const looped = await spotOf(true);
     const loopPage = await open(`${base}/o/${looped.outKey}`);
     await until(() => loopPage.evaluate(() => !!document.querySelector(".layer")));

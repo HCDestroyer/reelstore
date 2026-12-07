@@ -166,6 +166,9 @@
         video.muted = zone.sound !== true; // autoplay is only certain without sound; with sound, playVideos falls back to muted if the engine refuses
         video.setAttribute("playsinline", "");
         video.setAttribute("webkit-playsinline", "");
+        video.setAttribute("disablepictureinpicture", "");
+        video.setAttribute("disableremoteplayback", "");
+        video.setAttribute("controlslist", "nodownload nofullscreen noremoteplayback");
         video.preload = "auto";
         // Repeat inside its element (the zone's "loop"), or play once and then get out of the way: a video that has ended is a black frame
         // in some engines, so it is hidden and whatever is behind the overlay (the programme) shows through, until the element ends.
@@ -180,11 +183,13 @@
             video.removeAttribute("src");
             video.load();
             if (video.parentNode) video.parentNode.removeChild(video);
+            if (video._canvas && video._canvas.parentNode) video._canvas.parentNode.removeChild(video._canvas);
           } catch (e) {}
           rt.rendered = null;
         };
         video.src = content.url;
         el.appendChild(video);
+        if (zone.canvas === true) video._canvas = drawOnCanvas(rt, el, video, zone.fit);
       }
     }
     rt.rendered = idx;
@@ -223,6 +228,41 @@
         if (q && q.catch) q.catch(function () {});
       } catch (e) {}
     };
+  }
+
+  /**
+   * Canvas mode (a zone's `canvas`): some apps (Camerafi Live) take a visible <video> out of the page and show it in a player window of their own. Here the
+   * element stays in the page but is a 1-pixel, almost invisible thing that only plays (it still gives the sound), and its pictures are drawn on a <canvas>.
+   */
+  function drawOnCanvas(rt, zoneEl, video, fit) {
+    var canvas = document.createElement("canvas");
+    canvas.className = "vcanvas";
+    canvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;display:block";
+    video.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none";
+    zoneEl.insertBefore(canvas, video);
+    var ctx = canvas.getContext("2d");
+    function frame() {
+      if (!canvas.parentNode) return; // the zone was emptied: stop
+      var w = zoneEl.clientWidth;
+      var h = zoneEl.clientHeight;
+      if (w > 0 && h > 0 && rt.el.style.visibility !== "hidden" && video.readyState >= 2 && video.videoWidth > 0) {
+        var scale = Math.min(window.devicePixelRatio || 1, 2);
+        var cw = Math.round(w * scale);
+        var ch = Math.round(h * scale);
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw;
+          canvas.height = ch;
+        }
+        var k = fit === "cover" ? Math.max(cw / video.videoWidth, ch / video.videoHeight) : Math.min(cw / video.videoWidth, ch / video.videoHeight);
+        var dw = Math.round(video.videoWidth * k);
+        var dh = Math.round(video.videoHeight * k);
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.drawImage(video, Math.round((cw - dw) / 2), Math.round((ch - dh) / 2), dw, dh);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return canvas;
   }
 
   /** Starts every animated picture of a layer from its first frame: a new element replaces the old one once it has loaded (no empty flash). */
