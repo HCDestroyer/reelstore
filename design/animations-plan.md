@@ -47,6 +47,17 @@ Cada diseño trae: su **animación** (entrada, salida y qué pasa al cambiar el 
 Se configura sin tocar el original (se guarda como «Mis animaciones»): deporte, colores y acento, tipografía, posición, esquinas, qué muestra
 (escudos, reloj, periodo, tarjetas, faltas, tiempos muertos, saque) y las tres animaciones. Fútbol y baloncesto primero; tenis y voleibol después.
 
+## Galería de tercios inferiores (16 diseños)
+
+Otra galería propia, para nombres, cargos, titulares y patrocinios (lámina «Animaciones · galería de tercios inferiores»): barra deslizante, línea fina,
+con foto redonda, banda completa, etiqueta flotante, dos colores, cinta, con logo del canal, redes sociales, última hora, cita, marquesina,
+cristal, «en vivo + lugar», patrocinador e invitado grande.
+
+Cada uno trae su animación de entrada y salida, se configura como los marcadores (nombre, segunda línea, colores, tipografía, posición, logo o foto,
+cuánto se queda: «8 s», «hasta que lo quites») y se guarda como versión propia. **Lista de personas y titulares**: se carga una vez (a mano, pegando una
+lista o, más adelante, desde una hoja de cálculo) y en el control en vivo cada persona es un botón: un toque la muestra, sin escribir.
+Los cuatro más simples entran en la galería inicial (fase 2); la galería completa y la lista llegan en la fase 5.
+
 ## Galería inicial
 
 Marcadores (fútbol, baloncesto, genérico: reloj que sube o baja, periodos, faltas, tiempos muertos, tarjetas), eventos con animación (gol, canasta de 2 y de 3,
@@ -71,7 +82,7 @@ logos y gráficos (entrada de logo, tercio inferior, motion graphics de fondo), 
 | 2 | Apartado Animaciones + formato de plantilla + galería de ~10 plantillas + selector en el overlay | API con permisos; e2e del panel con ratón |
 | 3 | Galería de marcadores (16 diseños; fútbol y baloncesto primero) con su control, eventos (gol, canasta) y biblioteca de Equipos | control en red mala como hoy; e2e |
 | 4 | Editor de línea de tiempo (crear y editar) | e2e con ratón; vista previa real |
-| 5 | Alineaciones, estadísticas, pantallas de espera/carga/salvapantallas | e2e |
+| 5 | Alineaciones, estadísticas, pantallas de espera/carga/salvapantallas, galería completa de tercios inferiores con su lista de personas | e2e |
 | 6 | Opcionales: importar Lottie, datos externos (hoja de cálculo, webhook), más deportes | según el caso |
 
 Primer entregable útil: fases 1 a 3 (marcador funcionando con control y animación de gol).
