@@ -36,6 +36,17 @@ Animaciones (galería + mis animaciones) ──elegir──▶ zona de una capa 
 - **En el overlay**: selector de contenido con pestaña *Animaciones*; «Ajustes de este uso»; la capa muestra en el control los botones del widget.
 - **Control en vivo**: bloque por widget (marcador con +1/−1 grandes, reloj, botones de evento, cambio de alineación) con el estilo del control actual.
 
+## Galería de marcadores (mínimo 12; el diseño trae 16)
+
+Una galería propia de **formas y animaciones de marcador**, elegible desde el overlay y todo configurable (lámina «Animaciones · galería de marcadores»):
+barra clásica, esquina compacta, barra inferior ancha, columna lateral (vertical), píldora central, dos filas tipo TV, línea mínima, neón, dígitos que giran,
+escudos grandes, baloncesto completo (cuarto, reloj, faltas, tiempos muertos), sets y juegos (tenis y voleibol), con barra de tiempo, de torneo,
+con estadísticas y pantalla de medio tiempo.
+
+Cada diseño trae: su **animación** (entrada, salida y qué pasa al cambiar el marcador), sus **controles** (según el deporte), su **peso** y sus **variantes**.
+Se configura sin tocar el original (se guarda como «Mis animaciones»): deporte, colores y acento, tipografía, posición, esquinas, qué muestra
+(escudos, reloj, periodo, tarjetas, faltas, tiempos muertos, saque) y las tres animaciones. Fútbol y baloncesto primero; tenis y voleibol después.
+
 ## Galería inicial
 
 Marcadores (fútbol, baloncesto, genérico: reloj que sube o baja, periodos, faltas, tiempos muertos, tarjetas), eventos con animación (gol, canasta de 2 y de 3,
@@ -58,7 +69,7 @@ logos y gráficos (entrada de logo, tercio inferior, motion graphics de fondo), 
 |---|---------|--------------|
 | 1 | Motor y variables: pistas de animación, variables, texto enlazado, reloj del servidor | pruebas puras contra un modelo ingenuo; e2e de lo dibujado en Chromium |
 | 2 | Apartado Animaciones + formato de plantilla + galería de ~10 plantillas + selector en el overlay | API con permisos; e2e del panel con ratón |
-| 3 | Marcador de fútbol y de baloncesto con su control, eventos (gol, canasta) y biblioteca de Equipos | control en red mala como hoy; e2e |
+| 3 | Galería de marcadores (16 diseños; fútbol y baloncesto primero) con su control, eventos (gol, canasta) y biblioteca de Equipos | control en red mala como hoy; e2e |
 | 4 | Editor de línea de tiempo (crear y editar) | e2e con ratón; vista previa real |
 | 5 | Alineaciones, estadísticas, pantallas de espera/carga/salvapantallas | e2e |
 | 6 | Opcionales: importar Lottie, datos externos (hoja de cálculo, webhook), más deportes | según el caso |
