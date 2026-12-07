@@ -36,12 +36,21 @@ Animaciones (galería + mis animaciones) ──elegir──▶ zona de una capa 
 - **En el overlay**: selector de contenido con pestaña *Animaciones*; «Ajustes de este uso»; la capa muestra en el control los botones del widget.
 - **Control en vivo**: bloque por widget (marcador con +1/−1 grandes, reloj, botones de evento, cambio de alineación) con el estilo del control actual.
 
-## Galería de marcadores (mínimo 12; el diseño trae 16)
+## Galería de marcadores (mínimo 12; el diseño trae 26)
 
 Una galería propia de **formas y animaciones de marcador**, elegible desde el overlay y todo configurable (lámina «Animaciones · galería de marcadores»):
 barra clásica, esquina compacta, barra inferior ancha, columna lateral (vertical), píldora central, dos filas tipo TV, línea mínima, neón, dígitos que giran,
 escudos grandes, baloncesto completo (cuarto, reloj, faltas, tiempos muertos), sets y juegos (tenis y voleibol), con barra de tiempo, de torneo,
 con estadísticas y pantalla de medio tiempo.
+
+**Familia «estilo cadena»** (inspirada en las convenciones generales de las transmisiones deportivas de televisión; **no copia logos, colores,
+tipografías ni nombres de ninguna cadena**): dos filas con escudos, bug inferior, bug que se expande, posesión y jugada, tanda de penales,
+otros resultados, final, próximo partido, tabla y baloncesto con reloj de tiro.
+
+## Eventos del partido (13 animaciones)
+
+Gol, tarjeta amarilla, tarjeta roja, cambio, VAR, tiempo añadido, penal, repetición, inicio, medio tiempo, triple, tiempo muerto y jugador destacado
+(lámina «Animaciones · eventos del partido»). Cada uno es un botón del control en vivo y se dispara también por la variable que lo observa (`local.goles`).
 
 Cada diseño trae: su **animación** (entrada, salida y qué pasa al cambiar el marcador), sus **controles** (según el deporte), su **peso** y sus **variantes**.
 Se configura sin tocar el original (se guarda como «Mis animaciones»): deporte, colores y acento, tipografía, posición, esquinas, qué muestra
