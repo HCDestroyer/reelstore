@@ -150,6 +150,13 @@ export function createOverlays({ db, save, historyDir = null }) {
           params[`p.${p.id}.short`] = team ? team.short : name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 3).toUpperCase();
           params[`p.${p.id}.color`] = team ? team.color : p.color ?? "#5b4bf0";
           params[`p.${p.id}.color2`] = team ? team.color2 : "#ffffff";
+          // The first 18 players of the list, for line-ups: number, name and position as p.<id>.n1, .p1, .pos1 ...
+          for (let k = 0; k < 18; k++) {
+            const player = team?.players[k];
+            params[`p.${p.id}.n${k + 1}`] = player ? String(player.number) : "";
+            params[`p.${p.id}.p${k + 1}`] = player ? player.name : "";
+            params[`p.${p.id}.pos${k + 1}`] = player ? player.position : "";
+          }
           const logo = team?.logoMediaId ? db.media.find((m) => m.id === team.logoMediaId && m.type === "image") : undefined;
           if (logo) images[`p.${p.id}.logo`] = mediaUrl(logo, key);
         } else if (p.type === "image") {

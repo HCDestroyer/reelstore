@@ -10,6 +10,7 @@ const track = (elId, prop, ...keys) => ({ el: elId, prop, keys });
 
 import { SPORTS_GALLERY } from "./animation-gallery-sports.js";
 import { LOWER_GALLERY } from "./animation-gallery-lower.js";
+import { LINEUP_GALLERY } from "./animation-gallery-lineups.js";
 
 const BASE = [
   {
@@ -102,4 +103,4 @@ const BASE = [
   },
 ];
 
-export const GALLERY = [...BASE, ...SPORTS_GALLERY, ...LOWER_GALLERY];
+export const GALLERY = [...BASE, ...SPORTS_GALLERY, ...LOWER_GALLERY, ...LINEUP_GALLERY];

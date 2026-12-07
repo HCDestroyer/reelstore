@@ -559,6 +559,22 @@ async function main() {
     check(bad.length === 0, `gallery ${from + 1}-${from + slice.length}: every animation draws all its elements and leaves no raw {{}} (${JSON.stringify(bad)})`);
     check(pg.errors.length === 0, `gallery ${from + 1}-${from + slice.length}: no page errors`);
   }
+  // a line-up: the players of a team of the library on a pitch and in a list
+  const names = ["Portero Uno", "Defensa Dos", "Defensa Tres", "Defensa Cuatro", "Defensa Cinco", "Medio Seis", "Medio Siete", "Medio Ocho", "Medio Nueve", "Delantero Diez", "Delantero Once"];
+  const squad = await api("teams", "POST", { name: "Tigres FC", players: names.map((n, i) => ({ number: i + 1, name: n, position: "" })) });
+  const pitch = await api("animations", "POST", { galleryId: "alineacion-campo-442" });
+  const lista = await api("animations", "POST", { galleryId: "alineacion-lista" });
+  const ovl = await api("overlays", "POST", { name: "Alineación", layers: [
+    layer("c", "always", [zone("z", "animation", 2, 2, 60, 60, { content: { type: "animation", animationId: pitch.id, params: { equipoTeam: squad.id } } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } }),
+    layer("l", "always", [zone("z", "animation", 66, 2, 30, 90, { content: { type: "animation", animationId: lista.id, params: { equipoTeam: squad.id, formacion: "4-4-2" } } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } }),
+  ] });
+  const pl = await open(`${base}/o/${ovl.outKey}${process.env.SHOTS ? "?bg=3b4558" : ""}`, { width: 1280, height: 720 });
+  await until(() => pl.evaluate(() => document.querySelectorAll(".layer .zone.animation > div").length > 20));
+  await sleep(2200);
+  if (process.env.SHOTS) await pl.screenshot({ path: join(process.env.SHOTS, "lineup.png") });
+  const lineText = await pl.evaluate(() => document.body.textContent);
+  check(names.every((n) => lineText.includes(n)), "a line-up shows the names of all eleven players of the team, in the pitch and in the list");
+  check(pl.errors.length === 0, "the line-up page has no errors");
   // a picture of the library inside an animation (image parameter)
   const pic9 = await api("animations", "POST", { name: "Con foto", category: "otro", elements: [{ id: "p", type: "image", x: 0, y: 0, w: 50, h: 100, imageParam: "foto" }], motions: { events: {} }, params: [{ id: "foto", label: "Foto", type: "image", default: null }] });
   const ovp = await api("overlays", "POST", { name: "Foto", layers: [layer("p", "always", [zone("z", "animation", 5, 5, 20, 20, { content: { type: "animation", animationId: pic9.id, params: { foto: logo.id } } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } })] });

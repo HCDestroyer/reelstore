@@ -29,6 +29,12 @@ export function drawable(
       params[`p.${p.id}.short`] = team ? team.short : name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 3).toUpperCase();
       params[`p.${p.id}.color`] = team ? team.color : (p.color ?? "#5b4bf0");
       params[`p.${p.id}.color2`] = team ? team.color2 : "#ffffff";
+      for (let k = 0; k < 18; k++) {
+        const player = team?.players?.[k];
+        params[`p.${p.id}.n${k + 1}`] = player ? String(player.number) : "";
+        params[`p.${p.id}.p${k + 1}`] = player ? player.name : "";
+        params[`p.${p.id}.pos${k + 1}`] = player ? player.position : "";
+      }
       const url = team?.logoMediaId && imageUrl ? imageUrl(team.logoMediaId) : null;
       if (url) images[`p.${p.id}.logo`] = url;
     } else if (p.type === "image") {

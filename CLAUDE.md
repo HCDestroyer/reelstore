@@ -403,6 +403,9 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `admin/e2e/animations.e2e.cjs` (a toast sits over the page's top-right button while the pointer is over it, and closing a dialog does `history.back()`: wait before navigating).
   `MORE_BOARDS` adds escudos grandes, dos filas con escudos, torneo, estadísticas (posesión y tiros), sets y juegos, tanda de penales, resultado final, próximo partido, medio tiempo, tabla y baloncesto con reloj de tiro (20 scoreboards in all).
   A clock can be declared `{ name, dir: "down", limitMs }` (a countdown that reads its limit until started; the control's `clock` button may carry `dir`/`limitMs` so the FIRST touch creates it as a countdown: the 24 s shot clock).
+  **Line-ups** (`animation-gallery-lineups.js`): a team param also resolves its first 18 players as `p.<id>.n<k>` (number), `.p<k>` (name), `.pos<k>` (position); the order of the team's list is the order of the lines
+  (goalkeeper, defenders, midfielders, forwards). Gallery: lista de titulares, plantel (16, two columns), campo 4-4-2 and 4-3-3 (markers pop in one by one). Pitfall found by looking at a screenshot: a text's size is a percent of the
+  ZONE's height, so in a tall narrow zone a long title overflows: keep titles short in tall designs. Test: the line-up step of `overlay.e2e.cjs` (all eleven names in the pitch and in the list).
   Still missing from the 26 designed scoreboards: flip digits, timeline bar, possession and play banner, expanding bug, other results.
 - **Not done / not verified**: the editor of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
