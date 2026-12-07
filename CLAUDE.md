@@ -410,7 +410,13 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - **Editor (phase 4), pure part**: `admin/src/animEditor.ts` (draft in, draft out: add/update/move/remove elements - removing one removes its tracks everywhere -, presets that write the tracks of a motion for one element
   (`PRESETS`: fundido, entrar desde cuatro lados, crecer con rebote, abrirse, salir, encoger, pulso, parpadeo, sacudida, giro), `setDuration` (keys beyond the new end are brought to it), events (removing one removes its rules and
   buttons), params (removing one unbinds its elements) and `problemsOf` with the server's limits). `animEditor.test.ts` runs every preset at several lengths through the SERVER's own `validateAnimation`: the editor can never make
-  something the server refuses. The page of the editor itself is not built yet.
+  something the server refuses.
+  **Editor page** (`components/AnimationEditor.tsx`, `#/animations/edit/<id|new>`, buttons *Nueva en blanco* and *Editar* on a card of Mis animaciones): name/description/category/weight, element list (add box/text/image, up/down, remove) with
+  the properties of the selected one (position and size in %, fill or a colour parameter, radius, opacity, text and its style, image from a parameter), *Movimientos* (Entrada, Salida, Bucle, one tab per event: duration, a dropdown
+  with the presets per element, remove), parameters (text, colour, number, image, team), rules (variable -> event) and control buttons (add to a variable, fire an event, drive a clock), and a sticky live preview of the draft
+  (`AnimationPreview`: the real drawer). *Guardar animación* is disabled while `problemsOf` has something to say; leaving with changes asks (beforeunload + hashchange, like the overlay designer). Keyframes are NOT edited by hand yet:
+  a movement is a preset per element (the timeline with draggable keys remains for later). e2e: the editor step of `admin/e2e/animations.e2e.cjs` (create from scratch with a parameter, a movement, an event, a rule and a button;
+  reopen, remove an element, save).
 - **Not done / not verified**: the editor UI of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 

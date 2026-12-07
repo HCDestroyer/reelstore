@@ -153,6 +153,53 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await sleep(800); // closing a dialog takes its history entry out again (history.back): let it settle before navigating
   await api(`animations/${board.id}`, "DELETE"); // keep the list as the next steps expect it
 
+  // -------------------------------------------------------------------------------------------------- the editor
+  await page.goto(`${base}/admin/#/animations`);
+  await page.mouse.move(640, 900);
+  await page.getByRole("button", { name: "Nueva en blanco" }).click();
+  const anim = page.locator("[data-animation-editor]");
+  await anim.waitFor();
+  await anim.getByRole("textbox", { name: "Nombre", exact: true }).fill("Mi etiqueta propia");
+  await anim.getByRole("button", { name: "Recuadro", exact: true }).click();
+  await anim.getByRole("button", { name: "Texto", exact: true }).first().click();
+  check(await anim.locator("[data-element]").count() === 2, "elements are added to the list");
+  await anim.getByRole("textbox", { name: /^Texto/ }).first().fill("Hola {{p.text1}}");
+  await anim.getByRole("button", { name: "Texto", exact: true }).nth(1).click(); // the parameter button
+  check(await anim.locator("[data-param]").count() === 1, "a text parameter is added");
+  await anim.locator("[data-param]").getByRole("textbox").nth(1).fill("MUNDO");
+  check(await page.waitForFunction(() => { const c = document.querySelector("[data-testid='editor-preview']"); return !!c && c.textContent.includes("Hola MUNDO"); }, null, { timeout: 8000 }).then(() => true, () => false), "the preview draws the draft as it is edited (parameter default included)");
+  // a ready-made movement for the box, on "Entrada"
+  await anim.locator("[data-motion-row='box1']").waitFor({ state: "detached", timeout: 500 }).catch(() => undefined);
+  await anim.getByRole("button", { name: "Crear este movimiento" }).click();
+  await anim.locator("[data-motion-row='box1']").getByRole("button", { name: /Poner movimiento/ }).click();
+  await page.getByRole("option", { name: "Entrar desde la izquierda" }).click();
+  check((await anim.locator("[data-motion-row='box1']").textContent()).includes("2 pistas"), "choosing a ready-made movement gives the element its tracks");
+  // an event with a rule and a button
+  await anim.getByRole("textbox", { name: "Nombre del evento" }).fill("golpe");
+  await anim.getByRole("button", { name: "Añadir evento" }).click();
+  await anim.locator("[data-motion-row='text1']").getByRole("button", { name: /Poner movimiento/ }).click();
+  await page.getByRole("option", { name: "Pulso (crece y vuelve)" }).click();
+  await anim.getByRole("button", { name: "Añadir regla" }).click();
+  await anim.getByRole("button", { name: "Disparar un evento" }).click();
+  check(await anim.locator("[data-control]").count() === 1, "a control button is added");
+  await anim.getByRole("button", { name: "Guardar animación" }).click();
+  await page.getByRole("button", { name: /^Mis animaciones/ }).waitFor({ timeout: 8000 });
+  const made = (await api("animations")).body.find((a) => a.name === "Mi etiqueta propia");
+  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 2 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event", "the saved animation has its elements, movements, event, rule and button");
+  check(made && made.params[0].default === "MUNDO", "and its parameter");
+  // open it again, change something, save
+  await page.getByRole("button", { name: /^Mis animaciones/ }).click();
+  await page.locator("[data-animation='Mi etiqueta propia']").getByRole("button", { name: "Editar" }).click();
+  await anim.waitFor();
+  check((await anim.getByRole("textbox", { name: "Nombre", exact: true }).inputValue()) === "Mi etiqueta propia", "the editor opens the saved animation");
+  await anim.locator("[data-element='box1']").getByRole("button", { name: /^Quitar:/ }).click();
+  check(await anim.locator("[data-element]").count() === 1, "removing an element takes it out of the list");
+  check((await anim.getByRole("button", { name: "Guardar animación" }).isEnabled()), "and its tracks with it, so the animation can still be saved");
+  await anim.getByRole("button", { name: "Guardar animación" }).click();
+  check(await until(async () => { const a = (await api(`animations/${made.id}`)).body; return a.elements.length === 1 && a.rev === 2 && a.motions.in.tracks.every((t) => t.el === "text1"); }), "the change is saved (a new revision) without the removed element's tracks");
+  await api(`animations/${made.id}`, "DELETE");
+  await sleep(500);
+
   // -------------------------------------------------------------------------------------------------- copy, share, delete
   await page.goto(`${base}/admin/#/animations`);
   await page.getByRole("button", { name: /^Mis animaciones/ }).click();

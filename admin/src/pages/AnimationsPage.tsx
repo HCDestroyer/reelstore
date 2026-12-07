@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { AlertDialog, Button, Card, Chip, Input, Label, TextField, toast, useOverlayState } from "@heroui/react";
-import { Copy, Plus, Search, Share2, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
+import { AnimationEditor } from "../components/AnimationEditor";
 import { AnimationPreview } from "../components/AnimationPreview";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { ResponsiveOverlay } from "../components/ResponsiveOverlay";
@@ -14,6 +15,11 @@ import type { Animation, AnimationBody, GalleryAnimation } from "../types";
 
 type Tab = "gallery" | "mine";
 
+const subscribeHash = (cb: () => void) => {
+  addEventListener("hashchange", cb);
+  return () => removeEventListener("hashchange", cb);
+};
+
 function Meta({ a }: { a: AnimationBody }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -25,6 +31,9 @@ function Meta({ a }: { a: AnimationBody }) {
 
 /** Animaciones: the ready-made gallery and the person's own list. A design is chosen from an overlay's zone; here they are made, copied and shared. */
 export function AnimationsPage() {
+  // `#/animations/edit/<id>` (or `/new`) is the editor: a page of its own.
+  const hash = useSyncExternalStore(subscribeHash, () => location.hash);
+  const editing = /^#\/animations\/edit\/([^/?]+)/.exec(hash)?.[1];
   const [tab, setTab] = useState<Tab>("gallery");
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [query, setQuery] = useState("");
@@ -89,6 +98,21 @@ export function AnimationsPage() {
     }
   };
 
+  if (editing) {
+    if (mine.loading && !mine.data) return <Loading />;
+    if (mine.error && !mine.data) return <LoadError error={mine.error} onRetry={() => void mine.reload()} />;
+    const target = editing === "new" ? undefined : mineList.find((a) => a.id === editing);
+    if (editing !== "new" && !target) {
+      return (
+        <div className="flex flex-col items-start gap-3 py-8">
+          <p className="text-sm text-[var(--muted)]">{t.animEditor.notFound}</p>
+          <Button variant="secondary" onPress={() => { location.hash = "#/animations"; }}>{t.animEditor.back}</Button>
+        </div>
+      );
+    }
+    return <AnimationEditor key={editing} animation={target} onSaved={() => void mine.reload()} />;
+  }
+
   const tabButton = (id: Tab, label: string) => (
     <Button size="sm" variant={tab === id ? "primary" : "secondary"} onPress={() => { setTab(id); setCategory("all"); }} aria-pressed={tab === id}>
       {label}
@@ -98,7 +122,16 @@ export function AnimationsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={t.animations.title} subtitle={t.animations.subtitle} />
+      <PageHeader
+        title={t.animations.title}
+        subtitle={t.animations.subtitle}
+        actions={
+          <Button variant="primary" onPress={() => { location.hash = "#/animations/edit/new"; }}>
+            <Plus size={18} aria-hidden />
+            {t.animEditor.newBlank}
+          </Button>
+        }
+      />
       <div className="flex flex-wrap gap-2">
         {tabButton("gallery", t.animations.tabGallery)}
         {tabButton("mine", `${t.animations.tabMine}${mine.data ? ` (${mine.data.length})` : ""}`)}
@@ -160,6 +193,10 @@ export function AnimationsPage() {
                     {!a.mine ? <Chip size="sm" color="warning">{fmt(t.animations.sharedBy, { name: a.ownerName })}</Chip> : null}
                   </div>
                   <div className="flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="secondary" onPress={() => { location.hash = `#/animations/edit/${a.id}`; }}>
+                      <Pencil size={16} aria-hidden />
+                      {t.animEditor.edit}
+                    </Button>
                     <Button size="sm" variant="secondary" onPress={() => void duplicate(a)}>
                       <Copy size={16} aria-hidden />
                       {t.animations.duplicate}
