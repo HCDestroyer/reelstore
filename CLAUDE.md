@@ -407,7 +407,11 @@ The same `app/` build also runs in a desktop browser (useful for development and
   (goalkeeper, defenders, midfielders, forwards). Gallery: lista de titulares, plantel (16, two columns), campo 4-4-2 and 4-3-3 (markers pop in one by one). Pitfall found by looking at a screenshot: a text's size is a percent of the
   ZONE's height, so in a tall narrow zone a long title overflows: keep titles short in tall designs. Test: the line-up step of `overlay.e2e.cjs` (all eleven names in the pitch and in the list).
   Still missing from the 26 designed scoreboards: flip digits, timeline bar, possession and play banner, expanding bug, other results.
-- **Not done / not verified**: the editor of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
+- **Editor (phase 4), pure part**: `admin/src/animEditor.ts` (draft in, draft out: add/update/move/remove elements - removing one removes its tracks everywhere -, presets that write the tracks of a motion for one element
+  (`PRESETS`: fundido, entrar desde cuatro lados, crecer con rebote, abrirse, salir, encoger, pulso, parpadeo, sacudida, giro), `setDuration` (keys beyond the new end are brought to it), events (removing one removes its rules and
+  buttons), params (removing one unbinds its elements) and `problemsOf` with the server's limits). `animEditor.test.ts` runs every preset at several lengths through the SERVER's own `validateAnimation`: the editor can never make
+  something the server refuses. The page of the editor itself is not built yet.
+- **Not done / not verified**: the editor UI of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
 ## Screens, tokens and playlists

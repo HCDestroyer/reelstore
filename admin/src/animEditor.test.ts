@@ -1,0 +1,129 @@
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+import { addElement, addEvent, addParam, applyPreset, elementsOf, getMotion, kindOf, moveElement, PRESETS, presetsFor, problemsOf, removeElement, removeEvent, removeParam, setDuration, updateElement, type Draft, type MotionName } from "./animEditor";
+
+// The server's own validator: what the editor makes must never be something the server refuses.
+const server = createRequire(import.meta.url)("../../server/src/overlay-anim.cjs") as { validateAnimation: (a: unknown) => string | null };
+
+const empty = (): Draft => ({ name: "Prueba", description: "", category: "otro", weight: "light", elements: [], motions: { in: null, out: null, loop: null, events: {} }, rules: [], params: [], controls: [] });
+
+describe("elements", () => {
+  it("adds elements with fresh ids and stops at the limit", () => {
+    let d = empty();
+    const ids: string[] = [];
+    for (const type of ["box", "box", "text", "image"] as const) {
+      const r = addElement(d, type);
+      d = r.draft;
+      ids.push(r.id);
+    }
+    expect(ids).toEqual(["box1", "box2", "text1", "image1"]);
+    for (let i = 0; i < 60; i++) d = addElement(d, "box").draft;
+    expect(d.elements.length).toBe(40);
+  });
+  it("updates one element and moves it in the stack without touching the original", () => {
+    const d = addElement(addElement(empty(), "box").draft, "text").draft;
+    const changed = updateElement(d, "box1", { x: 33 });
+    expect(elementsOf(changed)[0]!.x).toBe(33);
+    expect(elementsOf(d)[0]!.x).toBe(10);
+    expect(elementsOf(moveElement(d, "box1", 1)).map((e) => e.id)).toEqual(["text1", "box1"]);
+    expect(moveElement(d, "box1", -1)).toBe(d);
+  });
+  it("removing an element removes its tracks in every motion, events included", () => {
+    let d = addElement(addElement(empty(), "box").draft, "text").draft;
+    d = applyPreset(d, "in", "box1", "fade-in");
+    d = applyPreset(d, "in", "text1", "fade-in");
+    d = addEvent(d, "gol");
+    d = applyPreset(d, "event:gol", "box1", "pulse");
+    const r = removeElement(d, "box1");
+    expect(getMotion(r, "in")!.tracks.every((t) => t.el === "text1")).toBe(true);
+    expect(getMotion(r, "event:gol")!.tracks).toEqual([]);
+    expect(problemsOf(r)).toEqual([]);
+  });
+});
+
+describe("presets always produce what the server accepts", () => {
+  const names: MotionName[] = ["in", "out", "loop", "event:gol"];
+  for (const preset of PRESETS) {
+    it(`${preset.id} at several lengths`, () => {
+      for (const name of names) {
+        if (!preset.for.includes(kindOf(name))) continue;
+        for (const ms of [100, 450, 600, 1234, 5000]) {
+          let d = addElement(empty(), "box").draft;
+          d = addEvent(d, "gol");
+          d = applyPreset(d, name, "box1", preset.id, ms);
+          const motion = getMotion(d, name)!;
+          expect(server.validateAnimation(motion), `${preset.id} ${name} ${ms}`).toBeNull();
+        }
+      }
+    });
+  }
+  it("a preset replaces the element's earlier tracks of that motion, keeps the others, and grows the motion", () => {
+    let d = addElement(addElement(empty(), "box").draft, "text").draft;
+    d = applyPreset(d, "in", "box1", "from-left", 600);
+    d = applyPreset(d, "in", "text1", "fade-in", 900);
+    d = applyPreset(d, "in", "box1", "zoom-in", 400);
+    const m = getMotion(d, "in")!;
+    expect(m.durationMs).toBe(900);
+    expect(m.tracks.filter((t) => t.el === "box1").map((t) => t.prop).sort()).toEqual(["opacity", "scale"]);
+    expect(m.tracks.some((t) => t.el === "text1")).toBe(true);
+    expect(server.validateAnimation(m)).toBeNull();
+  });
+  it("an unknown preset or element changes nothing", () => {
+    const d = addElement(empty(), "box").draft;
+    expect(applyPreset(d, "in", "box1", "nope")).toBe(d);
+    expect(applyPreset(d, "in", "ghost", "fade-in")).toBe(d);
+  });
+  it("every kind of motion has presets to offer", () => {
+    for (const kind of ["in", "out", "loop", "event"] as const) expect(presetsFor(kind).length).toBeGreaterThan(0);
+  });
+});
+
+describe("durations and events", () => {
+  it("shortening a motion brings the keys back to its end", () => {
+    let d = addElement(empty(), "box").draft;
+    d = applyPreset(d, "in", "box1", "from-left", 1000);
+    d = setDuration(d, "in", 400);
+    const m = getMotion(d, "in")!;
+    expect(m.durationMs).toBe(400);
+    expect(Math.max(...m.tracks.flatMap((t) => t.keys.map((k) => k.t)))).toBeLessThanOrEqual(400);
+    expect(server.validateAnimation(m)).toBeNull();
+  });
+  it("events: only valid unique names, a limit, and removing one removes the rules and buttons that used it", () => {
+    let d = addEvent(empty(), "gol");
+    expect(Object.keys(d.motions.events)).toEqual(["gol"]);
+    expect(addEvent(d, "gol")).toBe(d);
+    expect(addEvent(d, "a b")).toBe(d);
+    d = { ...d, rules: [{ var: "local.goles", when: "increase", event: "gol" }], controls: [{ id: "c", label: "Gol", kind: "event", event: "gol" }, { id: "d", label: "+1", kind: "add", var: "x", delta: 1 }] };
+    const r = removeEvent(d, "gol");
+    expect(r.rules).toEqual([]);
+    expect(r.controls.map((c) => c.id)).toEqual(["d"]);
+    for (let i = 0; i < 30; i++) d = addEvent(d, `e${i}`);
+    expect(Object.keys(d.motions.events).length).toBe(12);
+  });
+});
+
+describe("parameters", () => {
+  it("adds one of each type with a fresh id, and removing one unbinds the elements that used it", () => {
+    let d = addElement(addElement(empty(), "box").draft, "image").draft;
+    d = addParam(addParam(addParam(d, "color"), "image"), "team");
+    expect(d.params.map((p) => p.id)).toEqual(["color1", "image1", "team1"]);
+    d = updateElement(updateElement(d, "box1", { bgParam: "team1.color" }), "image1", { imageParam: "team1.logo" });
+    expect(problemsOf(d)).toEqual([]);
+    const r = removeParam(d, "team1");
+    expect(elementsOf(r)[0]!.bgParam).toBeUndefined();
+    expect(elementsOf(r)[1]!.imageParam).toBe("");
+    expect(problemsOf(r).join(" ")).toMatch(/sin parámetro de imagen/);
+  });
+});
+
+describe("problemsOf", () => {
+  it("names the problems the server would refuse", () => {
+    let d = addElement(empty(), "box").draft;
+    expect(problemsOf({ ...d, name: " " })).toEqual(["Ponle un nombre a la animación."]);
+    d = applyPreset(d, "in", "box1", "fade-in");
+    d = { ...d, motions: { ...d.motions, in: { ...d.motions.in!, tracks: [...d.motions.in!.tracks, { el: "ghost", prop: "x", keys: [{ t: 0, v: 0 }] }] } } };
+    expect(problemsOf(d).join(" ")).toMatch(/ya no existe/);
+    d = { ...d, rules: [{ var: "a", when: "change", event: "nope" }] };
+    expect(problemsOf(d).join(" ")).toMatch(/evento «nope»/);
+  });
+});
