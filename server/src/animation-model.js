@@ -1,0 +1,147 @@
+import { createRequire } from "node:module";
+import { ValidationError } from "./model.js";
+import { check } from "./overlay-model.js";
+
+/**
+ * An animation of the library (design/animations-plan.md): a small design (boxes and texts, in percent of the zone it is put in), the motions that
+ * play on it (enter, leave, loop, and events such as "gol"), rules that turn a change of a variable into an event, the parameters a person fills in
+ * when they use it, and the buttons it adds to the live control. The engine that plays it is overlay-anim.cjs; this file only validates what is stored.
+ * Imported packages go through the same function: they cannot name files, addresses or code, only the numbers and texts below.
+ */
+const anim = createRequire(import.meta.url)("./overlay-anim.cjs");
+
+export const ANIMATION_CATEGORIES = ["marcador", "tercio", "evento", "logo", "estadistica", "pantalla", "otro"];
+export const ANIMATION_WEIGHTS = ["light", "medium", "heavy"];
+export const MAX_ELEMENTS = 40;
+export const MAX_EVENTS = 12;
+export const MAX_RULES = 12;
+export const MAX_PARAMS = 20;
+export const MAX_CONTROLS = 16;
+const MAX_DESCRIPTION = 300;
+const MAX_ELEMENT_TEXT = 200;
+const MAX_PARAM_TEXT = 100;
+const NAME = /^[A-Za-z0-9_.\-]{1,40}$/;
+const RESERVED = new Set(["__proto__", "constructor", "prototype", "hasOwnProperty", "toString"]);
+const { fail, nameOf, number, color, idOf } = check;
+
+const goodName = (value, label) => {
+  if (typeof value !== "string" || !NAME.test(value) || RESERVED.has(value)) fail(`${label} must be 1-40 letters, digits, _ . -`);
+  return value;
+};
+
+function parseElement(raw, seen, label) {
+  if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
+  if (raw.type !== "box" && raw.type !== "text") fail(`${label}.type must be box or text`);
+  const element = {
+    id: idOf(raw.id, `${label}.id`, seen),
+    type: raw.type,
+    x: number(raw.x, `${label}.x`, -100, 200),
+    y: number(raw.y, `${label}.y`, -100, 200),
+    w: number(raw.w, `${label}.w`, 0, 300),
+    h: number(raw.h, `${label}.h`, 0, 300),
+    bg: color(raw.bg ?? null, `${label}.bg`),
+    radius: number(raw.radius ?? 0, `${label}.radius`, 0, 100),
+    opacity: number(raw.opacity ?? 1, `${label}.opacity`, 0, 1),
+  };
+  if (raw.type === "text") {
+    if (typeof raw.text !== "string" || raw.text.length > MAX_ELEMENT_TEXT) fail(`${label}.text must be a text of at most ${MAX_ELEMENT_TEXT} characters`);
+    element.text = raw.text;
+    element.style = check.parseTextStyle(raw.style, `${label}.style`, 100);
+  }
+  return element;
+}
+
+function parseMotion(raw, elementIds, label) {
+  if (raw === null || raw === undefined) return null;
+  const problem = anim.validateAnimation(raw);
+  if (problem) fail(`${label}: ${problem}`);
+  for (const track of raw.tracks) if (!elementIds.has(track.el)) fail(`${label}: a track points at an element that does not exist`);
+  return {
+    durationMs: raw.durationMs,
+    tracks: raw.tracks.map((t) => ({ el: t.el, prop: t.prop, keys: t.keys.map((k) => (k.ease === undefined ? { t: k.t, v: k.v } : { t: k.t, v: k.v, ease: k.ease })) })),
+  };
+}
+
+function parseParam(raw, seen, label) {
+  if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
+  const id = idOf(raw.id, `${label}.id`, seen);
+  const type = raw.type;
+  if (!["text", "color", "number"].includes(type)) fail(`${label}.type must be text, color or number`);
+  const param = { id, label: nameOf(raw.label, `${label}.label`), type };
+  if (type === "text") {
+    if (typeof raw.default !== "string" || raw.default.length > MAX_PARAM_TEXT) fail(`${label}.default must be a text of at most ${MAX_PARAM_TEXT} characters`);
+    param.default = raw.default;
+  } else if (type === "color") param.default = color(raw.default, `${label}.default`) ?? fail(`${label}.default is required`);
+  else param.default = number(raw.default, `${label}.default`, -100000, 100000);
+  return param;
+}
+
+function parseControl(raw, events, clockNames, label, seen) {
+  if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
+  const base = { id: idOf(raw.id, `${label}.id`, seen), label: nameOf(raw.label, `${label}.label`) };
+  if (raw.kind === "add") return { ...base, kind: "add", var: goodName(raw.var, `${label}.var`), delta: number(raw.delta, `${label}.delta`, -1000, 1000) };
+  if (raw.kind === "event") {
+    if (typeof raw.event !== "string" || !events.has(raw.event)) fail(`${label}.event is not one of this animation's events`);
+    return { ...base, kind: "event", event: raw.event };
+  }
+  if (raw.kind === "clock") {
+    if (!["start", "stop", "reset"].includes(raw.action)) fail(`${label}.action must be start, stop or reset`);
+    return { ...base, kind: "clock", clock: goodName(raw.clock, `${label}.clock`), action: raw.action };
+  }
+  void clockNames;
+  return fail(`${label}.kind must be add, event or clock`);
+}
+
+/** Validates the body of an animation and returns the fields to store (never an id, an owner or the sharing: those are the server's). */
+export function parseAnimationDoc(body) {
+  if (typeof body !== "object" || body === null) fail("body must be an object");
+  const category = body.category ?? "otro";
+  if (!ANIMATION_CATEGORIES.includes(category)) fail(`category must be one of ${ANIMATION_CATEGORIES.join(", ")}`);
+  const weight = body.weight ?? "light";
+  if (!ANIMATION_WEIGHTS.includes(weight)) fail(`weight must be one of ${ANIMATION_WEIGHTS.join(", ")}`);
+  const description = body.description ?? "";
+  if (typeof description !== "string" || description.length > MAX_DESCRIPTION) fail(`description must be a text of at most ${MAX_DESCRIPTION} characters`);
+
+  const rawElements = body.elements ?? [];
+  if (!Array.isArray(rawElements) || rawElements.length > MAX_ELEMENTS) fail(`elements must be a list of at most ${MAX_ELEMENTS}`);
+  const seen = new Set();
+  const elements = rawElements.map((e, i) => parseElement(e, seen, `elements[${i}]`));
+  const ids = new Set(elements.map((e) => e.id));
+
+  const rawMotions = body.motions ?? {};
+  if (typeof rawMotions !== "object" || rawMotions === null) fail("motions must be an object");
+  const rawEvents = rawMotions.events ?? {};
+  if (typeof rawEvents !== "object" || rawEvents === null || Array.isArray(rawEvents) || Object.keys(rawEvents).length > MAX_EVENTS) fail(`motions.events must be an object of at most ${MAX_EVENTS}`);
+  const events = {};
+  for (const name of Object.keys(rawEvents)) events[goodName(name, "an event name")] = parseMotion(rawEvents[name], ids, `motions.events.${name}`) ?? fail(`motions.events.${name} is empty`);
+  const motions = {
+    in: parseMotion(rawMotions.in, ids, "motions.in"),
+    out: parseMotion(rawMotions.out, ids, "motions.out"),
+    loop: parseMotion(rawMotions.loop, ids, "motions.loop"),
+    events,
+  };
+  const eventNames = new Set(Object.keys(events));
+
+  const rawRules = body.rules ?? [];
+  if (!Array.isArray(rawRules) || rawRules.length > MAX_RULES) fail(`rules must be a list of at most ${MAX_RULES}`);
+  const rules = rawRules.map((r, i) => {
+    if (typeof r !== "object" || r === null) fail(`rules[${i}] must be an object`);
+    if (!["increase", "decrease", "change"].includes(r.when)) fail(`rules[${i}].when must be increase, decrease or change`);
+    if (typeof r.event !== "string" || !eventNames.has(r.event)) fail(`rules[${i}].event is not one of this animation's events`);
+    return { var: goodName(r.var, `rules[${i}].var`), when: r.when, event: r.event };
+  });
+
+  const rawParams = body.params ?? [];
+  if (!Array.isArray(rawParams) || rawParams.length > MAX_PARAMS) fail(`params must be a list of at most ${MAX_PARAMS}`);
+  const pSeen = new Set();
+  const params = rawParams.map((p, i) => parseParam(p, pSeen, `params[${i}]`));
+
+  const rawControls = body.controls ?? [];
+  if (!Array.isArray(rawControls) || rawControls.length > MAX_CONTROLS) fail(`controls must be a list of at most ${MAX_CONTROLS}`);
+  const cSeen = new Set();
+  const controls = rawControls.map((c, i) => parseControl(c, eventNames, null, `controls[${i}]`, cSeen));
+
+  return { name: nameOf(body.name, "name"), description, category, weight, elements, motions, rules, params, controls };
+}
+
+export { ValidationError };

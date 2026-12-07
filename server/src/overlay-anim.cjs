@@ -268,6 +268,14 @@
       } else return { ok: false, error: "value must be a number or a text of at most " + MAX_TEXT + " characters" };
       return { ok: true, live: true, config: false };
     }
+    if (cmd.cmd === "event") {
+      // A named event for the animations on screen ("gol"): the pages play it when the counter goes up (and only if it is recent).
+      if (!live.events) live.events = {};
+      var had = Object.prototype.hasOwnProperty.call(live.events, cmd.name);
+      if (!had && count(live.events) >= MAX_VARS) return { ok: false, error: "too many events" };
+      live.events[cmd.name] = { n: (had ? live.events[cmd.name].n : 0) + 1, at: now };
+      return { ok: true, live: true, config: false };
+    }
     if (cmd.cmd === "clock") {
       if (!live.clocks) live.clocks = {};
       var clock = Object.prototype.hasOwnProperty.call(live.clocks, cmd.name) ? live.clocks[cmd.name] : null;

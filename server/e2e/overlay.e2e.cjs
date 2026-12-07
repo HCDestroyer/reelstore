@@ -492,6 +492,55 @@ async function main() {
   check(stopped, "a stopped clock stops on the page");
   check(page.errors.length === 0, "no page errors");
 
+  // ------------------------------------------------------------------------------------------------ 9. an animation of the library, drawn
+  const anim9 = await api("animations", "POST", { galleryId: "marcador-barra" });
+  const o9 = await api("overlays", "POST", {
+    name: "Partido animado",
+    layers: [layer("sb", "always", [zone("z", "animation", 5, 5, 60, 16, { content: { type: "animation", animationId: anim9.id, params: { local: "TIGRES", visita: "LEONES" } } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } })],
+  });
+  const send9 = (body) => fetch(`${base}/c/${o9.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  page = await open(`${base}/o/${o9.outKey}`);
+  check(await until(() => page.evaluate(() => document.querySelectorAll(".zone.animation > div").length === 7)), "the animation's 7 elements are drawn inside its zone");
+  const texts9 = () => page.evaluate(() => [...document.querySelectorAll(".zone.animation > div")].map((e) => e.textContent).filter(Boolean));
+  check(await until(async () => (await texts9()).includes("TIGRES") && (await texts9()).includes("LEONES")), `the parameters fill the texts (got ${JSON.stringify(await texts9())})`);
+  await send9({ cmd: "var", name: "local.goles", value: 0 });
+  await send9({ cmd: "var", name: "visita.goles", value: 0 });
+  check(await until(async () => (await texts9()).includes("0 - 0")), `the score reads 0 - 0 (got ${JSON.stringify(await texts9())})`);
+  // the entrance: the bar starts above and ends in place
+  const barTransform = () => page.evaluate(() => { const b = document.querySelector(".zone.animation > div"); return getComputedStyle(b).transform; });
+  await sleep(1200);
+  const rest = await barTransform();
+  check(rest === "none" || rest === "matrix(1, 0, 0, 1, 0, 0)", `after its entrance the bar is in place (${rest})`);
+  // a goal: the number grows (a rule watches the variable) and goes back
+  await send9({ cmd: "var", name: "local.goles", delta: 1 });
+  check(await until(async () => (await texts9()).includes("1 - 0")), "the new score is drawn");
+  let grew = false;
+  const t9 = Date.now();
+  while (Date.now() - t9 < 900 && !grew) {
+    grew = await page.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => /\d - \d/.test(x.textContent)); const m = new DOMMatrix(getComputedStyle(e).transform); return m.a > 1.05; });
+    await sleep(40);
+  }
+  check(grew, "the goal event enlarges the score for a moment");
+  await sleep(1200);
+  const settled = await page.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => /\d - \d/.test(x.textContent)); return new DOMMatrix(getComputedStyle(e).transform).a; });
+  check(Math.abs(settled - 1) < 0.01, "and it goes back to its size");
+  // a named event from the control plays too
+  await send9({ cmd: "event", name: "gol" });
+  let grew2 = false;
+  const t10 = Date.now();
+  while (Date.now() - t10 < 900 && !grew2) {
+    grew2 = await page.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => /\d - \d/.test(x.textContent)); return new DOMMatrix(getComputedStyle(e).transform).a > 1.05; });
+    await sleep(40);
+  }
+  check(grew2, "a named event sent from the control plays the same motion");
+  // a page that connects later does not replay it
+  const late = await open(`${base}/o/${o9.outKey}`);
+  await until(() => late.evaluate(() => document.querySelectorAll(".zone.animation > div").length === 7));
+  await sleep(300);
+  const lateSize = await late.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => /\d - \d/.test(x.textContent)); return new DOMMatrix(getComputedStyle(e).transform).a; });
+  check(Math.abs(lateSize - 1) < 0.01, "an output that opens afterwards does not replay old events");
+  check(page.errors.length === 0 && late.errors.length === 0, "no page errors");
+
   // ------------------------------------------------------------------------------------------------ preview mode (the panel's editor)
   const host = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
   await host.goto(`${base}/o/assets/check.html`); // any page of the same origin can host the preview

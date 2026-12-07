@@ -90,6 +90,17 @@ export function createOverlays({ db, save, historyDir = null }) {
     return ids;
   }
 
+  /** The animations an overlay uses (an editor may keep using them even when they cannot see them). */
+  function animationIdsOf(overlay) {
+    const ids = new Set();
+    const add = (content) => content?.type === "animation" && ids.add(content.animationId);
+    for (const layer of overlay.layers) {
+      for (const zone of layer.zones) add(zone.content);
+      for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
+    }
+    return ids;
+  }
+
   const mediaUrl = (media, key) => `/media/${media.id}${extensionOf(media.filename)}?ov=${encodeURIComponent(key)}`;
 
   /** A zone's content as the page needs it: ready to draw, with the address of the file. */
@@ -99,6 +110,13 @@ export function createOverlays({ db, save, historyDir = null }) {
     if (content.type === "media") {
       const media = db.media.find((m) => m.id === content.mediaId);
       return media ? { type: media.type, url: mediaUrl(media, key), animated: media.animated === true } : null;
+    }
+    if (content.type === "animation") {
+      const a = db.animations.find((x) => x.id === content.animationId);
+      if (!a) return null;
+      const params = {};
+      for (const p of a.params) params[`p.${p.id}`] = Object.hasOwn(content.params ?? {}, p.id) ? content.params[p.id] : p.default;
+      return { type: "animation", animationId: a.id, rev: a.rev ?? 1, weight: a.weight, elements: a.elements, motions: a.motions, rules: a.rules, params };
     }
     if (content.type === "sponsor") {
       const sponsor = db.sponsors.find((s) => s.id === content.sponsorId);
@@ -136,6 +154,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       })),
       vars: overlay.live.vars ?? {},
       clocks: overlay.live.clocks ?? {},
+      events: overlay.live.events ?? {},
     };
   }
 
@@ -165,6 +184,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       scene: overlay.live.scene ?? null,
       vars: overlay.live.vars ?? {},
       clocks: overlay.live.clocks ?? {},
+      events: overlay.live.events ?? {},
       scenes: core.padOrder(overlay, "scene").map((id) => ({ id, name: sceneById.get(id).name, pad: padOf(sceneById.get(id)) })),
       layers: core.padOrder(overlay, "layer").map((id) => {
         const layer = layerById.get(id);
@@ -250,7 +270,7 @@ export function createOverlays({ db, save, historyDir = null }) {
 
   async function apply(overlay, cmd) {
     if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
-    const result = cmd?.cmd === "var" || cmd?.cmd === "clock" ? anim.applyLiveCommand(overlay, cmd, Date.now()) : core.applyCommand(overlay, cmd, Date.now());
+    const result = cmd?.cmd === "var" || cmd?.cmd === "clock" || cmd?.cmd === "event" ? anim.applyLiveCommand(overlay, cmd, Date.now()) : core.applyCommand(overlay, cmd, Date.now());
     if (!result.ok) return result;
     overlay.rev = (overlay.rev ?? 0) + 1;
     await save();
@@ -378,7 +398,7 @@ export function createOverlays({ db, save, historyDir = null }) {
     return overlay.layers.map((layer) => ({ layerId: layer.id, windows: core.timeline(layer, overlay.live.layers[layer.id], from, to) }));
   }
 
-  return { report, byKey, mediaIdsOf, sponsorIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
+  return { report, byKey, mediaIdsOf, sponsorIdsOf, animationIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
     /** Stopping the server: close the sockets without recording them as outputs leaving, and wait for the history to be written. */
     shutdown: async () => {
       closing = true;

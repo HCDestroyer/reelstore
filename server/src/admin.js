@@ -27,6 +27,8 @@ import {
 } from "./model.js";
 import { hashPassword, passwordProblem, verifyPassword } from "./passwords.js";
 import { defaultLayer, OVERLAY_FORMATS, parseOverlay, parseSponsor } from "./overlay-model.js";
+import { parseAnimationDoc } from "./animation-model.js";
+import { GALLERY } from "./animation-gallery.js";
 import { newCtlKey, newOutKey } from "./overlays.js";
 
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
@@ -191,6 +193,13 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
   }
 
   /** Re-checks a carousel body: playlists may only use media the editor can see (or that were already in it). */
+  const animationView = (actor, a) => ({
+    ...a,
+    ownerName: ownerName(a.ownerId),
+    mine: a.ownerId === actor.id,
+    canManage: canManage(actor, a),
+  });
+
   const sponsorView = (actor, s) => ({
     ...s,
     ownerName: ownerName(s.ownerId),
@@ -224,7 +233,9 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
       for (const id of overlays.sponsorIdsOf(existing)) sponsorIds.add(id);
     }
     // A sponsor's logos are usable through the sponsor even if the editor cannot see the files themselves.
-    return { mediaTypes, sponsorIds };
+    const animations = new Map(db.animations.filter((a) => canSee(actor, a)).map((a) => [a.id, a]));
+    if (existing) for (const id of overlays.animationIdsOf(existing)) { const a = db.animations.find((x) => x.id === id); if (a) animations.set(id, a); }
+    return { mediaTypes, sponsorIds, animations };
   }
 
   /**
@@ -233,7 +244,7 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
    */
   function overlayCopyBody(actor, source, name) {
     const ctx = overlayContext(actor);
-    const usable = (c) => !c || c.type === "text" || (c.type === "media" && ctx.mediaTypes.has(c.mediaId)) || (c.type === "sponsor" && ctx.sponsorIds.has(c.sponsorId));
+    const usable = (c) => !c || c.type === "text" || (c.type === "media" && ctx.mediaTypes.has(c.mediaId)) || (c.type === "sponsor" && ctx.sponsorIds.has(c.sponsorId)) || (c.type === "animation" && ctx.animations.has(c.animationId));
     const body = structuredClone({ name, canvas: source.canvas, layers: source.layers, scenes: source.scenes, controlOrder: source.controlOrder });
     let dropped = 0;
     for (const layer of body.layers) {
@@ -689,6 +700,64 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
         db.removeSponsor(id);
         await commit();
         return noContent();
+      }
+    }
+
+    if (collection === "animations") {
+      // The ready-made ones: anyone signed in may read them; "Usar" copies one into their own list (POST { galleryId }).
+      if (id === "gallery" && method === "GET") return sendJson(res, 200, GALLERY);
+      if (!id && method === "GET") return sendJson(res, 200, db.animations.filter((x) => canSee(actor, x)).map((x) => animationView(actor, x)));
+      if (!id && method === "POST") {
+        const body = await readJson(req);
+        let source = body;
+        if (typeof body?.galleryId === "string") {
+          const found = GALLERY.find((g) => g.galleryId === body.galleryId);
+          if (!found) throw new HttpError(404, "gallery animation not found");
+          source = { ...found, ...(typeof body.name === "string" && body.name.trim() ? { name: body.name } : {}) };
+        }
+        const animation = {
+          id: Db.newId(),
+          ownerId: actor.id,
+          groupIds: parseShare(body?.groupIds, shareableGroupIds(db, actor)) ?? [],
+          ...parseAnimationDoc(source),
+          rev: 1,
+          createdAt: new Date().toISOString(),
+        };
+        db.animations.push(animation);
+        await commit();
+        return sendJson(res, 201, animationView(actor, animation));
+      }
+      const animation = id ? db.animations.find((x) => x.id === id) : undefined;
+      if (id && (!animation || !canSee(actor, animation))) throw new HttpError(404, "animation not found");
+      if (id && !sub && method === "GET") return sendJson(res, 200, animationView(actor, animation));
+      if (id && !sub && method === "PUT") {
+        const body = await readJson(req);
+        const fields = parseAnimationDoc(body);
+        let groupIds = animation.groupIds;
+        const requested = parseShare(body?.groupIds, canManage(actor, animation) ? shareableGroupIds(db, actor) : new Set(animation.groupIds));
+        if (requested !== undefined) {
+          if (!canManage(actor, animation)) {
+            if (!sameSet(requested, animation.groupIds)) throw new HttpError(403, "only the owner can change who an animation is shared with");
+          } else {
+            groupIds = mergeShare(actor, animation.groupIds, requested);
+          }
+        }
+        Object.assign(animation, fields, { groupIds, rev: (animation.rev ?? 0) + 1 });
+        for (const overlay of db.overlays) if (overlays.animationIdsOf(overlay).has(animation.id)) overlay.rev = (overlay.rev ?? 0) + 1;
+        await commit();
+        return sendJson(res, 200, animationView(actor, animation));
+      }
+      if (id && !sub && method === "DELETE") {
+        if (!canManage(actor, animation)) throw new HttpError(403, "only the owner can delete this animation");
+        db.removeAnimation(id);
+        await commit();
+        return noContent();
+      }
+      if (id && sub === "duplicate" && method === "POST") {
+        const copy = { ...structuredClone(animation), id: Db.newId(), ownerId: actor.id, groupIds: [], name: `${animation.name} (copia)`.slice(0, 80), rev: 1, createdAt: new Date().toISOString() };
+        db.animations.push(copy);
+        await commit();
+        return sendJson(res, 201, animationView(actor, copy));
       }
     }
 

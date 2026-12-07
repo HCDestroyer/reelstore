@@ -1,0 +1,174 @@
+/*
+ * Draws an animation of the library inside a zone of the output page (design/animations-plan.md, phase 2). ES2015, no libraries: it runs inside the
+ * browsers of streaming apps. The engine that says what a motion looks like at a moment is OverlayAnim (anim.js); this file only turns that into DOM.
+ *
+ *   var inst = AnimDraw.mount(zoneEl, content, zone, provider);   provider() -> { vars, clocks, events, now }
+ *   inst.start();            the layer was shown: play "in", then "loop"
+ *   inst.leave() -> ms       the layer is going away: play "out"; returns how long it takes
+ *   inst.destroy();
+ *
+ * Texts are drawn with textContent only. Animations start when THIS page shows the layer (a few hundred ms of difference between two outputs is
+ * invisible for an entrance); what they show (variables, clocks) always comes from the server's state, so every output agrees on that.
+ */
+(function () {
+  "use strict";
+  var FONTS = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, Consolas, monospace" };
+  var live = [];
+  var raf = null;
+
+  function now() { return Date.now(); }
+
+  function schedule() {
+    if (raf !== null || !live.length) return;
+    var run = function () {
+      raf = null;
+      for (var i = 0; i < live.length; i++) live[i].frame();
+      if (live.length) raf = window.requestAnimationFrame ? window.requestAnimationFrame(run) : setTimeout(run, 40);
+    };
+    raf = window.requestAnimationFrame ? window.requestAnimationFrame(run) : setTimeout(run, 40);
+  }
+
+  function mount(zoneEl, content, zone, provider) {
+    var A = window.OverlayAnim;
+    var els = {};
+    var texts = [];
+    var motions = content.motions || {};
+    var inst = { destroyed: false, startedAt: null, outAt: null, active: {}, lastVars: null, seenEvents: null, height: 0 };
+
+    zoneEl.style.overflow = "visible";
+    for (var i = 0; i < content.elements.length; i++) {
+      var d = content.elements[i];
+      var e = document.createElement("div");
+      var s = e.style;
+      s.position = "absolute";
+      s.left = d.x + "%";
+      s.top = d.y + "%";
+      s.width = d.w + "%";
+      s.height = d.h + "%";
+      s.boxSizing = "border-box";
+      if (d.bg) s.background = d.bg;
+      if (d.radius) s.borderRadius = d.radius + "%";
+      s.opacity = String(d.opacity);
+      s.willChange = "transform, opacity";
+      if (d.type === "text") {
+        s.display = "flex";
+        s.alignItems = "center";
+        s.justifyContent = d.style.align === "left" ? "flex-start" : d.style.align === "right" ? "flex-end" : "center";
+        s.color = d.style.color;
+        s.fontWeight = d.style.weight;
+        s.fontStyle = d.style.italic ? "italic" : "normal";
+        s.fontFamily = FONTS[d.style.font] || FONTS.sans;
+        s.whiteSpace = "nowrap";
+        s.overflow = "hidden";
+        s.lineHeight = "1.1";
+        e.__size = d.style.size;
+        e.__tpl = d.text;
+        texts.push(e);
+      }
+      e.__base = d.opacity;
+      els[d.id] = e;
+      zoneEl.appendChild(e);
+    }
+    // Before the layer is shown nothing may flash on its own: the entrance sets the first picture.
+    inst.hideAll = function (on) { for (var id in els) els[id].style.visibility = on ? "hidden" : ""; };
+    inst.hideAll(true);
+
+    function vars() {
+      var p = provider();
+      var out = {};
+      for (var k in p.vars) out[k] = p.vars[k];
+      for (var q in content.params) out[q] = content.params[q];
+      return { vars: out, clocks: p.clocks || {}, events: p.events || {}, now: p.now };
+    }
+
+    function play(name) {
+      if (motions.events && motions.events[name]) inst.active[name] = now();
+    }
+
+    // The values of every element at this moment: the entrance (held at its end), the loop over it, a way out over everything, events over all.
+    function values(t) {
+      var v = {};
+      var merge = function (sampled) {
+        for (var id in sampled) { if (!v[id]) v[id] = {}; for (var prop in sampled[id]) v[id][prop] = sampled[id][prop]; }
+      };
+      if (inst.startedAt !== null) {
+        if (motions["in"]) { var ph = A.playhead(motions["in"], inst.startedAt, t, false); merge(A.sampleAnimation(motions["in"], ph.t)); }
+        var inEnd = inst.startedAt + (motions["in"] ? motions["in"].durationMs : 0);
+        if (motions.loop && t >= inEnd && inst.outAt === null) merge(A.sampleAnimation(motions.loop, A.playhead(motions.loop, inEnd, t, true).t));
+        for (var name in inst.active) {
+          var evPh = A.playhead(motions.events[name], inst.active[name], t, false);
+          if (evPh.done) delete inst.active[name];
+          else merge(A.sampleAnimation(motions.events[name], evPh.t));
+        }
+        if (inst.outAt !== null && motions.out) merge(A.sampleAnimation(motions.out, A.playhead(motions.out, inst.outAt, t, false).t));
+      }
+      return v;
+    }
+
+    inst.frame = function () {
+      if (inst.destroyed) return;
+      var p = vars();
+      // texts follow the variables and the clocks
+      for (var i = 0; i < texts.length; i++) {
+        var shown = A.renderText(texts[i].__tpl, p.vars, p.clocks, p.now);
+        if (texts[i].textContent !== shown) texts[i].textContent = shown;
+      }
+      // a text's size is a percent of the zone's height (in pixels, so it needs no newer CSS than the old browsers have)
+      var h = zoneEl.clientHeight;
+      if (h !== inst.height) {
+        inst.height = h;
+        for (var j = 0; j < texts.length; j++) texts[j].style.fontSize = (texts[j].__size / 100) * h + "px";
+      }
+      // events: a rule fires when a variable changes; a button of the control fires a named one
+      if (inst.lastVars !== null && content.rules) {
+        var fired = A.eventsFor(content.rules, inst.lastVars, p.vars);
+        for (var f = 0; f < fired.length; f++) play(fired[f]);
+      }
+      inst.lastVars = p.vars;
+      var counters = p.events;
+      if (inst.seenEvents === null) {
+        inst.seenEvents = {};
+        for (var n0 in counters) inst.seenEvents[n0] = counters[n0].n;
+      } else {
+        for (var n1 in counters) {
+          var seen = inst.seenEvents[n1] || 0;
+          if (counters[n1].n > seen) { inst.seenEvents[n1] = counters[n1].n; if (p.now - counters[n1].at < 10000) play(n1); }
+        }
+      }
+      var vals = values(now());
+      for (var id in els) {
+        var css = A.cssOf(vals[id]);
+        els[id].style.transform = css.transform;
+        els[id].style.opacity = String(els[id].__base * (css.opacity === null ? 1 : css.opacity));
+        els[id].style.filter = css.blur ? "blur(" + css.blur + "px)" : "";
+      }
+    };
+
+    inst.start = function () {
+      inst.startedAt = now();
+      inst.outAt = null;
+      inst.active = {};
+      inst.hideAll(false);
+      inst.frame();
+    };
+
+    inst.leave = function () {
+      if (inst.startedAt === null || inst.outAt !== null) return motions.out ? motions.out.durationMs : 0;
+      inst.outAt = now();
+      return motions.out ? motions.out.durationMs : 0;
+    };
+
+    inst.destroy = function () {
+      inst.destroyed = true;
+      var k = live.indexOf(inst);
+      if (k >= 0) live.splice(k, 1);
+      for (var id in els) if (els[id].parentNode) els[id].parentNode.removeChild(els[id]);
+    };
+
+    live.push(inst);
+    schedule();
+    return inst;
+  }
+
+  window.AnimDraw = { mount: mount };
+})();

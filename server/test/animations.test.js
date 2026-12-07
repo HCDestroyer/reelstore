@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../src/app.js";
+import { parseAnimationDoc } from "../src/animation-model.js";
+import { GALLERY } from "../src/animation-gallery.js";
+
+const STATIC = "static-admin-token";
+let dir, app, base, root;
+
+const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+const api = async (token, path, method = "GET", body) => {
+  const res = await fetch(`${base}/api/admin/${path}`, { method, headers: { ...bearer(token), ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
+};
+const login = async (username, password) => (await (await fetch(`${base}/api/admin/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) })).json()).token;
+const newUser = async (username) => {
+  const created = await api(root, "users", "POST", { username, name: username, role: "user", password: `password-${username}` });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  return { id: created.body.id, token: await login(username, `password-${username}`) };
+};
+const getJson = async (path) => {
+  const res = await fetch(`${base}${path}`);
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "reelstore-anim-"));
+  app = await createApp({ dataDir: dir, adminToken: STATIC, adminUser: "root", adminPassword: "root password", playerToken: "player" });
+  const { port } = await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${port}`;
+  root = await login("root", "root password");
+});
+afterEach(async () => {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const simple = (extra = {}) => ({
+  name: "Mi etiqueta",
+  category: "logo",
+  elements: [{ id: "a", type: "box", x: 0, y: 0, w: 100, h: 100, bg: "#ff0000" }, { id: "t", type: "text", x: 0, y: 0, w: 100, h: 100, text: "{{p.texto}}" }],
+  motions: { in: { durationMs: 500, tracks: [{ el: "a", prop: "opacity", keys: [{ t: 0, v: 0 }, { t: 500, v: 1 }] }] }, events: { gol: { durationMs: 300, tracks: [{ el: "t", prop: "scale", keys: [{ t: 0, v: 1 }, { t: 150, v: 1.4 }, { t: 300, v: 1 }] }] } } },
+  rules: [{ var: "local.goles", when: "increase", event: "gol" }],
+  params: [{ id: "texto", label: "Texto", type: "text", default: "HOLA" }],
+  controls: [{ id: "c1", label: "Gol", kind: "add", var: "local.goles", delta: 1 }, { id: "c2", label: "Animar", kind: "event", event: "gol" }],
+  ...extra,
+});
+
+test("every animation of the gallery is valid and stays valid after a round trip", () => {
+  assert.ok(GALLERY.length >= 3);
+  const ids = new Set();
+  for (const g of GALLERY) {
+    assert.ok(!ids.has(g.galleryId), "unique gallery ids");
+    ids.add(g.galleryId);
+    const once = parseAnimationDoc(g);
+    assert.deepEqual(parseAnimationDoc(once), once, g.galleryId);
+  }
+});
+
+test("the gallery is readable by any user, and 'use' copies it into their own list", async () => {
+  const ana = await newUser("ana");
+  const gallery = await api(ana.token, "animations/gallery");
+  assert.equal(gallery.status, 200);
+  assert.ok(gallery.body.length >= 3);
+  const made = await api(ana.token, "animations", "POST", { galleryId: "marcador-barra", name: "Mi marcador" });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.body.name, "Mi marcador");
+  assert.equal(made.body.ownerId, ana.id);
+  assert.equal(made.body.canManage, true);
+  assert.equal((await api(ana.token, "animations", "POST", { galleryId: "nope" })).status, 404);
+  assert.equal((await api(ana.token, "animations")).body.length, 1);
+});
+
+test("create, read, change, copy and delete an animation", async () => {
+  const made = await api(root, "animations", "POST", simple());
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.id;
+  assert.equal((await api(root, `animations/${id}`)).body.params[0].default, "HOLA");
+  const changed = await api(root, `animations/${id}`, "PUT", simple({ name: "Otro nombre" }));
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.rev, 2, "the revision goes up");
+  const copy = await api(root, `animations/${id}/duplicate`, "POST");
+  assert.equal(copy.status, 201);
+  assert.match(copy.body.name, /copia/);
+  assert.notEqual(copy.body.id, id);
+  assert.equal((await api(root, `animations/${id}`, "DELETE")).status, 204);
+  assert.equal((await api(root, `animations/${id}`)).status, 404);
+});
+
+test("what is stored is validated: limits, unknown tracks, rules and controls that point at nothing, hostile names", async () => {
+  const bad = async (mut, pattern) => {
+    const r = await api(root, "animations", "POST", mut(simple()));
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.match(r.body.error, pattern);
+  };
+  await bad((a) => ({ ...a, name: "" }), /name/);
+  await bad((a) => ({ ...a, category: "x" }), /category/);
+  await bad((a) => ({ ...a, weight: "huge" }), /weight/);
+  await bad((a) => ({ ...a, elements: [...a.elements, { ...a.elements[0] }] }), /repeated/);
+  await bad((a) => { a.elements[0].type = "iframe"; return a; }, /type/);
+  await bad((a) => { a.elements[0].bg = "red"; return a; }, /colour/);
+  await bad((a) => { a.elements = new Array(41).fill(0).map((_, i) => ({ id: `e${i}`, type: "box", x: 0, y: 0, w: 1, h: 1 })); return a; }, /elements/);
+  await bad((a) => { a.motions.in.tracks[0].el = "ghost"; return a; }, /does not exist/);
+  await bad((a) => { a.motions.in.tracks[0].prop = "background"; return a; }, /property/);
+  await bad((a) => { a.motions.events.__proto__ = a.motions.events.gol; return { ...a, motions: { ...a.motions, events: JSON.parse('{"__proto__": {"durationMs": 1, "tracks": []}}') } }; }, /event name/);
+  await bad((a) => { a.rules[0].event = "nope"; return a; }, /events/);
+  await bad((a) => { a.rules[0].var = "a b"; return a; }, /var/);
+  await bad((a) => { a.controls[0].var = "constructor"; return a; }, /var/);
+  await bad((a) => { a.controls[1].event = "nope"; return a; }, /events/);
+  await bad((a) => { a.controls[0].kind = "run"; return a; }, /kind/);
+  await bad((a) => { a.params[0].default = "x".repeat(101); return a; }, /default/);
+  await bad((a) => { a.params[0].type = "file"; return a; }, /type/);
+  await bad((a) => { a.elements[1].text = "x".repeat(201); return a; }, /text/);
+});
+
+test("another user cannot see, change, delete or copy an animation that is not shared with them; a group can", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const mine = (await api(ana.token, "animations", "POST", simple())).body;
+  assert.deepEqual((await api(bob.token, "animations")).body, [], "not in the list");
+  for (const [method, path, body] of [["GET", `animations/${mine.id}`], ["PUT", `animations/${mine.id}`, simple()], ["DELETE", `animations/${mine.id}`], ["POST", `animations/${mine.id}/duplicate`]]) {
+    assert.equal((await api(bob.token, path, method, body)).status, 404, `${method} ${path}`);
+  }
+  assert.equal((await api(root, `animations/${mine.id}`)).status, 200, "an administrator sees everything");
+
+  const group = (await api(root, "groups", "POST", { name: "Tienda", memberIds: [ana.id, bob.id] })).body;
+  assert.equal((await api(ana.token, `animations/${mine.id}`, "PUT", simple({ groupIds: [group.id] }))).status, 200);
+  assert.equal((await api(bob.token, `animations/${mine.id}`)).status, 200, "shared with the group");
+  assert.equal((await api(bob.token, `animations/${mine.id}`, "DELETE")).status, 403, "a member cannot delete it");
+  assert.equal((await api(bob.token, `animations/${mine.id}`, "PUT", simple({ groupIds: [] }))).status, 403, "a member cannot un-share it");
+  assert.equal((await api(bob.token, `animations/${mine.id}`, "PUT", simple({ groupIds: [group.id], name: "Editada por Bob" }))).status, 200, "a member may edit it");
+  assert.equal((await api(bob.token, `animations/${mine.id}/duplicate`, "POST")).body.ownerId, bob.id, "a copy belongs to who copies it");
+});
+
+const overlayWith = (animationId, params) => ({
+  name: "Partido",
+  layers: [{ id: "L", name: "L", format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 40, h: 20, content: { type: "animation", animationId, params } }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 } }],
+});
+
+test("an animation in an overlay zone: the output state carries its design and parameters (defaults filled in), nothing private", async () => {
+  const a = (await api(root, "animations", "POST", simple())).body;
+  const o = await api(root, "overlays", "POST", overlayWith(a.id, { texto: "GOL", nope: "ignored" }));
+  assert.equal(o.status, 201, JSON.stringify(o.body));
+  assert.deepEqual(o.body.layers[0].zones[0].content.params, { texto: "GOL" }, "unknown parameters are dropped");
+  const out = (await getJson(`/o/${o.body.outKey}/state`)).body;
+  const content = out.layers[0].slides[0].contents.z;
+  assert.equal(content.type, "animation");
+  assert.deepEqual(content.params, { "p.texto": "GOL" });
+  assert.equal(content.elements.length, 2);
+  assert.ok(content.motions.events.gol);
+  assert.equal(JSON.stringify(out).includes(root), false);
+  assert.equal(content.ownerId, undefined, "no owner in the output");
+  // changing the animation redraws the overlay
+  const rev = out.rev;
+  await api(root, `animations/${a.id}`, "PUT", simple({ name: "Otro" }));
+  assert.ok((await getJson(`/o/${o.body.outKey}/state`)).body.rev > rev, "the overlay revision goes up when its animation changes");
+  // an unset parameter takes the default
+  const o2 = await api(root, "overlays", "POST", overlayWith(a.id, {}));
+  assert.deepEqual((await getJson(`/o/${o2.body.outKey}/state`)).body.layers[0].slides[0].contents.z.params, { "p.texto": "HOLA" });
+});
+
+test("an overlay can only use animations its editor can see, and deleting an animation empties the zones that used it", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const secret = (await api(ana.token, "animations", "POST", simple())).body;
+  const refused = await api(bob.token, "overlays", "POST", overlayWith(secret.id, {}));
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /animation/);
+  const o = await api(ana.token, "overlays", "POST", overlayWith(secret.id, {}));
+  assert.equal(o.status, 201);
+  // a copy of the overlay by someone who cannot see the animation drops it instead of keeping a window onto it
+  const group = (await api(root, "groups", "POST", { name: "G", memberIds: [ana.id, bob.id] })).body;
+  await api(ana.token, `overlays/${o.body.id}`, "PUT", { ...overlayWith(secret.id, {}), groupIds: [group.id] });
+  const copy = await api(bob.token, `overlays/${o.body.id}/duplicate`, "POST", {});
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  assert.equal(copy.body.layers[0].zones[0].content, null);
+  assert.equal(copy.body.droppedContent, 1);
+  // deleting
+  assert.equal((await api(ana.token, `animations/${secret.id}`, "DELETE")).status, 204);
+  assert.equal((await api(ana.token, `overlays/${o.body.id}`)).body.layers[0].zones[0].content, null);
+});

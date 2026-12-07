@@ -23,6 +23,7 @@ export class Db {
     this.tokens = [];
     this.sponsors = [];
     this.overlays = [];
+    this.animations = [];
     this.#queue = Promise.resolve();
   }
   #queue;
@@ -31,7 +32,7 @@ export class Db {
     await mkdir(this.mediaDir, { recursive: true });
     try {
       const data = JSON.parse(await readFile(this.file, "utf8"));
-      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens", "sponsors", "overlays"]) {
+      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens", "sponsors", "overlays", "animations"]) {
         this[key] = Array.isArray(data[key]) ? data[key] : [];
       }
     } catch (error) {
@@ -60,7 +61,7 @@ export class Db {
       c.groupIds ??= [];
     }
     for (const t of this.tokens) t.ownerId ??= ownerId;
-    for (const r of [...this.sponsors, ...this.overlays]) {
+    for (const r of [...this.sponsors, ...this.overlays, ...this.animations]) {
       r.ownerId ??= ownerId;
       r.groupIds ??= [];
     }
@@ -78,6 +79,7 @@ export class Db {
         tokens: this.tokens,
         sponsors: this.sponsors,
         overlays: this.overlays,
+        animations: this.animations,
       },
       null,
       2,
@@ -156,6 +158,15 @@ export class Db {
     return removed;
   }
 
+  /** Removes an animation; the zones that used it become empty. */
+  removeAnimation(id) {
+    const index = this.animations.findIndex((a) => a.id === id);
+    if (index < 0) return null;
+    const [removed] = this.animations.splice(index, 1);
+    for (const overlay of this.overlays) this.#clearContent(overlay, (c) => c?.type === "animation" && c.animationId === id);
+    return removed;
+  }
+
   /** Removes a screen token, and the mentions of it in streams' priority targets. */
   removeToken(id) {
     const index = this.tokens.findIndex((t) => t.id === id);
@@ -179,7 +190,7 @@ export class Db {
     const index = this.groups.findIndex((g) => g.id === id);
     if (index < 0) return null;
     const [removed] = this.groups.splice(index, 1);
-    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.sponsors, ...this.overlays]) r.groupIds = r.groupIds.filter((g) => g !== id);
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.sponsors, ...this.overlays, ...this.animations]) r.groupIds = r.groupIds.filter((g) => g !== id);
     return removed;
   }
 
@@ -197,7 +208,7 @@ export class Db {
     const index = this.users.findIndex((u) => u.id === id);
     if (index < 0) return null;
     const [removed] = this.users.splice(index, 1);
-    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories, ...this.sponsors, ...this.overlays]) if (r.ownerId === id) r.ownerId = successorId;
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories, ...this.sponsors, ...this.overlays, ...this.animations]) if (r.ownerId === id) r.ownerId = successorId;
     for (const g of this.groups) g.memberIds = g.memberIds.filter((m) => m !== id);
     return removed;
   }

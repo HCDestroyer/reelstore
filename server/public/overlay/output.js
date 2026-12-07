@@ -147,12 +147,13 @@
       el.appendChild(z);
     }
     stage.appendChild(el);
-    return { id: def.id, def: def, key: layoutKey(def), el: el, zoneEls: zoneEls, shown: false, slide: null, suppress: null, hideTimer: null, rendered: null };
+    return { id: def.id, def: def, key: layoutKey(def), el: el, zoneEls: zoneEls, shown: false, slide: null, suppress: null, hideTimer: null, rendered: null, anims: [] };
   }
 
   function destroyLayer(rt) {
     clearTimeout(rt.hideTimer);
     stopMedia(rt);
+    destroyAnims(rt);
     if (rt.el.parentNode) rt.el.parentNode.removeChild(rt.el);
   }
 
@@ -250,9 +251,20 @@
   }
 
   /** Puts the content of slide `idx` in the zones (hidden or not): images, videos (loaded, paused) and texts. */
+  function animProvider() {
+    return { vars: view.vars || {}, clocks: view.clocks || {}, events: view.events || {}, now: serverNow() };
+  }
+
+  function destroyAnims(rt) {
+    var list = rt.anims || [];
+    for (var i = 0; i < list.length; i++) list[i].destroy();
+    rt.anims = [];
+  }
+
   function renderSlide(rt, idx) {
     if (rt.rendered === idx) return;
     stopMedia(rt);
+    destroyAnims(rt);
     rt.tplEls = [];
     var slide = rt.def.slides[idx];
     for (var i = 0; i < rt.def.zones.length; i++) {
@@ -261,7 +273,9 @@
       while (el.firstChild) el.removeChild(el.firstChild);
       var content = slide.contents[zone.id];
       if (!content) continue;
-      if (content.type === "text") {
+      if (content.type === "animation") {
+        if (window.AnimDraw && window.OverlayAnim) rt.anims.push(window.AnimDraw.mount(el, content, zone, animProvider));
+      } else if (content.type === "text") {
         // A text may carry {{variables}} and {{clock}}: the tick keeps it up to date. Always textContent, never innerHTML.
         if (content.text.indexOf("{{") >= 0 && window.OverlayAnim) {
           el.__tpl = content.text;
@@ -450,6 +464,8 @@
     rt.shown = true;
     rt.slide = idx;
     playVideos(rt);
+    var anims = rt.anims || [];
+    for (var ai = 0; ai < anims.length; ai++) anims[ai].start();
   }
 
   function hide(rt) {
@@ -460,12 +476,17 @@
     el.style.opacity = "0";
     el.style.transform = transformOf(t.type);
     rt.shown = false;
+    // An animation plays its own way out; the layer stays until it has ended.
+    var leaveMs = 0;
+    var anims = rt.anims || [];
+    for (var ai = 0; ai < anims.length; ai++) leaveMs = Math.max(leaveMs, anims[ai].leave());
     clearTimeout(rt.hideTimer);
     rt.hideTimer = setTimeout(function () {
       el.style.visibility = "hidden";
       rt.rendered = null;
       stopMedia(rt);
-    }, (t.type === "none" ? 0 : t.durationMs) + 60);
+      destroyAnims(rt);
+    }, Math.max(t.type === "none" ? 0 : t.durationMs, leaveMs) + 60);
   }
 
   // ----------------------------------------------------------------------------------------------------------- loop

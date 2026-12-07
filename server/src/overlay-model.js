@@ -10,7 +10,7 @@ import { ValidationError } from "./model.js";
  */
 
 export const OVERLAY_FORMATS = ["recurring-logo", "bottom-banner", "l-frame", "spot", "segment-sponsor", "sponsor-break", "thanks", "custom"];
-export const ZONE_ROLES = ["box", "image", "video", "text", "window"];
+export const ZONE_ROLES = ["box", "image", "video", "text", "window", "animation"];
 export const TIMING_MODES = ["always", "cycle", "recurring", "manual"];
 export const OVERLAY_TRANSITIONS = ["none", "fade", "slide-left", "slide-right", "slide-up", "slide-down", "zoom"];
 export const TEXT_FONTS = ["sans", "serif", "mono"];
@@ -94,6 +94,12 @@ function parseContent(raw, role, ctx, label) {
     if (typeof raw.text !== "string" || raw.text.length > MAX_TEXT) fail(`${label}.text must be a string of at most ${MAX_TEXT} characters`);
     return { type: "text", text: raw.text };
   }
+  if (role === "animation") {
+    if (raw.type !== "animation") fail(`${label}.type must be "animation" for an animation zone`);
+    const def = typeof raw.animationId === "string" ? ctx.animations?.get(raw.animationId) : undefined;
+    if (!def) fail(`${label}.animationId does not match any animation you can use`);
+    return { type: "animation", animationId: raw.animationId, params: parseAnimationParams(raw.params, def.params, `${label}.params`) };
+  }
   if (role === "image" && raw.type === "sponsor") {
     if (typeof raw.sponsorId !== "string" || !ctx.sponsorIds.has(raw.sponsorId)) fail(`${label}.sponsorId does not match any sponsor you can use`);
     const content = { type: "sponsor", sponsorId: raw.sponsorId };
@@ -108,7 +114,24 @@ function parseContent(raw, role, ctx, label) {
   return fail(`${label} is not valid for a ${role} zone`);
 }
 
-function parseTextStyle(raw, label) {
+/** What a person filled in for an animation's parameters: only the ones it declares, each of the right kind. */
+function parseAnimationParams(raw, declared, label) {
+  const given = raw === undefined || raw === null ? {} : raw;
+  if (typeof given !== "object" || Array.isArray(given)) fail(`${label} must be an object`);
+  const out = {};
+  for (const param of declared) {
+    if (!Object.hasOwn(given, param.id)) continue;
+    const value = given[param.id];
+    if (param.type === "text") {
+      if (typeof value !== "string" || value.length > 100) fail(`${label}.${param.id} must be a text of at most 100 characters`);
+      out[param.id] = value;
+    } else if (param.type === "color") out[param.id] = color(value, `${label}.${param.id}`) ?? fail(`${label}.${param.id} is required`);
+    else out[param.id] = number(value, `${label}.${param.id}`, -100000, 100000);
+  }
+  return out;
+}
+
+function parseTextStyle(raw, label, maxSize = 40) {
   const style = raw === undefined ? {} : raw;
   if (typeof style !== "object" || style === null) fail(`${label} must be an object`);
   const font = style.font ?? "sans";
@@ -117,7 +140,7 @@ function parseTextStyle(raw, label) {
   if (!["left", "center", "right"].includes(align)) fail(`${label}.align must be left, center or right`);
   return {
     color: color(style.color ?? "#ffffff", `${label}.color`),
-    size: number(style.size ?? 4, `${label}.size`, 0.5, 40), // percent of the canvas height
+    size: number(style.size ?? 4, `${label}.size`, 0.5, maxSize), // percent of the canvas height (of the zone's height in an animation)
     weight: style.weight === "bold" ? "bold" : "normal",
     italic: style.italic === true,
     align,
@@ -416,3 +439,6 @@ export function defaultLayer(format) {
   const base = make();
   return { id: newId(), format, ...base };
 }
+
+/** The small validators, shared with the animation model (same messages, same limits). */
+export const check = { fail, nameOf, number, integer, color, idOf, newId, parseTextStyle };

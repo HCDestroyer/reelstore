@@ -361,7 +361,21 @@ The same `app/` build also runs in a desktop browser (useful for development and
   `cid` dedupe and throttle apply; names are `[A-Za-z0-9_.-]{1,40}` and not `__proto__`/`constructor`...; a score never goes below 0). Both views carry `vars` and `clocks`; the output page redraws any text zone containing
   `{{...}}` on every tick (`rt.tplEls` in `output.js`, `textContent` only), so a running clock needs no messages. An unset variable or a clock nobody configured draws as empty. The output link cannot write.
   Tests: `overlays.test.js` (API, limits, restart) and section 8 of `server/e2e/overlay.e2e.cjs` (Chromium: markup in a variable stays text, the clock counts and stops).
-- **Not done / not verified**: animations (tracks) are not drawn by any page yet; the control page has no buttons for variables/clocks; no OBS/Camerafi/PRISM/Switcher check.
+- **The animation library (phase 2a/2b, server + output page)**: `db.animations` (owner, `groupIds`, `rev`; same `canSee`/`canManage` as everything else, a member of a shared one may edit it but not un-share or delete it),
+  `server/src/animation-model.js` (`parseAnimationDoc`: elements box|text in percent of the zone, text `size` = percent of the ZONE's height, motions `in|out|loop|events{}` checked with `validateAnimation` and
+  their tracks must point at existing elements, `rules` var->event, `params` text|color|number with defaults, `controls` add|event|clock; names `[A-Za-z0-9_.-]`, never `__proto__`...; limits 40 elements, 12 events, 12 rules,
+  20 params, 16 controls), `server/src/animation-gallery.js` (3 ready-made ones: marcador-barra, tercio-barra, etiqueta-pulso; a test round-trips each through the parser). API `GET|POST /api/admin/animations`,
+  `GET /animations/gallery`, `POST { galleryId, name? }` copies one into the caller's list, `GET|PUT|DELETE /animations/<id>`, `POST /animations/<id>/duplicate`. Editing one bumps the `rev` of every overlay that uses it.
+  An overlay zone has role `animation` with content `{ type: "animation", animationId, params }` (`parseAnimationParams` keeps only declared params of the right kind); an editor may only use animations they can see
+  **or that were already in the overlay**; `duplicate` drops one the copier cannot see (counts in `droppedContent`); deleting an animation empties the zones (`Db.removeAnimation`).
+- **Output page**: `outputView` resolves the content to `{ type: "animation", rev, weight, elements, motions, rules, params: { "p.<id>": value } }` (no owner, no keys). `public/overlay/anim-draw.js` (`AnimDraw.mount`, served as
+  `/o/assets/anim-draw.js`) builds the elements, redraws texts from `{{...}}` every frame (params as `p.<id>` merged over the live variables), plays `in` when the layer is shown (then `loop`), `out` when it is hidden
+  (the layer waits for it), rules from changes of variables, and named events: `{ cmd: "event", name }` bumps `live.events[name] = { n, at }`, a page plays it when `n` grows and it is under 10 s old, so an output that
+  connects later does not replay old ones. Motions start when THIS page shows the layer (a few hundred ms apart between outputs); what they show always comes from the server state.
+  Tests: `server/test/animations.test.js` (permissions with a second user - mutate `canSee` to see them fail - validation, gallery, overlays), section 9 of `server/e2e/overlay.e2e.cjs` (Chromium: the elements, parameters,
+  score, entrance, the goal rule enlarging the score and going back, a named event, a late output not replaying; mutate the rule loop in `anim-draw.js` to see it fail).
+- **Not done / not verified**: the panel (Animaciones section, picker in the overlay, editor), control buttons for the animation's `controls`, the preview mode of the designer with animations, scoreboards/teams/lower-thirds
+  galleries beyond the 3 starters; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
 ## Screens, tokens and playlists
 
