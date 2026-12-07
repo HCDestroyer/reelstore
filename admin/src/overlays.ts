@@ -22,23 +22,27 @@ export function toOverlayDraft(o: Overlay): OverlayDraft {
 
 export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
-/** Moves a zone by (dx, dy) percent, snapped, and keeps it inside the canvas. */
+/** How far a zone may stick out of the canvas: one canvas away on each side, and always with a bit of it inside (an animation flush against an edge). */
+export const EDGE_MIN = -100;
+export const EDGE_MAX = 200;
+
+/** Moves a zone by (dx, dy) percent, snapped; it may leave the canvas but keeps at least MIN_ZONE of itself inside. */
 export function dragZone(zone: OverlayZone, dx: number, dy: number, step = 0): OverlayZone {
-  const x = clamp(snapTo(zone.x + dx, step), 0, 100 - zone.w);
-  const y = clamp(snapTo(zone.y + dy, step), 0, 100 - zone.h);
+  const x = clamp(snapTo(zone.x + dx, step), Math.max(EDGE_MIN, MIN_ZONE - zone.w), Math.min(100 - MIN_ZONE, EDGE_MAX - zone.w));
+  const y = clamp(snapTo(zone.y + dy, step), Math.max(EDGE_MIN, MIN_ZONE - zone.h), Math.min(100 - MIN_ZONE, EDGE_MAX - zone.h));
   return { ...zone, x: round3(x), y: round3(y) };
 }
 
-/** Resizes a zone from one of its eight handles by (dx, dy) percent: never smaller than MIN_ZONE, never outside the canvas. */
+/** Resizes a zone from one of its eight handles by (dx, dy) percent: never smaller than MIN_ZONE; it may go past the canvas edges (up to EDGE_MIN / EDGE_MAX) but keeps a bit inside. */
 export function resizeZone(zone: OverlayZone, handle: Handle, dx: number, dy: number, step = 0): OverlayZone {
   let left = zone.x;
   let top = zone.y;
   let right = zone.x + zone.w;
   let bottom = zone.y + zone.h;
-  if (handle.includes("w")) left = clamp(snapTo(left + dx, step), 0, right - MIN_ZONE);
-  if (handle.includes("e")) right = clamp(snapTo(right + dx, step), left + MIN_ZONE, 100);
-  if (handle.includes("n")) top = clamp(snapTo(top + dy, step), 0, bottom - MIN_ZONE);
-  if (handle.includes("s")) bottom = clamp(snapTo(bottom + dy, step), top + MIN_ZONE, 100);
+  if (handle.includes("w")) left = clamp(snapTo(left + dx, step), EDGE_MIN, Math.min(right - MIN_ZONE, 100 - MIN_ZONE));
+  if (handle.includes("e")) right = clamp(snapTo(right + dx, step), Math.max(left + MIN_ZONE, MIN_ZONE), EDGE_MAX);
+  if (handle.includes("n")) top = clamp(snapTo(top + dy, step), EDGE_MIN, Math.min(bottom - MIN_ZONE, 100 - MIN_ZONE));
+  if (handle.includes("s")) bottom = clamp(snapTo(bottom + dy, step), Math.max(top + MIN_ZONE, MIN_ZONE), EDGE_MAX);
   return { ...zone, x: round3(left), y: round3(top), w: round3(right - left), h: round3(bottom - top) };
 }
 

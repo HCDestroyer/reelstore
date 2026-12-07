@@ -129,7 +129,9 @@ test("what the server refuses (bad geometry, bad timing, foreign zones, wrong me
     const r = await api(root, "overlays", "POST", overlayBody(patch));
     assert.equal(r.status, 400, `${why}: ${JSON.stringify(r.body)}`);
   };
-  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { x: 80, w: 30 })] })] }, "a zone outside the canvas");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { x: 120, w: 10 })] })] }, "a zone completely outside the canvas");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { x: -50, w: 40 })] })] }, "a zone completely left of the canvas");
+  await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { x: 50, w: 280 })] })] }, "a zone more than a canvas away");
   await bad({ layers: [logoLayer({ zones: [zone("brand", "image", { w: 0 })] })] }, "a zone with no size");
   await bad({ layers: [logoLayer({ slides: [slide("s1", 0)] })] }, "0 seconds on a recurring layer");
   await bad({ layers: [logoLayer({ slides: [slide("s1", 500)] })] }, "less than a second");

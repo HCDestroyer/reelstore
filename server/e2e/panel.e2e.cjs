@@ -158,6 +158,17 @@ async function main() {
   check(zinfo.bg === "rgba(0, 0, 0, 0)", `an old background does not show behind an animation (${zinfo.bg})`);
   check(Math.abs(zinfo.m - 2) < 0.01, `the zoom of the zone scales it (${zinfo.m})`);
 
+  // a zone may stick out of the canvas edge (flush against the side): it is accepted, drawn from there and cut at the edge
+  const eo = await api("overlays", "POST", {
+    name: "Pegada",
+    layers: [{ id: "sb", name: "Marcador", format: "custom", zones: [{ id: "z", role: "animation", x: -20, y: 10, w: 60, h: 14, content: { type: "animation", animationId: anim.id, params: {} } }], slides: [slide], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } }],
+  });
+  check(!!eo.ctlKey && eo.layers[0].zones[0].x === -20, "a zone that starts left of the canvas is accepted");
+  const ep = await open(`${base}/o/${eo.outKey}`, { width: 1280, height: 720 });
+  await until(() => ep.locator(".zone.animation").count().then((n) => n === 1));
+  const einfo = await ep.evaluate(() => { const z = document.querySelector(".zone.animation").getBoundingClientRect(); const st = document.getElementById("stage").getBoundingClientRect(); return { out: Math.round(st.left - z.left), clip: getComputedStyle(document.getElementById("stage")).overflow }; });
+  check(einfo.out > 200 && einfo.clip === "hidden", `it is drawn ${einfo.out}px past the left edge and the stage cuts it (${einfo.clip})`);
+
   // ---------------------------------------------------------------------------------------- the scorer's link
   const scorer = await open(`${base}/m/${o.scoreKey}`, { width: 390, height: 844 });
   check(await until(() => scorer.locator("#panel .pscore").count().then((n) => n === 2)), "the scorer's link opens the panel by itself");

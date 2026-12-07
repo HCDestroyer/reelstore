@@ -16,10 +16,16 @@ const layer = (extra: Partial<OverlayLayer> = {}): OverlayLayer => ({
 const draft = (layers: OverlayLayer[] = [layer()]): OverlayDraft => ({ name: "Partido", canvas: { w: 1920, h: 1080 }, layers, scenes: [] });
 
 describe("dragZone", () => {
-  it("moves a zone by a percent and keeps it inside the canvas", () => {
+  it("moves a zone by a percent", () => {
     expect(dragZone(zone(), 5, -10)).toMatchObject({ x: 15, y: 10 });
-    expect(dragZone(zone(), 500, 500)).toMatchObject({ x: 70, y: 60 });
-    expect(dragZone(zone(), -500, -500)).toMatchObject({ x: 0, y: 0 });
+  });
+  it("lets a zone stick out of the canvas but always keeps a bit of it inside", () => {
+    // zone() is 30 x 40: it can go left until only 1 % shows, right until it starts at 99 %
+    expect(dragZone(zone(), 500, 500)).toMatchObject({ x: 99, y: 99 });
+    expect(dragZone(zone(), -500, -500)).toMatchObject({ x: -29, y: -39 });
+    const wide = { ...zone(), w: 150 };
+    expect(dragZone(wide, -500, 0).x).toBe(-100); // never more than one canvas away
+    expect(dragZone(wide, -30, 0).x).toBe(-20);
   });
   it("snaps to the grid when asked", () => {
     expect(dragZone(zone(), 0.7, 0.2, 1)).toMatchObject({ x: 11, y: 20 });
@@ -38,11 +44,11 @@ describe("resizeZone", () => {
     expect(resizeZone(zone(), "e", 10, 99)).toMatchObject({ x: 10, y: 20, w: 40, h: 40 });
     expect(resizeZone(zone(), "n", 99, -10)).toMatchObject({ x: 10, y: 10, w: 30, h: 50 });
   });
-  it("never goes below the minimum size, nor past the canvas, nor turns inside out", () => {
+  it("never goes below the minimum size, nor beyond one canvas past the edge, nor turns inside out", () => {
     const tiny = resizeZone(zone(), "se", -500, -500);
     expect(tiny.w).toBeGreaterThanOrEqual(1);
     expect(tiny.h).toBeGreaterThanOrEqual(1);
-    expect(resizeZone(zone(), "se", 500, 500)).toMatchObject({ w: 90, h: 80 });
+    expect(resizeZone(zone(), "se", 500, 500)).toMatchObject({ w: 190, h: 180 });
     const crossed = resizeZone(zone(), "w", 500, 0);
     expect(crossed.x + crossed.w).toBeCloseTo(40);
     expect(crossed.w).toBeGreaterThanOrEqual(1);

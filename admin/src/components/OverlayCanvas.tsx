@@ -89,7 +89,7 @@ export function OverlayCanvas({ canvas, zones, selectedId, onSelect, onChange, s
       aria-label={t.overlays.zonesTitle}
       onKeyDown={nudge}
       onPointerDown={() => onSelect(null)}
-      className="relative w-full touch-none overflow-hidden rounded-xl border border-[var(--border)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+      className="relative mx-auto my-5 w-[calc(100%-2.5rem)] touch-none rounded-xl border border-[var(--border)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       style={{
         aspectRatio: `${canvas.w} / ${canvas.h}`,
         backgroundColor: "var(--surface)",

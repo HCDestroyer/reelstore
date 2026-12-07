@@ -3,7 +3,7 @@ import { Button, Input, Label, Switch, Tabs, TextField, toast } from "@heroui/re
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { mediaUrl } from "../api";
 import { fmt, t } from "../i18n/es";
-import { spokenDuration, readVideoSeconds, repeatOf, slideMsForVideo, videoOfSlide, browserOffsetMin, durationLabel, emptySchedule, slideSummary, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, windowPixels, zonePixels } from "../overlays";
+import { EDGE_MAX, EDGE_MIN, MIN_ZONE, spokenDuration, readVideoSeconds, repeatOf, slideMsForVideo, videoOfSlide, browserOffsetMin, durationLabel, emptySchedule, slideSummary, localInputToMs, minutesToTime, msToLocalInput, newId, offsetLabel, offsetOptions, scheduleSummary, timeToMinutes, windowPixels, zonePixels } from "../overlays";
 import {
   OVERLAY_TRANSITIONS,
   TIMING_MODES,
@@ -329,10 +329,10 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors, animatio
             </div>
             {layer.zones.length <= 1 ? <p className="-mt-1 text-xs text-[var(--muted)]" data-testid="last-zone-help">{t.overlays.lastZoneHelp}</p> : null}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <NumField label={t.overlays.zoneX} value={zone.x} min={0} max={100} step={0.5} onChange={(v) => setZone(zone.id, { x: Math.min(v, 100 - zone.w) })} />
-              <NumField label={t.overlays.zoneY} value={zone.y} min={0} max={100} step={0.5} onChange={(v) => setZone(zone.id, { y: Math.min(v, 100 - zone.h) })} />
-              <NumField label={t.overlays.zoneW} value={zone.w} min={0.5} max={100} step={0.5} onChange={(v) => setZone(zone.id, { w: Math.min(v, 100 - zone.x) })} />
-              <NumField label={t.overlays.zoneH} value={zone.h} min={0.5} max={100} step={0.5} onChange={(v) => setZone(zone.id, { h: Math.min(v, 100 - zone.y) })} />
+              <NumField label={t.overlays.zoneX} value={zone.x} min={EDGE_MIN} max={100 - MIN_ZONE} step={0.5} onChange={(v) => setZone(zone.id, { x: Math.min(Math.max(v, MIN_ZONE - zone.w), EDGE_MAX - zone.w) })} />
+              <NumField label={t.overlays.zoneY} value={zone.y} min={EDGE_MIN} max={100 - MIN_ZONE} step={0.5} onChange={(v) => setZone(zone.id, { y: Math.min(Math.max(v, MIN_ZONE - zone.h), EDGE_MAX - zone.h) })} />
+              <NumField label={t.overlays.zoneW} value={zone.w} min={0.5} max={300} step={0.5} onChange={(v) => setZone(zone.id, { w: Math.min(v, EDGE_MAX - zone.x) })} />
+              <NumField label={t.overlays.zoneH} value={zone.h} min={0.5} max={300} step={0.5} onChange={(v) => setZone(zone.id, { h: Math.min(v, EDGE_MAX - zone.y) })} />
             </div>
             {px ? <p className="tabular font-mono text-xs text-[var(--muted)]">{fmt(t.overlays.zonePixels, px)}</p> : null}
 

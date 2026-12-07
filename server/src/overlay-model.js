@@ -172,11 +172,14 @@ function parseZone(raw, ctx, seen, label) {
   if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
   if (!ZONE_ROLES.includes(raw.role)) fail(`${label}.role must be one of ${ZONE_ROLES.join(", ")}`);
   const id = idOf(raw.id, `${label}.id`, seen);
-  const x = number(raw.x, `${label}.x`, 0, 100);
-  const y = number(raw.y, `${label}.y`, 0, 100);
-  const w = number(raw.w, `${label}.w`, 0.1, 100);
-  const h = number(raw.h, `${label}.h`, 0.1, 100);
-  if (x + w > 100.01 || y + h > 100.01) fail(`${label} goes outside the canvas`);
+  // A zone may stick out of the canvas (an animation that stretches past one edge and sits flush against it): what is outside is not shown,
+  // but at least part of it must be inside, and it may not go further than one canvas away on each side.
+  const x = number(raw.x, `${label}.x`, -100, 100);
+  const y = number(raw.y, `${label}.y`, -100, 100);
+  const w = number(raw.w, `${label}.w`, 0.1, 300);
+  const h = number(raw.h, `${label}.h`, 0.1, 300);
+  if (x + w <= 0 || x >= 100 || y + h <= 0 || y >= 100) fail(`${label} is completely outside the canvas`);
+  if (x + w > 200 || y + h > 200) fail(`${label} goes too far outside the canvas`);
   const zone = {
     id,
     role: raw.role,
