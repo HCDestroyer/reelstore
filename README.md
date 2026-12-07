@@ -201,8 +201,8 @@ Las **animaciones** (menú *Contenido → Animaciones*) son gráficos animados q
 - **Equipos** (menú *Contenido → Equipos*): nombre, escudo, colores y jugadores (se puede pegar una lista: «9 Ana Ruiz, Delantera»). Un marcador se llena
   eligiendo el equipo; las alineaciones usan sus jugadores.
 - **Crear o editar** (*Nueva en blanco* o *Editar*): elementos (recuadro, texto, imagen), un movimiento ya hecho por elemento (entrar desde un lado, rebote,
-  pulso…), eventos, parámetros, reglas («si sube el marcador → gol») y botones del control, con vista previa en vivo. No hay línea de tiempo con puntos
-  clave arrastrables todavía.
+  pulso…), eventos, parámetros, reglas («si sube el marcador → gol») y botones del control, con vista previa en vivo. Los puntos clave (tiempo, valor y curva)
+  se editan en un formulario por elemento; no hay una línea de tiempo para arrastrarlos.
 - **Teléfonos justos de potencia**: el enlace de salida para Camerafi (`?para=camerafi`, o `?ligero=1`) dibuja unas 12 imágenes por segundo en vez de 60.
   Cada animación dice si es ligera, media o pesada.
 - Todo tiene dueño y se comparte por grupos igual que los archivos. Un overlay solo usa animaciones, equipos e imágenes que su editor puede ver.

@@ -222,3 +222,62 @@ export function problemsOf(d: Draft): string[] {
   for (const r of d.rules) if (!Object.hasOwn(d.motions.events, r.event)) out.push(`Una regla usa el evento «${r.event}», que no existe.`);
   return out;
 }
+
+// ------------------------------------------------------------------------------------------------------------- keyframes
+
+type Prop = (typeof PROPS)[number];
+const DEFAULT_VALUE: Record<Prop, number> = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotate: 0, opacity: 1, blur: 0, skewX: 0 };
+
+const mapTrack = (d: Draft, name: MotionName, el: string, prop: string, f: (t: AnimationMotion["tracks"][number], m: AnimationMotion) => AnimationMotion["tracks"][number] | null): Draft => {
+  const m = getMotion(d, name);
+  if (!m) return d;
+  return setMotion(d, name, { ...m, tracks: m.tracks.flatMap((t) => (t.el === el && t.prop === prop ? (f(t, m) ? [f(t, m)!] : []) : [t])) });
+};
+
+/** A new track on one property of an element: it starts and ends at the property's resting value (a flat line to edit). */
+export function addTrack(d: Draft, name: MotionName, el: string, prop: Prop): Draft {
+  const m = getMotion(d, name);
+  if (!m || !elementsOf(d).some((e) => e.id === el) || m.tracks.length >= MAX_TRACKS || m.tracks.some((t) => t.el === el && t.prop === prop)) return d;
+  const v = DEFAULT_VALUE[prop];
+  return setMotion(d, name, { ...m, tracks: [...m.tracks, { el, prop, keys: [{ t: 0, v }, { t: m.durationMs, v }] }] });
+}
+
+export const removeTrack = (d: Draft, name: MotionName, el: string, prop: string): Draft => mapTrack(d, name, el, prop, () => null);
+
+/** Changes a key: its time is kept inside the motion and the keys stay in time order (so what the server checks always holds). */
+export function setKey(d: Draft, name: MotionName, el: string, prop: string, index: number, change: { t?: number; v?: number; ease?: string | null }): Draft {
+  return mapTrack(d, name, el, prop, (track, m) => {
+    const old = track.keys[index];
+    if (!old) return track;
+    const next = { ...old };
+    if (change.t !== undefined && Number.isFinite(change.t)) next.t = Math.max(0, Math.min(m.durationMs, Math.round(change.t)));
+    if (change.v !== undefined && Number.isFinite(change.v)) next.v = Math.max(-1e6, Math.min(1e6, Math.round(change.v * 1000) / 1000));
+    if (change.ease !== undefined) {
+      if (change.ease === null || change.ease === "linear") delete next.ease;
+      else if ((EASES as readonly string[]).includes(change.ease)) next.ease = change.ease;
+    }
+    const keys = track.keys.map((k, i) => (i === index ? next : k)).sort((a, b) => a.t - b.t);
+    return { ...track, keys };
+  });
+}
+
+/** Adds a key in the middle of the widest gap, at the value the line has there. */
+export function addKey(d: Draft, name: MotionName, el: string, prop: string): Draft {
+  return mapTrack(d, name, el, prop, (track, m) => {
+    if (track.keys.length >= MAX_KEYS) return track;
+    const pts = [...track.keys].sort((a, b) => a.t - b.t);
+    let at = 0;
+    let widest = -1;
+    for (let i = 0; i < pts.length - 1; i++) if (pts[i + 1]!.t - pts[i]!.t > widest) { widest = pts[i + 1]!.t - pts[i]!.t; at = i; }
+    if (pts.length === 1) return { ...track, keys: [...pts, { t: m.durationMs, v: pts[0]!.v }] };
+    const a = pts[at]!;
+    const b = pts[at + 1]!;
+    const key = { t: Math.round((a.t + b.t) / 2), v: Math.round(((a.v + b.v) / 2) * 1000) / 1000 };
+    return { ...track, keys: [...pts.slice(0, at + 1), key, ...pts.slice(at + 1)] };
+  });
+}
+
+/** Removes a key; a track always keeps at least one. */
+export function removeKey(d: Draft, name: MotionName, el: string, prop: string, index: number): Draft {
+  return mapTrack(d, name, el, prop, (track) => (track.keys.length <= 1 ? track : { ...track, keys: track.keys.filter((_, i) => i !== index) }));
+}

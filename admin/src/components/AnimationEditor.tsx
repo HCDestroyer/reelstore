@@ -3,7 +3,7 @@ import { Button, Card, Input, Label, TextField, toast } from "@heroui/react";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import {
-  addElement, addEvent, addParam, applyPreset, elementsOf, getMotion, moveElement, presetsFor, problemsOf, removeElement, removeEvent, removeParam, removeTracksOf, setDuration, setMotion, updateElement, kindOf,
+  addElement, addEvent, addKey, addParam, addTrack, applyPreset, EASES, PROPS, removeKey, removeTrack, setKey, elementsOf, getMotion, moveElement, presetsFor, problemsOf, removeElement, removeEvent, removeParam, removeTracksOf, setDuration, setMotion, updateElement, kindOf,
   type Draft, type Element, type MotionName,
 } from "../animEditor";
 import { ANIMATION_CATEGORIES, type Animation, type AnimationControl, type AnimationParam } from "../types";
@@ -52,6 +52,7 @@ export function AnimationEditor({ animation, onSaved }: Props) {
   const [saved, setSaved] = useState(false);
   const [newEvent, setNewEvent] = useState("");
   const [replay, setReplay] = useState(0);
+  const [openKeys, setOpenKeys] = useState<string | null>(null);
   const dirty = JSON.stringify(draft) !== initial && !saved;
   const problems = problemsOf(draft);
   const els = elementsOf(draft);
@@ -241,7 +242,39 @@ export function AnimationEditor({ animation, onSaved }: Props) {
                           options={[{ value: "", label: t.animEditor.putMotion }, ...presetsFor(kind).map((p) => ({ value: p.id, label: p.label }))]}
                           onChange={(id) => { if (id) edit((d) => applyPreset(d, motion, e.id, id)); }}
                         />
-                        <Button size="sm" variant="tertiary" isIconOnly aria-label={`${t.animEditor.remove}: ${e.id}`} isDisabled={tracks.length === 0} onPress={() => edit((d) => removeTracksOf(d, motion, e.id))}><Trash2 size={14} aria-hidden /></Button>
+                        <div className="flex gap-1">
+                          <Button size="sm" variant={openKeys === e.id ? "primary" : "tertiary"} aria-pressed={openKeys === e.id} onPress={() => setOpenKeys(openKeys === e.id ? null : e.id)}>{t.animEditor.keyframes}</Button>
+                          <Button size="sm" variant="tertiary" isIconOnly aria-label={`${t.animEditor.remove}: ${e.id}`} isDisabled={tracks.length === 0} onPress={() => edit((d) => removeTracksOf(d, motion, e.id))}><Trash2 size={14} aria-hidden /></Button>
+                        </div>
+                        {openKeys === e.id ? (
+                          <div className="flex flex-col gap-3 rounded-xl bg-[var(--surface-secondary)] p-3 sm:col-span-3" data-keyframes={e.id}>
+                            <p className="text-xs text-[var(--muted)]">{t.animEditor.keyframesHelp}</p>
+                            {tracks.map((tr) => (
+                              <div key={tr.prop} className="flex flex-col gap-2" data-track={tr.prop}>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm font-semibold">{t.animEditor.props_[tr.prop as keyof typeof t.animEditor.props_] ?? tr.prop}</span>
+                                  <Button size="sm" variant="danger-soft" className="ml-auto" onPress={() => edit((d) => removeTrack(d, motion, e.id, tr.prop))}>{t.animEditor.removeTrack}</Button>
+                                </div>
+                                {tr.keys.map((key, ki) => (
+                                  <div key={ki} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2" data-key={ki}>
+                                    <Num label={t.animEditor.keyTime} value={key.t} onChange={(v) => edit((d) => setKey(d, motion, e.id, tr.prop, ki, { t: v }))} min={0} max={current.durationMs} step={50} />
+                                    <Num label={t.animEditor.keyValue} value={key.v} onChange={(v) => edit((d) => setKey(d, motion, e.id, tr.prop, ki, { v }))} step={0.1} />
+                                    <SelectField<string> label={t.animEditor.keyEase} value={key.ease ?? "linear"} options={EASES.map((x) => ({ value: x, label: t.animEditor.eases[x] }))} onChange={(ease) => edit((d) => setKey(d, motion, e.id, tr.prop, ki, { ease }))} />
+                                    <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.animEditor.removeKey} ${ki + 1}`} isDisabled={tr.keys.length <= 1} onPress={() => edit((d) => removeKey(d, motion, e.id, tr.prop, ki))}><Trash2 size={14} aria-hidden /></Button>
+                                  </div>
+                                ))}
+                                <div><Button size="sm" variant="secondary" isDisabled={tr.keys.length >= 64} onPress={() => edit((d) => addKey(d, motion, e.id, tr.prop))}><Plus size={14} aria-hidden />{t.animEditor.addKey}</Button></div>
+                              </div>
+                            ))}
+                            <SelectField<string>
+                              label={`${t.animEditor.addTrack} ${e.id}`}
+                              hideLabel
+                              value=""
+                              options={[{ value: "", label: `+ ${t.animEditor.addTrack}` }, ...PROPS.filter((p) => !tracks.some((tr) => tr.prop === p)).map((p) => ({ value: p, label: t.animEditor.props_[p] }))]}
+                              onChange={(p) => { if (p) edit((d) => addTrack(d, motion, e.id, p as (typeof PROPS)[number])); }}
+                            />
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })}

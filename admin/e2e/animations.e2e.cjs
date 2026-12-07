@@ -82,7 +82,8 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check((await cards.count()) === 1, "searching narrows the gallery (accents and case ignored)");
   await page.getByRole("textbox", { name: "Buscar animación" }).fill("");
   await page.getByRole("button", { name: /^Logo y etiqueta/ }).click();
-  check((await cards.count()) === 1, "a category narrows it too");
+  const logoCount = (await api("animations/gallery")).body.filter((g) => g.category === "logo").length;
+  check((await cards.count()) === logoCount && logoCount < galleryTotal, "a category narrows it too");
   await page.getByRole("button", { name: "Todas" }).click();
 
   // -------------------------------------------------------------------------------------------------- use one
@@ -174,6 +175,17 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await anim.locator("[data-motion-row='box1']").getByRole("button", { name: /Poner movimiento/ }).click();
   await page.getByRole("option", { name: "Entrar desde la izquierda" }).click();
   check((await anim.locator("[data-motion-row='box1']").textContent()).includes("2 pistas"), "choosing a ready-made movement gives the element its tracks");
+  // keyframes by hand: open the element's points, change a value, add a track
+  await anim.locator("[data-motion-row='box1']").getByRole("button", { name: "Puntos clave" }).click();
+  const kf = anim.locator("[data-keyframes='box1']");
+  await kf.waitFor();
+  check(await kf.locator("[data-track='x'] [data-key]").count() === 2, "the points of a track are listed, two for a movement from a side");
+  await kf.locator("[data-track='x'] [data-key='0']").getByRole("textbox").nth(1).fill("-50");
+  await kf.locator("[data-track='x']").getByRole("button", { name: "Añadir punto" }).click();
+  check(await kf.locator("[data-track='x'] [data-key]").count() === 3, "a point can be added");
+  await kf.getByRole("button", { name: /Añadir pista box1/ }).click();
+  await page.getByRole("option", { name: "Giro (grados)" }).click();
+  check(await kf.locator("[data-track='rotate']").count() === 1, "and a track for another property");
   // an event with a rule and a button
   await anim.getByRole("textbox", { name: "Nombre del evento" }).fill("golpe");
   await anim.getByRole("button", { name: "Añadir evento" }).click();
@@ -185,7 +197,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await anim.getByRole("button", { name: "Guardar animación" }).click();
   await page.getByRole("button", { name: /^Mis animaciones/ }).waitFor({ timeout: 8000 });
   const made = (await api("animations")).body.find((a) => a.name === "Mi etiqueta propia");
-  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 2 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event", "the saved animation has its elements, movements, event, rule and button");
+  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys[0].v === -50 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event", "the saved animation has its elements, movements, event, rule and button");
   check(made && made.params[0].default === "MUNDO", "and its parameter");
   // open it again, change something, save
   await page.getByRole("button", { name: /^Mis animaciones/ }).click();

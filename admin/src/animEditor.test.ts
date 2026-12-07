@@ -127,3 +127,45 @@ describe("problemsOf", () => {
     expect(problemsOf(d).join(" ")).toMatch(/evento «nope»/);
   });
 });
+
+describe("keyframes", () => {
+  const base = () => applyPreset(addElement(empty(), "box").draft, "in", "box1", "from-left", 1000);
+  const track = (d: Draft, prop: string) => getMotion(d, "in")!.tracks.find((t) => t.el === "box1" && t.prop === prop)!;
+  it("a new track is a flat line over the whole motion", async () => {
+    const { addTrack } = await import("./animEditor");
+    const d = addTrack(base(), "in", "box1", "rotate");
+    expect(track(d, "rotate").keys).toEqual([{ t: 0, v: 0 }, { t: 1000, v: 0 }]);
+    expect(addTrack(d, "in", "box1", "rotate")).toBe(d);
+    expect(server.validateAnimation(getMotion(d, "in"))).toBeNull();
+  });
+  it("editing keys keeps them in range and in order, whatever is typed", async () => {
+    const { setKey } = await import("./animEditor");
+    let d = base();
+    d = setKey(d, "in", "box1", "x", 0, { t: 5000 }); // beyond the end: brought to it, and sorted after the other key
+    expect(track(d, "x").keys.map((k) => k.t)).toEqual([1000, 1000]);
+    d = setKey(d, "in", "box1", "x", 0, { t: -50, v: 12.34567, ease: "bounce" });
+    expect(track(d, "x").keys[0]).toMatchObject({ t: 0, v: 12.346, ease: "bounce" });
+    d = setKey(d, "in", "box1", "x", 0, { ease: "nonsense" });
+    expect(track(d, "x").keys[0]!.ease).toBe("bounce");
+    d = setKey(d, "in", "box1", "x", 0, { ease: "linear" });
+    expect(track(d, "x").keys[0]!.ease).toBeUndefined();
+    d = setKey(d, "in", "box1", "x", 0, { v: Number.NaN, t: Number.NaN });
+    expect(server.validateAnimation(getMotion(d, "in"))).toBeNull();
+  });
+  it("adding a key splits the widest gap at the value the line has there; removing keeps at least one", async () => {
+    const { addKey, removeKey } = await import("./animEditor");
+    let d = addKey(base(), "in", "box1", "x");
+    expect(track(d, "x").keys.map((k) => [k.t, k.v])).toEqual([[0, -110], [500, -55], [1000, 0]]);
+    expect(server.validateAnimation(getMotion(d, "in"))).toBeNull();
+    for (let i = 0; i < 5; i++) d = removeKey(d, "in", "box1", "x", 0);
+    expect(track(d, "x").keys.length).toBe(1);
+    for (let i = 0; i < 80; i++) d = addKey(d, "in", "box1", "x");
+    expect(track(d, "x").keys.length).toBeLessThanOrEqual(64);
+    expect(server.validateAnimation(getMotion(d, "in"))).toBeNull();
+  });
+  it("removing a track leaves the others", async () => {
+    const { removeTrack } = await import("./animEditor");
+    const d = removeTrack(base(), "in", "box1", "x");
+    expect(getMotion(d, "in")!.tracks.map((t) => t.prop)).toEqual(["opacity"]);
+  });
+});

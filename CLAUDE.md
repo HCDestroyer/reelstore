@@ -414,13 +414,13 @@ The same `app/` build also runs in a desktop browser (useful for development and
   **Editor page** (`components/AnimationEditor.tsx`, `#/animations/edit/<id|new>`, buttons *Nueva en blanco* and *Editar* on a card of Mis animaciones): name/description/category/weight, element list (add box/text/image, up/down, remove) with
   the properties of the selected one (position and size in %, fill or a colour parameter, radius, opacity, text and its style, image from a parameter), *Movimientos* (Entrada, Salida, Bucle, one tab per event: duration, a dropdown
   with the presets per element, remove), parameters (text, colour, number, image, team), rules (variable -> event) and control buttons (add to a variable, fire an event, drive a clock), and a sticky live preview of the draft
-  (`AnimationPreview`: the real drawer). *Guardar animación* is disabled while `problemsOf` has something to say; leaving with changes asks (beforeunload + hashchange, like the overlay designer). Keyframes are NOT edited by hand yet:
-  a movement is a preset per element (the timeline with draggable keys remains for later). e2e: the editor step of `admin/e2e/animations.e2e.cjs` (create from scratch with a parameter, a movement, an event, a rule and a button;
+  (`AnimationPreview`: the real drawer). *Guardar animación* is disabled while `problemsOf` has something to say; leaving with changes asks (beforeunload + hashchange, like the overlay designer). Keyframes can also be edited by hand: the *Puntos clave* button of an element's row lists its tracks (property, keys with time / value / curve, add or remove a key, add or remove a track; `addTrack`, `setKey`, `addKey`, `removeKey` in
+  `animEditor.ts`, tested through the server's validator: a time is kept inside the motion and keys stay in order). It is a form, not a draggable timeline. e2e: the editor step of `admin/e2e/animations.e2e.cjs` (create from scratch with a parameter, a movement, an event, a rule and a button;
   reopen, remove an element, save).
 - **Light mode**: `anim-draw.js` redraws about every 83 ms (instead of every frame) when the output link has `?para=camerafi` or `?ligero=1` (`AnimDraw.stats` = `{ frames, light }`, used by the e2e: 12 against 60 a second).
   Screens gallery (`animation-gallery-screens.js`): waiting screen with a 5-minute countdown (`espera`), loading (three bars; a spinner needs a square and a zone's shape is unknown), be right back, screensaver, big counter, head-to-head
   statistic, logo entrance and corner logo. The README (Spanish, "Overlays y animaciones") is the operator's documentation.
-- **Not done / not verified**: draggable keyframes (a timeline), Lottie and external data (phase 6), the editor UI of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
+- **Not done / not verified**: a draggable timeline (keys are edited in a form), Lottie and external data (phase 6), the editor UI of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
 ## Screens, tokens and playlists
