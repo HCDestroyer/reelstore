@@ -56,11 +56,17 @@ Cada diseño trae: su **animación** (entrada, salida y qué pasa al cambiar el 
 Se configura sin tocar el original (se guarda como «Mis animaciones»): deporte, colores y acento, tipografía, posición, esquinas, qué muestra
 (escudos, reloj, periodo, tarjetas, faltas, tiempos muertos, saque) y las tres animaciones. Fútbol y baloncesto primero; tenis y voleibol después.
 
-## Galería de tercios inferiores (16 diseños)
+## Galería de tercios inferiores (29 diseños)
 
 Otra galería propia, para nombres, cargos, titulares y patrocinios (lámina «Animaciones · galería de tercios inferiores»): barra deslizante, línea fina,
 con foto redonda, banda completa, etiqueta flotante, dos colores, cinta, con logo del canal, redes sociales, última hora, cita, marquesina,
 cristal, «en vivo + lugar», patrocinador e invitado grande.
+
+**Grandes eventos (13 diseños, familia «Eventos»)**: moda (colección y diseñador), desfile (número de look + modelo), exposición (ficha de obra: título,
+artista, técnica, año, sala), concierto (artista y gira; canción en curso con barra de avance), inauguración y protocolo (autoridad, acto y lugar, en dorado sobrio),
+actividad pública (fecha, lugar, horario, «entrada libre»), conferencia (ponente), programa «ahora y luego», premio (ganador), lugar y sala, etiqueta de redes del
+evento y «gracias a los aliados» con logos. Se filtran por categoría (Moda, Música, Arte, Protocolo, Comunidad). Para un evento largo, la **lista de personas** se
+convierte en un **guion del evento**: filas ordenadas (look 1…n, artistas, oradores) y el control en vivo avanza con «Siguiente».
 
 Cada uno trae su animación de entrada y salida, se configura como los marcadores (nombre, segunda línea, colores, tipografía, posición, logo o foto,
 cuánto se queda: «8 s», «hasta que lo quites») y se guarda como versión propia. **Lista de personas y titulares**: se carga una vez (a mano, pegando una
