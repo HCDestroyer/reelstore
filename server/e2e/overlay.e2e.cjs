@@ -559,6 +559,16 @@ async function main() {
     check(bad.length === 0, `gallery ${from + 1}-${from + slice.length}: every animation draws all its elements and leaves no raw {{}} (${JSON.stringify(bad)})`);
     check(pg.errors.length === 0, `gallery ${from + 1}-${from + slice.length}: no page errors`);
   }
+  // the bug that opens on a goal: the strip below is hidden until a goal opens it
+  const bug = await api("animations", "POST", { galleryId: "marcador-bug-expande" });
+  const ovb = await api("overlays", "POST", { name: "Bug", layers: [layer("b", "always", [zone("z", "animation", 5, 5, 40, 12, { content: { type: "animation", animationId: bug.id, params: {} } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } })] });
+  const pb = await open(`${base}/o/${ovb.outKey}`);
+  await until(() => pb.evaluate(() => document.querySelectorAll(".zone.animation > div").length === 6));
+  await sleep(1000);
+  const scorerOpacity = () => pb.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => x.textContent.includes("Gol de")); return Number(getComputedStyle(e).opacity); });
+  check((await scorerOpacity()) < 0.05, "the strip of the expanding bug is hidden at rest");
+  await fetch(`${base}/c/${ovb.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "var", name: "local.goles", delta: 1 }) });
+  check(await until(async () => (await scorerOpacity()) > 0.9, 3000), "a goal opens it");
   // a line-up: the players of a team of the library on a pitch and in a list
   const names = ["Portero Uno", "Defensa Dos", "Defensa Tres", "Defensa Cuatro", "Defensa Cinco", "Medio Seis", "Medio Siete", "Medio Ocho", "Medio Nueve", "Delantero Diez", "Delantero Once"];
   const squad = await api("teams", "POST", { name: "Tigres FC", players: names.map((n, i) => ({ number: i + 1, name: n, position: "" })) });

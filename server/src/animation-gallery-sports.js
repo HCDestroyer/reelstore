@@ -283,6 +283,13 @@ const fadeBoth = (ids, inMs = 500, outMs = 350) => ({ in: { durationMs: inMs, tr
 const pulseGoal = (ids) => ({ gol: { durationMs: 900, tracks: ids.map((id) => track(id, "scale", key(0, 1, "out"), key(250, 1.3, "inout"), key(900, 1))) } });
 const base = (o) => ({ category: "marcador", weight: "light", aspect: "wide", rules: [], vars: {}, clocks: [], controls: [], ...o });
 
+/** The board that opens on a goal: its "gol" event also shows the strip below for a few seconds. */
+const withOpening = (board) => {
+  const open = (id) => track(id, "opacity", key(0, 0), key(300, 1), key(4000, 1), key(4600, 0));
+  const gol = board.motions.events.gol;
+  return { ...board, motions: { ...board.motions, events: { gol: { durationMs: 4600, tracks: [...gol.tracks, open("drop"), open("scorer"), track("drop", "scaleY", key(0, 0.2, "out"), key(400, 1), key(4000, 1), key(4600, 0.2))] } } } };
+};
+
 const MORE_BOARDS = [
   footballBoard({
     galleryId: "marcador-escudos",
@@ -420,6 +427,37 @@ const MORE_BOARDS = [
       { id: "pam", label: "Quitar penal local", kind: "add", var: "local.penales", delta: -1 },
       { id: "pbm", label: "Quitar penal visita", kind: "add", var: "visita.penales", delta: -1 },
     ],
+  }),
+  withOpening(footballBoard({
+    galleryId: "marcador-bug-expande",
+    name: "Marcador · bug que se expande",
+    description: "Compacto; al marcar un gol se abre hacia abajo y muestra quién lo anotó.",
+    elements: [
+      box("bg", 0, 0, 100, 48, NAVY, { radius: 8, opacity: 0.94 }),
+      box("tab", 0, 0, 3, 48, ACCENT, { bgParam: "acento" }),
+      text("line", 6, 4, 72, 40, "{{p.local.short}} {{local.goles}} - {{visita.goles}} {{p.visita.short}}", 30, {}, { align: "left" }),
+      text("clock", 76, 4, 22, 40, "{{reloj}}", 28),
+      box("drop", 0, 50, 100, 48, "#2d2d52", { radius: 8, opacity: 0.95 }),
+      text("scorer", 6, 54, 90, 40, "{{p.goleador}}", 28, {}, { align: "left", color: "#ffd666" }),
+    ],
+    // the strip is hidden (held at 0 by the entrance) until a goal opens it
+    enter: { durationMs: 600, tracks: [track("bg", "x", key(0, -110, "out"), key(500, 0)), ...allIn(["bg", "tab", "line", "clock"], 600), track("drop", "opacity", key(0, 0), key(600, 0)), track("scorer", "opacity", key(0, 0), key(600, 0))] },
+    leave: { durationMs: 400, tracks: allOut(["bg", "tab", "line", "clock", "drop", "scorer"], 400) },
+    pulse: ["line"],
+    extraParams: [{ id: "goleador", label: "Texto al marcar (goleador, minuto)", type: "text", default: "⚽ Gol de Nombre · 23'" }],
+  })),
+  base({
+    galleryId: "marcador-otros",
+    name: "Pantalla · otros resultados",
+    description: "Una cinta con los resultados de los demás partidos de la jornada. Se escriben a mano.",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 6, opacity: 0.95 }),
+      box("tag", 0, 0, 14, 100, "#e11d48", { radius: 6 }),
+      text("tg", 0, 10, 14, 80, "{{p.etiqueta}}", 28, {}),
+      ...[1, 2, 3].map((n) => text(`r${n}`, 15 + (n - 1) * 28.3, 10, 28, 80, `{{p.r${n}}}`, 30, {}, { weight: "normal" })),
+    ],
+    motions: { in: { durationMs: 700, tracks: [track("bg", "y", key(0, 100, "out"), key(600, 0)), ...allIn(["bg", "tag", "tg", "r1", "r2", "r3"], 700)] }, out: { durationMs: 450, tracks: [track("bg", "y", key(0, 0, "in"), key(450, 100)), ...allOut(["bg", "tag", "tg", "r1", "r2", "r3"], 450)] }, loop: null, events: {} },
+    params: [{ id: "etiqueta", label: "Etiqueta", type: "text", default: "JORNADA" }, { id: "r1", label: "Resultado 1", type: "text", default: "Tigres 2–1 Leones" }, { id: "r2", label: "Resultado 2", type: "text", default: "Águilas 0–0 Toros" }, { id: "r3", label: "Resultado 3", type: "text", default: "Lobos 3–2 Osos" }],
   }),
   footballBoard({
     galleryId: "marcador-final",
