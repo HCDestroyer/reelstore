@@ -152,7 +152,7 @@
       // texts follow the variables and the clocks
       for (var i = 0; i < texts.length; i++) {
         var shown = A.renderText(texts[i].__tpl, p.vars, p.clocks, p.now);
-        if (texts[i].textContent !== shown) texts[i].textContent = shown;
+        if (texts[i].textContent !== shown) { texts[i].textContent = shown; texts[i].__dirty = true; }
       }
       // a text's size is a percent of the zone's height (in pixels, so it needs no newer CSS than the old browsers have)
       var h = zoneEl.clientHeight;
@@ -162,7 +162,16 @@
         // a rounded corner is a percent of the SHORTER side of the element, so a pill is a pill whatever its shape
         for (var rid in els) if (els[rid].__radius) els[rid].style.borderRadius = Math.min(els[rid].offsetWidth, els[rid].offsetHeight) * els[rid].__radius / 100 + "px";
         inst.height = h;
-        for (var j = 0; j < texts.length; j++) texts[j].style.fontSize = (texts[j].__size / 100) * h + "px";
+        for (var j = 0; j < texts.length; j++) { texts[j].style.fontSize = (texts[j].__size / 100) * h + "px"; texts[j].__dirty = true; }
+      }
+      // A text that does not fit its box (a long team name, a tall narrow zone) shrinks to fit instead of being cut: down to 40 % of its size.
+      for (var q = 0; q < texts.length; q++) {
+        var te = texts[q];
+        if (!te.__dirty) continue;
+        te.__dirty = false;
+        var base = (te.__size / 100) * h;
+        te.style.fontSize = base + "px";
+        if (te.clientWidth > 4 && te.scrollWidth > te.clientWidth + 1) te.style.fontSize = Math.max(base * 0.4, base * (te.clientWidth / te.scrollWidth) * 0.97) + "px";
       }
       // events: a rule fires when a variable changes; a button of the control fires a named one
       if (inst.lastVars !== null && content.rules) {
