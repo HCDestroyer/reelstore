@@ -152,36 +152,72 @@
   .psave { min-height: 52px; }
   .pnote { margin: 0; font-size: 12px; color: var(--muted); }
 
-  /* ReelStore identity: the brand gradient (violet to magenta) on what is live, what is primary and what is big; soft surfaces with a gradient hairline on the rest. */
-  .layer .main { position: relative; background: var(--pad-bg, linear-gradient(180deg, var(--card), var(--default))); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(60, 40, 160, .07); overflow: hidden; }
-  .layer .main::before { content: ""; position: absolute; left: 14px; right: 14px; top: 0; height: 3px; border-radius: 0 0 4px 4px; background: var(--rs-brand-gradient); opacity: .6; }
-  .layer .main .ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--rs-info-gradient); color: var(--accent-text); }
-  .layer.live .main { background: var(--rs-brand-gradient); border-color: transparent; color: #fff; box-shadow: 0 0 0 3px var(--rs-info-glow), 0 12px 30px var(--rs-info-glow); }
-  .layer.live .main::before { background: rgba(255, 255, 255, .55); opacity: 1; }
-  .layer.live .main .top, .layer.live .more { color: #fff; }
-  .layer.live .main .ico { background: rgba(255, 255, 255, .22); color: #fff; }
-  .layer.live .main .chip, .layer.live .main .tag { background: rgba(255, 255, 255, .24); color: #fff; }
-  .scene.active { background: var(--rs-brand-gradient); box-shadow: 0 8px 22px var(--rs-info-glow); }
-  .panelbtn { background: var(--rs-info-gradient); border: 1px solid var(--rs-info-edge); color: var(--accent-text); font-weight: 700; letter-spacing: .01em; }
-  .panelbtn::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--rs-brand-gradient); vertical-align: 1px; }
-  .layer.live .panelbtn::before { box-shadow: 0 0 0 3px var(--rs-info-glow); }
-  #dock { background: var(--rs-island-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  /* ReelStore look, with ONE meaning per colour (the same roles as the admin panel):
+       - solid brand gradient + a strong shadow = the main action (Mostrar, +1, Iniciar, Poner, Guardar): few, and each one is obviously pressable
+       - soft neutral with a border and a small shadow = a secondary action (-1, Reiniciar, Deshacer, Cerrar, chips)
+       - accent tint + an accent ring = what is selected (the open tab, the chosen length, the active scene): never a button that does something
+       - red tint = it takes something off the air; green = it is on air (a status, not an action). */
+  :root {
+    --sh-hi: inset 0 1px 0 rgba(255, 255, 255, .75);
+    --sh-card: 0 1px 2px rgba(22, 18, 70, .14), 0 6px 18px rgba(60, 40, 160, .16);
+    --sh-btn: 0 1px 2px rgba(22, 18, 70, .16), 0 3px 8px rgba(22, 18, 70, .08);
+    --sh-cta: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(40, 25, 140, .45), 0 8px 18px rgba(91, 75, 240, .42);
+    --sh-pop: 0 2px 6px rgba(22, 18, 70, .16), 0 18px 44px rgba(60, 40, 160, .28);
+  }
+  :root[data-theme="dark"] {
+    --sh-hi: inset 0 1px 0 rgba(255, 255, 255, .07);
+    --sh-card: 0 1px 2px rgba(0, 0, 0, .65), 0 8px 22px rgba(0, 0, 0, .55);
+    --sh-btn: 0 1px 2px rgba(0, 0, 0, .6), 0 3px 8px rgba(0, 0, 0, .35);
+    --sh-cta: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .6), 0 8px 20px rgba(91, 75, 240, .5);
+    --sh-pop: 0 2px 6px rgba(0, 0, 0, .6), 0 18px 44px rgba(0, 0, 0, .65);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      --sh-hi: inset 0 1px 0 rgba(255, 255, 255, .07);
+      --sh-card: 0 1px 2px rgba(0, 0, 0, .65), 0 8px 22px rgba(0, 0, 0, .55);
+      --sh-btn: 0 1px 2px rgba(0, 0, 0, .6), 0 3px 8px rgba(0, 0, 0, .35);
+      --sh-cta: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .6), 0 8px 20px rgba(91, 75, 240, .5);
+      --sh-pop: 0 2px 6px rgba(0, 0, 0, .6), 0 18px 44px rgba(0, 0, 0, .65);
+    }
+  }
+  /* secondary buttons: a border and a small shadow, so they look pressable and never compete with the main action */
+  button { border: 1px solid var(--line); box-shadow: var(--sh-hi), var(--sh-btn); }
+  button:active { box-shadow: var(--sh-hi); }
+  .more, .switch, .swatch, .element, .pswatch, .pcolor { border: 0; box-shadow: none; }
 
-  /* The panel of one animation */
-  .psheet { background: var(--bg); box-shadow: var(--rs-island-shadow); }
-  .phead { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  /* the pads: surfaces with a visible shadow; a thin brand line on top is the identity, the state is what the colour says */
+  .layer .main { position: relative; background: var(--pad-bg, var(--card)); border: 1px solid var(--line); box-shadow: var(--sh-hi), var(--sh-card); overflow: hidden; }
+  .layer .main::before { content: ""; position: absolute; left: 14px; right: 14px; top: 0; height: 3px; border-radius: 0 0 4px 4px; background: var(--rs-brand-gradient); }
+  .layer .main .ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--accent-tint); color: var(--accent-text); }
+  .layer.live .main { border-color: transparent; }
+  .layer.live .main::before { display: none; }
+  .layer.live .main .ico { background: rgba(0, 0, 0, .12); color: #06240f; }
+  .scene { border: 1px solid var(--line); box-shadow: var(--sh-hi), var(--sh-btn); }
+  .scene.active { background: var(--accent); color: #fff; border-color: transparent; box-shadow: var(--sh-cta); }
+  .panelbtn { background: var(--accent-tint); border: 1px solid var(--rs-info-edge); color: var(--accent-text); font-weight: 700; box-shadow: var(--sh-hi), var(--sh-btn); }
+  .panelbtn::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+  #dock { background: var(--rs-island-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 -10px 30px rgba(22, 18, 70, .14); }
+  #dock #hideAll { background: var(--danger-tint); color: var(--danger-text); border-color: var(--rs-danger-edge); }
+
+  /* the panel of one animation */
+  .psheet { background: var(--bg); box-shadow: var(--sh-pop); }
+  .phead { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   .pwho { flex: 1 1 14rem; min-width: 0; display: flex; align-items: center; gap: 10px; }
   .pactions { flex: 1 1 auto; display: flex; gap: 8px; justify-content: flex-end; }
   .pactions button { flex: 0 1 auto; }
   .pbrand { width: 30px; height: 30px; flex: none; }
-  .ptitle b { background: var(--rs-brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
-  .pvis, .pbig, .pset, .psave { background: var(--rs-save-gradient); color: #fff; box-shadow: 0 6px 16px var(--rs-info-glow); }
-  .pvis.on { background: var(--rs-danger-gradient); color: var(--danger-text); box-shadow: none; border: 1px solid var(--rs-danger-edge); }
-  .ptab[aria-selected="true"], .pchip[aria-pressed="true"] { background: var(--rs-save-gradient); color: #fff; }
-  .pscore, .pclock, .pfield { box-shadow: 0 8px 22px rgba(60, 40, 160, .08); }
-  .pvalue, .pread { background: var(--rs-brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+  /* main actions */
+  .pvis, .pbig, .pset, .psave { background: var(--rs-save-gradient); color: #fff; border-color: transparent; box-shadow: var(--sh-cta); }
+  .pvis.on { background: var(--danger-tint); color: var(--danger-text); border: 1px solid var(--rs-danger-edge); box-shadow: var(--sh-hi), var(--sh-btn); }
+  /* secondary */
+  .pminus, .pchip, .pkey, .pundo, .pclose { background: var(--default); color: var(--text); }
+  /* selected (not an action) */
+  .ptab { background: var(--default); }
+  .ptab[aria-selected="true"], .pchip[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent-text); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--sh-btn); font-weight: 800; }
+  .pscore, .pclock, .pfield { background: var(--card); border: 1px solid var(--line); box-shadow: var(--sh-hi), var(--sh-card); }
+  .pvalue, .pread { color: var(--text); font-variant-numeric: tabular-nums; }
   .pread { font-size: clamp(48px, 14vw, 72px); }
-  .pminus { background: var(--default); box-shadow: none; }
+  .pkeyscreen { box-shadow: inset 0 2px 4px rgba(22, 18, 70, .12); }
 
   /* Wide screens (and the panel's embedded control): the panel is a drawer beside the pads, not a modal, so the pads stay in reach while it is open. */
   @media (min-width: 900px) {
