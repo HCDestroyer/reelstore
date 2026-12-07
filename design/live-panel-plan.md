@@ -25,7 +25,10 @@ Control (pads)  ──toca «Panel ▸»──▶  Panel de la animación
 
 ## Propuesta de diseño (ver la lámina)
 
-- **Cabecera fija**: nombre del diseño, chip «En pantalla» que se toca para mostrar u ocultar la capa, volver.
+- **Cabecera fija**: nombre del diseño, volver, y el **interruptor de la animación** siempre a la vista, en cualquier pestaña:
+  **Mostrar / Ocultar** (la capa entra o sale con su propia animación de entrada y de salida) y, debajo, **Automática: activada / desactivada**
+  (si la capa sigue su horario o ciclo, o se queda quieta hasta que alguien la muestre). Un toque, con el estado en verde («En pantalla») o gris («Oculta»).
+  Ocultar con un gol en curso no se pierde: el marcador sigue contando y vuelve igual al mostrarla. Ocultar pide confirmación solo si lleva más de 5 min en pantalla (evita un toque accidental en directo).
 - **Pestañas** (Marcador · Reloj · Eventos · Ajustes) en el teléfono; en pantalla ancha todo a la vista en columnas.
 - **Marcador**: una columna por equipo con escudo, nombre (se toca para cambiarlo), cifra de 52 px, **+1** de 52 px de alto en verde y **−1** pequeño; para baloncesto +1 / +2 / +3.
   Debajo, cinco puntos de color (colores del equipo y una paleta). Tocar la cifra abre un teclado para escribirla. **Deshacer** y la última acción siempre visibles.
@@ -45,15 +48,16 @@ Control (pads)  ──toca «Panel ▸»──▶  Panel de la animación
    (máx. 20) y solo esos viajan en la vista de control (nombre, corto, colores, escudo). Un equipo elegido así se usa con la misma regla de acceso de hoy.
 3. **Reloj completo**: `set` desde un teclado (ms), `config` para cambiar dirección y límite en vivo, `add` (±ms) y periodos con su tiempo (`panel.periods`). Todo con el `cid` de siempre.
 4. **Deshacer**: una pila de las últimas 10 acciones por overlay (variable, reloj, ajuste) para revertir la última; no deshace mostrar/ocultar.
-5. **Disposición del panel**: `animation.panel` opcional (secciones y campos); si falta, se genera de `params`, `controls`, `vars` y `clocks`. Validado como todo lo demás (nombres, límites).
+5. **Mostrar/ocultar y activar/desactivar desde el panel**: usa los comandos de siempre (`show`, `hide`, `toggle`), así que el reenvío, la protección contra repetidos y el informe de emisión funcionan igual; el panel solo los pone dentro de la cabecera.
+6. **Disposición del panel**: `animation.panel` opcional (secciones y campos); si falta, se genera de `params`, `controls`, `vars` y `clocks`. Validado como todo lo demás (nombres, límites).
 
 ### Página de control (`control.html/js`)
-6. Botón **Panel ▸** en el pad de toda capa con animación; el panel (pestañas, teclado numérico, selector de equipo, paleta) con el mismo reenvío robusto de comandos.
-7. Teclas grandes (≥ 52 px), sin teclado del sistema para números, atajos en pantalla ancha, nada que obligue a hacer zoom.
+7. Botón **Panel ▸** en el pad de toda capa con animación; el panel (pestañas, teclado numérico, selector de equipo, paleta) con el mismo reenvío robusto de comandos.
+8. Teclas grandes (≥ 52 px), sin teclado del sistema para números, atajos en pantalla ancha, nada que obligue a hacer zoom.
 
 ### Diseñador de animaciones
 8. Pestaña **Panel**: ordenar secciones, elegir qué campos muestra, escribir las **duraciones** del reloj (20, 30, 45…) y los **periodos**, y la vista previa del panel.
-9. Las animaciones de la galería traen su panel hecho (fútbol, baloncesto, tenis/voleibol, penales, tercios con lista de personas).
+10. Las animaciones de la galería traen su panel hecho (fútbol, baloncesto, tenis/voleibol, penales, tercios con lista de personas).
 
 ## Fases
 
