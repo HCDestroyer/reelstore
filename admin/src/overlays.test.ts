@@ -72,6 +72,10 @@ describe("overlayLinks", () => {
   });
   it("ignores a chroma colour that is not 6 hex digits", () => {
     expect(overlayLinks("https://x.test", keys, { chroma: "red" }).output).toBe("https://x.test/o/ou_abc");
+    expect(overlayLinks("https://x.test", keys, { target: "camerafi", audioDelayMs: 2000 }).output).toBe("https://x.test/o/ou_abc?para=camerafi&audio=2000");
+    expect(overlayLinks("https://x.test", keys, { target: "normal", audioDelayMs: 2000 }).output).toBe("https://x.test/o/ou_abc?audio=2000");
+    expect(overlayLinks("https://x.test", keys, { target: "camerafi", audioDelayMs: 9000 }).output).toBe("https://x.test/o/ou_abc?para=camerafi");
+    expect(overlayLinks("https://x.test", keys, { target: "camerafi", audioDelayMs: 0 }).output).toBe("https://x.test/o/ou_abc?para=camerafi");
   });
   it("gives no link for a key the person may not see", () => {
     expect(overlayLinks("https://x.test", {})).toEqual({ output: "", control: "" });

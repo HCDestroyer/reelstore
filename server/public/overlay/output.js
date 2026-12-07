@@ -22,6 +22,34 @@
 
   var core = window.OverlayCore;
   var params = new URLSearchParams(location.search);
+
+  // Per link (not per layer): the same overlay is loaded by apps that need different things. ?para=camerafi draws videos on a canvas and closes the app's
+  // player window; the explicit switches ?canvas=1|0, ?cerrar=1|0, ?sonido=1|0 and ?audio=<ms> override what each zone says.
+  var forLink = { canvas: null, close: null, sound: null, audio: null };
+  (function () {
+    var flag = function (name) {
+      var v = params.get(name);
+      return v === "1" ? true : v === "0" ? false : null;
+    };
+    if (params.get("para") === "camerafi") {
+      forLink.canvas = true;
+      forLink.close = true;
+    }
+    if (flag("canvas") !== null) forLink.canvas = flag("canvas");
+    if (flag("cerrar") !== null) forLink.close = flag("cerrar");
+    if (flag("sonido") !== null) forLink.sound = flag("sonido");
+    var a = params.get("audio");
+    if (a && /^\d{1,4}$/.test(a)) forLink.audio = Math.min(5000, parseInt(a, 10));
+  })();
+  /** What a video zone does on THIS link: the link's choice when it has one, else the zone's. */
+  function videoOptions(zone) {
+    return {
+      canvas: forLink.canvas !== null ? forLink.canvas : zone.canvas === true,
+      close: forLink.close !== null ? forLink.close : zone.closePlayer === true,
+      sound: forLink.sound !== null ? forLink.sound : zone.sound === true,
+      delay: forLink.audio !== null ? forLink.audio : zone.audioDelayMs > 0 ? zone.audioDelayMs : 0,
+    };
+  }
   var key = decodeURIComponent(location.pathname.split("/")[2] || "");
   var stage = document.getElementById("stage");
   var debugEl = document.getElementById("debug");
@@ -246,8 +274,9 @@
       } else if (content.type === "video") {
         var video = document.createElement("video");
         // With a delay the sound comes from a separate <audio> that starts later (see delayedAudio), so the video itself stays muted.
-        var delayMs = zone.sound === true && zone.audioDelayMs > 0 ? zone.audioDelayMs : 0;
-        video.muted = zone.sound !== true || delayMs > 0; // autoplay is only certain without sound; with sound, playVideos falls back to muted if the engine refuses
+        var opts = videoOptions(zone);
+        var delayMs = opts.sound && opts.delay > 0 ? opts.delay : 0;
+        video.muted = !opts.sound || delayMs > 0; // autoplay is only certain without sound; with sound, playVideos falls back to muted if the engine refuses
         video.setAttribute("playsinline", "");
         video.setAttribute("webkit-playsinline", "");
         video.setAttribute("disablepictureinpicture", "");
@@ -257,7 +286,7 @@
         // Repeat inside its element (the zone's "loop"), or play once and then get out of the way: a video that has ended is a black frame
         // in some engines, so it is hidden and whatever is behind the overlay (the programme) shows through, until the element ends.
         video.loop = zone.loop === true;
-        video._close = zone.closePlayer === true;
+        video._close = opts.close;
         if (delayMs > 0) video._delayMs = delayMs;
         video.style.objectFit = zone.fit;
         video.onended = function () {
@@ -279,7 +308,7 @@
         video.src = content.url;
         el.appendChild(video);
         if (delayMs > 0) delayedAudio(video, content.url);
-        if (zone.canvas === true) video._canvas = drawOnCanvas(rt, el, video, zone.fit);
+        if (opts.canvas) video._canvas = drawOnCanvas(rt, el, video, zone.fit);
       }
     }
     rt.rendered = idx;

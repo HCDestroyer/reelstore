@@ -355,6 +355,24 @@ async function main() {
     check(await until(() => dlPage.evaluate(() => document.querySelector(".zone.video video")._audioStarted === true), 4000), "and the audio starts after the delay");
     await dlPage.context().close();
 
+    // The same overlay, different links: ?para=camerafi draws the video on a canvas and closes the player window; explicit switches win over the zone.
+    const lk = await api("overlays", "POST", { name: "Por enlace", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: true, sound: true, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
+    const probe = async (query) => {
+      const pg = await open(`${base}/o/${lk.outKey}${query}`);
+      await until(() => pg.evaluate(() => !!document.querySelector(".layer")));
+      await control(lk, { cmd: "show", layerId: "spot" });
+      await until(() => pg.evaluate(() => !!document.querySelector(".zone.video video")), 8000);
+      const r = await pg.evaluate(() => { const v = document.querySelector(".zone.video video"); return { canvas: !!document.querySelector(".zone.video canvas"), muted: v.muted, close: v._close === true, delay: v._delayMs || 0 }; });
+      await pg.context().close();
+      return r;
+    };
+    const plain = await probe("");
+    check(!plain.canvas && !plain.close && !plain.muted && plain.delay === 0, `the normal link leaves the zone as it is (${JSON.stringify(plain)})`);
+    const cam = await probe("?para=camerafi&audio=1500");
+    check(cam.canvas && cam.close && cam.muted && cam.delay === 1500, `?para=camerafi draws on a canvas, closes the window and delays the sound (${JSON.stringify(cam)})`);
+    const off = await probe("?para=camerafi&canvas=0&cerrar=0&sonido=0");
+    check(!off.canvas && !off.close && off.muted, `and the explicit switches win over it (${JSON.stringify(off)})`);
+
     // Closing the app's own player window (iPhone apps): the video says it is in native full screen (stubbed here), so when it ends the page asks to leave and reloads.
     const cp = await api("overlays", "POST", { name: "Cerrar ventana", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: false, closePlayer: true, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
     const cpPage = await open(`${base}/o/${cp.outKey}`);

@@ -64,6 +64,10 @@ export interface LinkOptions {
   /** Chroma colour for apps that cannot do transparency (6 hex digits, no #). */
   chroma?: string;
   stretch?: boolean;
+  /** Where the link is loaded: `camerafi` draws videos on a canvas and closes the app's own player window (`?para=camerafi`). */
+  target?: "normal" | "camerafi";
+  /** Sound later than the picture, in ms (an app that shows the picture late): `?audio=`. */
+  audioDelayMs?: number;
 }
 
 /** The two links of an overlay on `base` (the public address of the server, which the person can edit: the panel may be open on a LAN address). */
@@ -72,6 +76,8 @@ export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ct
   const query = new URLSearchParams();
   if (options.chroma && /^[0-9a-fA-F]{6}$/.test(options.chroma)) query.set("bg", options.chroma.toLowerCase());
   if (options.stretch) query.set("fit", "stretch");
+  if (options.target === "camerafi") query.set("para", "camerafi");
+  if (options.audioDelayMs && Number.isInteger(options.audioDelayMs) && options.audioDelayMs > 0 && options.audioDelayMs <= 5000) query.set("audio", String(options.audioDelayMs));
   const suffix = query.toString() ? `?${query.toString()}` : "";
   return {
     output: overlay.outKey ? `${root}/o/${overlay.outKey}${suffix}` : "",

@@ -8,6 +8,7 @@ import { t } from "../i18n/es";
 import { baseProblem, defaultBase, overlayLinks, triggerLinks } from "../overlays";
 import type { Overlay } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
+import { SelectField } from "./SelectField";
 
 const BASE_KEY = "reelstore.overlayBase";
 const readBase = (): string => {
@@ -73,11 +74,13 @@ function LinksBody({ state, overlay, onChanged }: Props) {
   const [base, setBase] = useState(readBase);
   const [chroma, setChroma] = useState("");
   const [stretch, setStretch] = useState(false);
+  const [target, setTarget] = useState<"normal" | "camerafi">("normal");
+  const [audioDelay, setAudioDelay] = useState("0");
   const [which, setWhich] = useState<"out" | "ctl" | "both">("both");
   const confirm = useOverlayState();
   useBackToClose(confirm.isOpen, confirm.close);
 
-  const links = overlayLinks(base, current, { chroma, stretch });
+  const links = overlayLinks(base, current, { chroma, stretch, target, audioDelayMs: Math.round(Number(audioDelay)) || 0 });
   const problem = baseProblem(base);
   const insecure = problem === null && base.trim().startsWith("http://");
 
@@ -119,6 +122,24 @@ function LinksBody({ state, overlay, onChanged }: Props) {
             </div>
 
             <LinkRow label={t.overlays.outputLink} help={t.overlays.outputHelp} value={links.output} testId="link-output" />
+            <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-secondary)] p-3" data-testid="link-target">
+              <SelectField<"normal" | "camerafi">
+                label={t.overlays.target}
+                value={target}
+                options={[{ value: "normal", label: t.overlays.targetNormal }, { value: "camerafi", label: t.overlays.targetCamerafi }]}
+                onChange={setTarget}
+              />
+              <p className="text-xs text-[var(--muted)]">{target === "camerafi" ? t.overlays.targetCamerafiHelp : t.overlays.targetNormalHelp}</p>
+              {target === "camerafi" ? (
+                <div className="flex flex-col gap-1">
+                  <TextField value={audioDelay} onChange={(v) => setAudioDelay(v.replace(/[^0-9]/g, "").slice(0, 4))} className="w-48">
+                    <Label>{t.overlays.videoAudioDelay}</Label>
+                    <Input inputMode="numeric" placeholder="0" className="font-mono" />
+                  </TextField>
+                  <p className="text-xs text-[var(--muted)]">{t.overlays.targetAudioHelp}</p>
+                </div>
+              ) : null}
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <TextField value={chroma} onChange={(v) => setChroma(v.replace(/[^0-9a-fA-F]/g, "").slice(0, 6))}>
                 <Label>{t.overlays.chroma}</Label>
