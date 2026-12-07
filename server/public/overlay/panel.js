@@ -295,7 +295,11 @@
     card.appendChild(r1);
 
     // direction and length: Sube / Baja and 20 / 30 / 45 / 90 minutes
-    card.appendChild(el("span", "plabel", S.duration));
+    var shortClock = false;
+    var decl0 = declOf(widget, name);
+    if (decl0 && typeof decl0 !== "string" && decl0.limitMs && decl0.limitMs < 60000) shortClock = true;
+    widget.controls.forEach(function (c) { if (c.kind === "clock" && c.clock === name && c.limitMs && c.limitMs < 60000) shortClock = true; });
+    if (!shortClock) card.appendChild(el("span", "plabel", S.duration));
     var chips = el("div", "pchips");
     var dirBtns = {};
     var reconfig = function (dir, limitMs) {
@@ -312,13 +316,14 @@
     });
     var presetBtns = [];
     var wanted = widget.panel && widget.panel.presets && widget.panel.presets.length ? widget.panel.presets : PRESETS;
+    if (shortClock) wanted = [];
     wanted.forEach(function (m) {
       var b = el("button", "pchip", m + " " + S.min);
       b.onclick = function () { reconfig(undefined, m * 60000); };
       presetBtns.push({ el: b, ms: m * 60000 });
       chips.appendChild(b);
     });
-    card.appendChild(chips);
+    if (!shortClock) card.appendChild(chips);
 
     // the periods of the game (1T, 2T, prórroga...): each sets the clock and may write a text variable
     var periods = widget.panel && widget.panel.periods ? widget.panel.periods.filter(function (p) { return p.clock === name; }) : [];
@@ -328,12 +333,14 @@
       periods.forEach(function (per) {
         var b = el("button", "pchip pperiod", per.label);
         b.onclick = function () {
-          var limit = per.limitMin * 60000;
+          var current = clockOf(widget, name);
+          var limit = per.keepLimit && current.limitMs ? current.limitMs : per.limitMin * 60000;
           var dir = per.dir === "down" ? -1 : 1;
           cfg.send({ cmd: "clock", name: name, action: "config", dir: dir, limitMs: limit });
           var start = dir < 0 && !per.startMin ? limit : per.startMin * 60000;
           if (start) cfg.send({ cmd: "clock", name: name, action: "set", ms: start });
-          if (per.var) cfg.send({ cmd: "var", name: per.var, value: per.text });
+          // a number written as text ("3" for the third quarter) is sent as a number, so a "+1" button keeps working on it
+          if (per.var) cfg.send({ cmd: "var", name: per.var, value: /^\d{1,6}$/.test(per.text) ? Number(per.text) : per.text });
         };
         pc.appendChild(b);
       });
@@ -358,7 +365,7 @@
       cfg.send({ cmd: "clock", name: name, action: "set", ms: c.dir < 0 ? value + 60000 : value });
       if (was) cfg.send({ cmd: "clock", name: name, action: "start" });
     };
-    nudge.appendChild(extend);
+    if (!shortClock) nudge.appendChild(extend);
     card.appendChild(nudge);
 
     // the keypad

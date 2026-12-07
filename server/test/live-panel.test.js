@@ -235,6 +235,14 @@ test("the panel layout of an animation is validated and reaches the control view
   assert.deepEqual(ok.panel.presets, [20, 45]);
   assert.equal(ok.panel.periods[0].startMin, 0);
   assert.equal(parseAnimationDoc(base).panel, null);
+  const kept = parseAnimationDoc({ ...base, panel: { periods: [{ label: "C1", clock: "reloj", dir: "down", limitMin: 12, keepLimit: true, var: "periodo", text: "1" }] } });
+  assert.equal(kept.panel.periods[0].keepLimit, true);
+  assert.equal(kept.panel.periods[0].text, "1");
+  // the two basketball boards and the football ones of the gallery carry their panel
+  const { SPORTS_GALLERY } = await import("../src/animation-gallery-sports.js");
+  assert.deepEqual(SPORTS_GALLERY.find((g) => g.galleryId === "marcador-baloncesto").panel.presets, [10, 12, 5]);
+  assert.equal(SPORTS_GALLERY.find((g) => g.galleryId === "marcador-reloj-tiro").panel.periods.length, 5);
+  assert.equal(SPORTS_GALLERY.find((g) => g.galleryId === "marcador-esquina").panel.periods.length, 4);
   for (const bad of [{ presets: [0] }, { presets: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, { periods: [{ label: "x", clock: "nope", dir: "up", limitMin: 5 }] }, { periods: [{ label: "x", clock: "reloj", dir: "sideways", limitMin: 5 }] }, { periods: [{ label: "x", clock: "reloj", dir: "up", limitMin: 5, startMin: 9 }] }, { periods: [{ label: "", clock: "reloj", dir: "up", limitMin: 5 }] }, "x"]) {
     assert.throws(() => parseAnimationDoc({ ...base, panel: bad }), /panel/);
   }

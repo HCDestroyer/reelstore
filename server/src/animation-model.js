@@ -265,6 +265,8 @@ function parsePanel(raw, clockNames) {
     if (p.dir !== "up" && p.dir !== "down") fail(`${label}.dir must be up or down`);
     const item = { label: p.label.trim(), clock: p.clock, dir: p.dir, limitMin: integer(p.limitMin, `${label}.limitMin`, 1, 600), startMin: integer(p.startMin ?? 0, `${label}.startMin`, 0, 600) };
     if (item.startMin > item.limitMin) fail(`${label}.startMin cannot be above its limit`);
+    // keepLimit: use the length the person picked for the clock (10 or 12 minute quarters) instead of limitMin
+    if (p.keepLimit === true) item.keepLimit = true;
     if (p.var !== undefined) {
       item.var = goodName(p.var, `${label}.var`);
       if (typeof p.text !== "string" || p.text.length > 100) fail(`${label}.text must be a text of at most 100 characters`);

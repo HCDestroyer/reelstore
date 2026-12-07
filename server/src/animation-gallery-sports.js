@@ -44,6 +44,12 @@ const FOOT_PANEL = {
   ],
 };
 
+/** The live panel of a basketball scoreboard: quarters of 10 or 12 minutes (the chip picks the length), each period starts the countdown and writes the quarter. */
+const BASKET_PANEL = {
+  presets: [10, 12, 5],
+  periods: [1, 2, 3, 4].map((n) => ({ label: `C${n}`, clock: "reloj", dir: "down", limitMin: 12, startMin: 0, keepLimit: true, var: "periodo", text: String(n) })).concat([{ label: "Prórroga", clock: "reloj", dir: "down", limitMin: 5, startMin: 0, var: "periodo", text: "5" }]),
+};
+
 /** A football scoreboard: `pulse` are the elements that grow when a goal is scored, `flash` the ones that blink. */
 function footballBoard({ extraVars = {}, extraControls = [], aspect = "wide", galleryId, name, description, elements, enter, leave, pulse, flash = [], weight = "light", loop = null, extraParams = [] }) {
   const pulseTracks = pulse.map((id) => track(id, "scale", key(0, 1, "out"), key(250, 1.3, "inout"), key(900, 1)));
@@ -242,6 +248,7 @@ const BOARDS = [
       { id: "ck1", label: "Iniciar reloj", kind: "clock", clock: "reloj", action: "start" },
       { id: "ck2", label: "Parar reloj", kind: "clock", clock: "reloj", action: "stop" },
     ],
+    panel: BASKET_PANEL,
   },
 ];
 
@@ -654,6 +661,7 @@ const MORE_BOARDS = [
         { id: "t2", label: "Parar 24 s", kind: "clock", clock: "tiro", action: "stop", dir: "down", limitMs: 24000 },
         { id: "t3", label: "Reiniciar 24 s", kind: "clock", clock: "tiro", action: "reset", dir: "down", limitMs: 24000 },
       ],
+      panel: BASKET_PANEL,
     }),
   },
 ];

@@ -127,6 +127,26 @@ async function main() {
   await page.keyboard.press("Escape");
   check(!(await page.locator("#panel").isVisible()), "Escape closes the panel");
 
+  // ---------------------------------------------------------------------------------------- basketball: quarters of 10 or 12 minutes
+  const bAnim = await api("animations", "POST", { galleryId: "marcador-reloj-tiro" });
+  const bo = await api("overlays", "POST", {
+    name: "Basquet",
+    layers: [{ id: "sb", name: "Marcador", format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 60, h: 16, content: { type: "animation", animationId: bAnim.id, params: {} } }], slides: [slide], timing: { mode: "manual", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } }],
+  });
+  const bp = await open(`${base}/c/${bo.ctlKey}`, { width: 390, height: 844 });
+  await bp.locator("[data-panel]").click();
+  await bp.locator('[data-tab="clock"]').click();
+  check((await bp.locator(".pread").count()) === 2, "the basketball panel has the game clock and the 24 s clock");
+  const game = bp.locator(".pclock").first();
+  await game.locator(".pperiod", { hasText: "C2" }).click();
+  check(await until(async () => (await game.locator(".pread").textContent()) === "12:00"), "C2 starts a 12-minute countdown");
+  await game.locator(".pchip", { hasText: "10 min" }).click();
+  await game.locator(".pperiod", { hasText: "C3" }).click();
+  check(await until(async () => (await game.locator(".pread").textContent()) === "10:00"), "choosing 10 min first makes C3 a 10-minute quarter");
+  check(await until(async () => (await (await fetch(`${base}/c/${bo.ctlKey}/state`)).json()).vars.periodo === 3), "and writes the quarter number as a number");
+  check(!(await bp.locator(".pclock").nth(1).textContent()).includes("Duración") && !(await bp.locator(".pclock").nth(1).textContent()).includes("Ampliar"), "the 24 s clock offers no minute presets nor added time");
+  check(bp.errors.length === 0, "no page errors on the basketball panel");
+
   // ---------------------------------------------------------------------------------------- the scorer's link
   const scorer = await open(`${base}/m/${o.scoreKey}`, { width: 390, height: 844 });
   check(await until(() => scorer.locator("#panel .pscore").count().then((n) => n === 2)), "the scorer's link opens the panel by itself");
