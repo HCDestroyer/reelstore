@@ -56,8 +56,8 @@ export const SCREENS_GALLERY = [
     galleryId: "pantalla-salvapantallas",
     name: "Pantalla · salvapantallas",
     description: "Barras de color que se deslizan despacio y el nombre del canal. Ligera y sin parar.",
-    elements: [box("bg", 0, 0, 100, 100, "#0b0b1a"), box("b1", -20, 10, 60, 14, "#5b4bf0", { radius: 50, opacity: 0.5 }), box("b2", 40, 38, 70, 14, "#ec4899", { radius: 50, opacity: 0.45 }), box("b3", -10, 66, 55, 14, "#22d3ee", { radius: 50, opacity: 0.4 }), text("name", 0, 40, 100, 20, "{{p.nombre}}", 16)],
-    motions: { in: { durationMs: 900, tracks: allIn(["bg", "b1", "b2", "b3", "name"], 900) }, out: { durationMs: 600, tracks: allOut(["bg", "b1", "b2", "b3", "name"], 600) }, loop: { durationMs: 12000, tracks: [track("b1", "x", key(0, 0, "inout"), key(6000, 40, "inout"), key(12000, 0)), track("b2", "x", key(0, 0, "inout"), key(6000, -35, "inout"), key(12000, 0)), track("b3", "x", key(0, 0, "inout"), key(6000, 50, "inout"), key(12000, 0))] }, events: {} },
+    elements: [box("bg", 0, 0, 100, 100, "#0b0b1a"), box("b1", 4, 10, 52, 14, "#5b4bf0", { radius: 50, opacity: 0.5 }), box("b2", 42, 38, 54, 14, "#ec4899", { radius: 50, opacity: 0.45 }), box("b3", 6, 66, 48, 14, "#22d3ee", { radius: 50, opacity: 0.4 }), text("name", 0, 40, 100, 20, "{{p.nombre}}", 16)],
+    motions: { in: { durationMs: 900, tracks: allIn(["bg", "b1", "b2", "b3", "name"], 900) }, out: { durationMs: 600, tracks: allOut(["bg", "b1", "b2", "b3", "name"], 600) }, loop: { durationMs: 12000, tracks: [track("b1", "x", key(0, 0, "inout"), key(6000, 24, "inout"), key(12000, 0)), track("b2", "x", key(0, 0, "inout"), key(6000, -24, "inout"), key(12000, 0)), track("b3", "x", key(0, 0, "inout"), key(6000, 24, "inout"), key(12000, 0))] }, events: {} },
     params: [{ id: "nombre", label: "Nombre", type: "text", default: "TU CANAL" }],
   }),
   S({

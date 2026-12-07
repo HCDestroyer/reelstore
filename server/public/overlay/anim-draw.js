@@ -171,7 +171,12 @@
         te.__dirty = false;
         var base = (te.__size / 100) * h;
         te.style.fontSize = base + "px";
-        if (te.clientWidth > 4 && te.scrollWidth > te.clientWidth + 1) te.style.fontSize = Math.max(base * 0.4, base * (te.clientWidth / te.scrollWidth) * 0.97) + "px";
+        // measured with the text pushed to the left: content that overflows to the left (right-aligned or centred) is not counted by scrollWidth otherwise
+        var justify = te.style.justifyContent;
+        te.style.justifyContent = "flex-start";
+        var needed = te.scrollWidth;
+        te.style.justifyContent = justify;
+        if (te.clientWidth > 4 && needed > te.clientWidth + 1) te.style.fontSize = Math.max(base * 0.4, base * (te.clientWidth / needed) * 0.97) + "px";
       }
       // events: a rule fires when a variable changes; a button of the control fires a named one
       if (inst.lastVars !== null && content.rules) {
