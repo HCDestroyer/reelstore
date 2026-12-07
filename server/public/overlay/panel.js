@@ -181,7 +181,7 @@
     var undo = el("button", "pundo", S.undo);
     undo.onclick = function () { cfg.send({ cmd: "undo" }); };
     actions.appendChild(undo);
-    var closeBtn = el("button", "pclose", S.close);
+    var closeBtn = el("button", "pclose lv4", S.close);
     closeBtn.onclick = close;
     if (!solo()) actions.appendChild(closeBtn);
     head.appendChild(actions);
@@ -204,7 +204,7 @@
     dyn.undo = undo;
 
     var bar = el("div", "pbar");
-    var vis = el("button", "pvis", "");
+    var vis = el("button", "pvis lv1", "");
     vis.onclick = function () {
       var l = layerOf(cfg.view(), cur.layerId);
       cfg.send({ cmd: l && l.state.enabled && l.visible ? "hide" : "show", layerId: cur.layerId });
@@ -270,7 +270,7 @@
       cell.appendChild(value);
       var row = el("div", "prow");
       if (c.kind === "add") {
-        var plus = el("button", "pbig", c.delta > 0 ? "+" + c.delta : String(c.delta));
+        var plus = el("button", "pbig lv2", c.delta > 0 ? "+" + c.delta : String(c.delta));
         plus.onclick = function () { cfg.send({ cmd: "var", scope: widget.scope, name: c.var, delta: c.delta }); };
         var minus = el("button", "pminus", c.delta > 0 ? "−" + c.delta : "+" + (-c.delta));
         minus.onclick = function () { cfg.send({ cmd: "var", scope: widget.scope, name: c.var, delta: -c.delta }); };
@@ -279,7 +279,7 @@
         if (c.delta > 0) dyn.scoreButtons.push(plus);
         dyn.score.push({ el: value, name: c.var, widget: widget, start: widget.vars[c.var] });
       } else {
-        var set = el("button", "pbig", c.label);
+        var set = el("button", "pbig lv2", c.label);
         set.onclick = function () { cfg.send({ cmd: "var", scope: widget.scope, name: c.var, value: c.value }); };
         row.appendChild(set);
         value.hidden = true;
@@ -309,7 +309,7 @@
     var read = el("div", "pread tabular", "00:00");
     read.setAttribute("aria-live", "off");
     card.appendChild(read);
-    var go = el("button", "pbig pgo", S.start);
+    var go = el("button", "pbig pgo lv1", S.start);
     var running = function () { return !!clockOf(widget, name).running; };
     go.onclick = function () {
       var c = clockOf(widget, name);
@@ -317,7 +317,7 @@
       if (!live) cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "config", dir: c.dir, limitMs: c.limitMs });
       cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: running() ? "stop" : "start" });
     };
-    var reset = el("button", "", S.reset);
+    var reset = el("button", "lvw", S.reset);
     reset.onclick = function () { cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "reset" }); };
     var r1 = el("div", "prow");
     r1.appendChild(go);
@@ -407,7 +407,7 @@
     "123456789".split("").forEach(function (k) { addKey(k); });
     addKey("C");
     addKey("0");
-    var okb = el("button", "pkey pset", S.set);
+    var okb = el("button", "pkey pset lv2", S.set);
     function addKey(k) {
       var b = el("button", "pkey", k === "C" ? "⌫" : k);
       b.setAttribute("aria-label", k === "C" ? S.clear : k);
@@ -439,7 +439,7 @@
   function buildEvents(body, widget, controls) {
     var grid = el("div", "pgrid");
     controls.forEach(function (c) {
-      var b = el("button", "pbig pevent", c.label);
+      var b = el("button", "pbig pevent lv2", c.label);
       b.onclick = function () { cfg.send({ cmd: "event", scope: widget.scope, name: c.event }); };
       grid.appendChild(b);
     });
@@ -528,7 +528,7 @@
       body.appendChild(field);
     });
     var foot = el("div", "pfoot");
-    var save = el("button", "psave", S.saveDefault);
+    var save = el("button", "psave lv1", S.saveDefault);
     save.onclick = function () {
       widget.uses.forEach(function (key) {
         var p = pairOf(key);
@@ -550,7 +550,7 @@
     var now = cfg.now();
     var on = layer.state.enabled && layer.visible;
     dyn.vis.textContent = on ? S.hide : S.show;
-    dyn.vis.className = "pvis" + (on ? " on" : "");
+    dyn.vis.className = "pvis lv1" + (on ? " on" : "");
     dyn.vis.setAttribute("aria-label", (on ? S.onAir : S.off) + ": " + (on ? S.hide : S.show));
     var u = v.undo || [];
     dyn.undo.disabled = !u.length;

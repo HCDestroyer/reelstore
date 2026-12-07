@@ -197,7 +197,6 @@
   .panelbtn { background: var(--accent-tint); border: 1px solid var(--rs-info-edge); color: var(--accent-text); font-weight: 700; box-shadow: var(--sh-hi), var(--sh-btn); }
   .panelbtn::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
   #dock { background: var(--rs-island-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 -10px 30px rgba(22, 18, 70, .14); }
-  #dock #hideAll { background: var(--danger-tint); color: var(--danger-text); border-color: var(--rs-danger-edge); }
 
   /* the panel of one animation */
   .psheet { background: var(--bg); box-shadow: var(--sh-pop); }
@@ -206,11 +205,22 @@
   .pactions { flex: 1 1 auto; display: flex; gap: 8px; justify-content: flex-end; }
   .pactions button { flex: 0 1 auto; }
   .pbrand { width: 30px; height: 30px; flex: none; }
-  /* main actions */
-  .pvis, .pbig, .pset, .psave { background: var(--rs-save-gradient); color: #fff; border-color: transparent; box-shadow: var(--sh-cta); }
+  /* The levels of an action (one meaning each, so what a button does is what it looks like):
+       lv1 = THE action of the view (brand gradient, big, strong shadow): put on air, start, save
+       lv2 = a frequent action (solid accent): +1, an event, confirm a typed time
+       lv3 = secondary (neutral, border): -1, +/- minutes, apply, undo
+       lv4 = quiet (text only): close, show the hidden buttons
+       lvw = careful, it resets or pauses (amber)
+       lvd = takes things off the air (red; the strong one is for everything at once) */
+  .lv1 { background: var(--rs-save-gradient); color: #fff; border-color: transparent; box-shadow: var(--sh-cta); font-weight: 800; }
+  .lv2 { background: var(--accent); color: #fff; border-color: transparent; font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(40, 25, 140, .4), 0 5px 12px rgba(91, 75, 240, .3); }
+  .lv4, #hiddenBtn { background: transparent; border-color: transparent; box-shadow: none; color: var(--accent-text); font-weight: 700; }
+  .lvw, #pauseAll { background: var(--warn-bg); border-color: var(--warn-edge); color: var(--text); font-weight: 700; }
+  #hideAll { background: var(--rs-danger-solid); color: #fff; border-color: transparent; font-weight: 800; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(120, 10, 40, .5), 0 8px 18px var(--rs-danger-glow); }
+  #pauseAll.armed, #hideAll.armed { outline: 3px solid var(--rs-danger-edge); outline-offset: 2px; }
   .pvis.on { background: var(--danger-tint); color: var(--danger-text); border: 1px solid var(--rs-danger-edge); box-shadow: var(--sh-hi), var(--sh-btn); }
   /* secondary */
-  .pminus, .pchip, .pkey, .pundo, .pclose { background: var(--default); color: var(--text); }
+  .pminus, .pchip, .pkey, .pundo { background: var(--default); color: var(--text); }
   /* selected (not an action) */
   .ptab { background: var(--default); }
   .ptab[aria-selected="true"], .pchip[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent-text); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--sh-btn); font-weight: 800; }
@@ -240,7 +250,6 @@
   .dockrow { display: flex; gap: 8px; max-width: 1096px; margin: 0 auto; }
   .dockrow button { flex: 1 1 0; min-height: 54px; font-size: 15px; }
   #pauseAll.armed { background: var(--warn-bg); box-shadow: inset 0 0 0 2px var(--warn-edge); }
-  #hideAll { color: var(--danger-text); background: var(--danger-tint); }
   #hideAll.armed { background: var(--danger); color: #fff; }
 
   details.help { margin: 4px 0 4px; font-size: 14px; color: var(--muted); }
