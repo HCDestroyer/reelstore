@@ -386,6 +386,8 @@ The same `app/` build also runs in a desktop browser (useful for development and
   of the element's SHORTER side (px, set by `anim-draw.js`), so a pill is a pill. `animation-gallery-sports.js` adds 9 scoreboards (esquina, inferior, vertical, píldora, tv, mínimo, neón, bug, baloncesto) and 8 match-event banners
   (gol, amarillas, roja, cambio, VAR, tiempo añadido, penal, medio tiempo): shapes follow general broadcast conventions and copy no network's logos, colours, fonts or names. Test: the gallery step of
   `overlay.e2e.cjs` draws every gallery animation (all elements, no raw `{{ }}`, no page errors; `SHOTS=<dir>` saves screenshots on a chroma background, which is how the pill/oval and empty-score problems were seen).
+  `animation-gallery-lower.js` adds 18 text-only lower thirds (línea, banda, etiqueta, dos colores, cristal, última hora, cita, en vivo+lugar, patrocinio) and the big-event ones (moda, look, ficha de obra, artista y gira, inauguración,
+  actividad pública, ahora y luego, premio, etiqueta de redes); the designs that need a photo or a logo (round photo, channel logo, big guest, song cover, sponsor logos, speaker photo) wait for image parameters.
   Still missing from the 26 designed scoreboards: flip digits, sets (tennis/volleyball), timeline, tournament, with stats, half-time screen, penalties shootout, other results, final, next match, table, shot clock...
 - **Not done / not verified**: the editor of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
