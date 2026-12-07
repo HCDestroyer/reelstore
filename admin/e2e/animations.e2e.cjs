@@ -194,10 +194,17 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await anim.getByRole("button", { name: "Añadir regla" }).click();
   await anim.getByRole("button", { name: "Disparar un evento" }).click();
   check(await anim.locator("[data-control]").count() === 1, "a control button is added");
+  // a bar that fills with a variable, and a button that sets a variable
+  await anim.locator("[data-element='box1']").getByRole("button").first().click();
+  await anim.locator("[data-testid='fill-form']").getByRole("button", { name: /Barra que se llena/ }).click();
+  await page.getByRole("option", { name: "Con una variable" }).click();
+  check(await anim.locator("[data-testid='fill-form']").getByRole("textbox").first().inputValue() === "local.posesion", "a box can be given a bar that fills with a variable");
+  await anim.getByRole("button", { name: "Fijar una variable" }).click();
+  check(await anim.locator("[data-control]").count() === 2, "a button that sets a variable is added");
   await anim.getByRole("button", { name: "Guardar animación" }).click();
   await page.getByRole("button", { name: /^Mis animaciones/ }).waitFor({ timeout: 8000 });
   const made = (await api("animations")).body.find((a) => a.name === "Mi etiqueta propia");
-  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys[0].v === -50 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event", "the saved animation has its elements, movements, event, rule and button");
+  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys[0].v === -50 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event" && made.controls[1].kind === "set" && made.controls[1].value === "AVISO" && made.elements[0].fill && made.elements[0].fill.var === "local.posesion", "the saved animation has its elements, movements, event, rule and button");
   check(made && made.params[0].default === "MUNDO", "and its parameter");
   // open it again, change something, save
   await page.getByRole("button", { name: /^Mis animaciones/ }).click();

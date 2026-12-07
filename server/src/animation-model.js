@@ -56,6 +56,16 @@ function parseElement(raw, seen, label) {
     refOf(raw.bgParam, `${label}.bgParam`);
     element.bgParam = raw.bgParam;
   }
+  // A bar that fills with a variable or a clock: its width is the fraction of [min, max] reached (clock values are in seconds).
+  if (raw.fill !== undefined && raw.fill !== null) {
+    if (raw.type !== "box" || typeof raw.fill !== "object") fail(`${label}.fill is only for a box`);
+    const hasVar = raw.fill.var !== undefined, hasClock = raw.fill.clock !== undefined;
+    if (hasVar === hasClock) fail(`${label}.fill needs a variable or a clock, not both`);
+    const min = number(raw.fill.min ?? 0, `${label}.fill.min`, -100000, 100000);
+    const max = number(raw.fill.max ?? 100, `${label}.fill.max`, -100000, 100000);
+    if (max <= min) fail(`${label}.fill.max must be above min`);
+    element.fill = hasVar ? { var: goodName(raw.fill.var, `${label}.fill.var`), min, max } : { clock: goodName(raw.fill.clock, `${label}.fill.clock`), min, max };
+  }
   if (raw.type === "image") {
     // A picture is never named by the design (no addresses): it is filled in by an image parameter when the animation is used.
     refOf(raw.imageParam, `${label}.imageParam`);
@@ -122,8 +132,14 @@ function parseControl(raw, events, clockNames, label, seen) {
     }
     return clock;
   }
+  if (raw.kind === "set") {
+    // Sets a variable to a fixed value (a text such as "Saque de esquina", or a number): the play banner and the like.
+    const value = raw.value;
+    if (!(typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 100000) && !(typeof value === "string" && value.length <= 100)) fail(`${label}.value must be a number or a text of at most 100 characters`);
+    return { ...base, kind: "set", var: goodName(raw.var, `${label}.var`), value };
+  }
   void clockNames;
-  return fail(`${label}.kind must be add, event or clock`);
+  return fail(`${label}.kind must be add, set, event or clock`);
 }
 
 /** Validates the body of an animation and returns the fields to store (never an id, an owner or the sharing: those are the server's). */

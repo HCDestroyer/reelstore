@@ -245,3 +245,33 @@ test("a picture chosen for an animation reaches the output page through the over
   assert.deepEqual(copy.body.layers[0].zones[0].content.params, {}, "the picture was taken out of the copy's settings");
   assert.equal(copy.body.droppedContent, 1);
 });
+
+test("a +1 on a variable nobody has touched starts from the value the design shows, so the screen and the button agree", async () => {
+  const a = (await api(root, "animations", "POST", { galleryId: "marcador-baloncesto" })).body;
+  const o = await api(root, "overlays", "POST", overlayWith(a.id, {}));
+  const cmd = (body) => fetch(`${base}/c/${o.body.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await cmd({ cmd: "var", name: "periodo", delta: 1 })).status, 200);
+  assert.equal((await getJson(`/o/${o.body.outKey}/state`)).body.vars.periodo, 2, "the quarter shown as 1 goes to 2");
+  assert.equal((await cmd({ cmd: "var", name: "otra.cosa", delta: 1 })).status, 200);
+  assert.equal((await getJson(`/o/${o.body.outKey}/state`)).body.vars["otra.cosa"], 1, "an undeclared variable starts from 0");
+});
+
+test("set controls: a fixed text or number, validated", () => {
+  const base = simple({ controls: [{ id: "s", label: "Aviso", kind: "set", var: "aviso", value: "FALTA" }, { id: "n", label: "Cero", kind: "set", var: "x", value: 0 }] });
+  assert.equal(parseAnimationDoc(base).controls.length, 2);
+  for (const bad of [{ value: { a: 1 } }, { value: "x".repeat(101) }, { value: Infinity }, { var: "a b" }]) {
+    assert.throws(() => parseAnimationDoc(simple({ controls: [{ id: "s", label: "Aviso", kind: "set", var: "aviso", value: "x", ...bad }] })), /value|var/);
+  }
+});
+
+test("a bar that fills with a variable or a clock: one source, a range, only on a box", () => {
+  const el = (extra) => ({ id: "b", type: "box", x: 0, y: 0, w: 50, h: 10, ...extra });
+  const ok = parseAnimationDoc(simple({ elements: [el({ fill: { var: "local.posesion", min: 0, max: 100 } })], motions: { events: {} }, rules: [], controls: [], params: [] }));
+  assert.deepEqual(ok.elements[0].fill, { var: "local.posesion", min: 0, max: 100 });
+  const clock = parseAnimationDoc(simple({ elements: [el({ fill: { clock: "reloj", max: 5400 } })], motions: { events: {} }, rules: [], controls: [], params: [] }));
+  assert.deepEqual(clock.elements[0].fill, { clock: "reloj", min: 0, max: 5400 });
+  for (const fill of [{ var: "a", clock: "b" }, {}, { var: "a", min: 5, max: 5 }, { var: "__proto__" }, { var: "a b" }]) {
+    assert.throws(() => parseAnimationDoc(simple({ elements: [el({ fill })], motions: { events: {} }, rules: [], controls: [], params: [] })), /fill|name|a-z|letters/i, JSON.stringify(fill));
+  }
+  assert.throws(() => parseAnimationDoc(simple({ elements: [{ id: "t", type: "text", x: 0, y: 0, w: 5, h: 5, text: "x", fill: { var: "a" } }], motions: { events: {} }, rules: [], controls: [], params: [] })), /only for a box/);
+});

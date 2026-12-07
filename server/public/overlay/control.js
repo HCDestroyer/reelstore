@@ -590,6 +590,7 @@
           }
           b.onclick = function () {
             if (c.kind === "add") send({ cmd: "var", name: c.var, delta: c.delta });
+            else if (c.kind === "set") send({ cmd: "var", name: c.var, value: c.value });
             else if (c.kind === "event") send({ cmd: "event", name: c.event });
             else {
               var clockCmd = { cmd: "clock", name: c.clock, action: c.action };

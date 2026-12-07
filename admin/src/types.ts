@@ -423,9 +423,11 @@ export interface AnimationParam {
 export interface AnimationControl {
   id: string;
   label: string;
-  kind: "add" | "event" | "clock";
+  kind: "add" | "set" | "event" | "clock";
   var?: string;
   delta?: number;
+  /** A `set` button: the fixed value it gives the variable. */
+  value?: string | number;
   event?: string;
   clock?: string;
   action?: "start" | "stop" | "reset";

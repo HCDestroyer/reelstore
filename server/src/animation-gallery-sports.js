@@ -290,6 +290,8 @@ const withOpening = (board) => {
   return { ...board, motions: { ...board.motions, events: { gol: { durationMs: 4600, tracks: [...gol.tracks, open("drop"), open("scorer"), track("drop", "scaleY", key(0, 0.2, "out"), key(400, 1), key(4000, 1), key(4600, 0.2))] } } } };
 };
 
+const withFlip = (board) => ({ ...board, motions: { ...board.motions, events: { gol: { durationMs: 700, tracks: ["cardA", "cardB", "scoreA", "scoreB"].map((id) => track(id, "scaleY", key(0, 1, "in"), key(250, 0.05, "out"), key(700, 1))) } } } });
+
 const MORE_BOARDS = [
   footballBoard({
     galleryId: "marcador-escudos",
@@ -459,6 +461,74 @@ const MORE_BOARDS = [
     motions: { in: { durationMs: 700, tracks: [track("bg", "y", key(0, 100, "out"), key(600, 0)), ...allIn(["bg", "tag", "tg", "r1", "r2", "r3"], 700)] }, out: { durationMs: 450, tracks: [track("bg", "y", key(0, 0, "in"), key(450, 100)), ...allOut(["bg", "tag", "tg", "r1", "r2", "r3"], 450)] }, loop: null, events: {} },
     params: [{ id: "etiqueta", label: "Etiqueta", type: "text", default: "JORNADA" }, { id: "r1", label: "Resultado 1", type: "text", default: "Tigres 2–1 Leones" }, { id: "r2", label: "Resultado 2", type: "text", default: "Águilas 0–0 Toros" }, { id: "r3", label: "Resultado 3", type: "text", default: "Lobos 3–2 Osos" }],
   }),
+  footballBoard({
+    galleryId: "marcador-posesion",
+    name: "Marcador · posesión y aviso de jugada",
+    description: "Marcador con dos barras de posesión y una franja que avisa «saque de esquina», «fuera de juego»…",
+    elements: [
+      box("bg", 0, 0, 100, 60, NAVY, { radius: 10, opacity: 0.95 }),
+      text("nameA", 3, 6, 34, 48, "{{p.local.short}}", 30, {}, { align: "left" }),
+      text("score", 38, 4, 24, 52, "{{local.goles}} - {{visita.goles}}", 40),
+      text("nameB", 63, 6, 34, 48, "{{p.visita.short}}", 30, {}, { align: "right" }),
+      box("trackA", 3, 66, 46, 6, "#2d2d52", { radius: 50 }),
+      box("barA", 3, 66, 46, 6, ACCENT, { radius: 50, bgParam: "local.color", fill: { var: "local.posesion", min: 0, max: 100 } }),
+      box("trackB", 51, 66, 46, 6, "#2d2d52", { radius: 50 }),
+      box("barB", 51, 66, 46, 6, "#e11d48", { radius: 50, bgParam: "visita.color", fill: { var: "visita.posesion", min: 0, max: 100 } }),
+      text("poss", 3, 74, 94, 14, "Posesión {{local.posesion}}% – {{visita.posesion}}%", 14, {}, { weight: "normal", color: "#cfcce8", align: "center" }),
+      box("alert", 20, 90, 60, 10, "#ffd666", { radius: 50 }),
+      text("aviso", 20, 90, 60, 10, "{{aviso}}", 20, {}, { color: "#1a1a1a" }),
+    ],
+    enter: { durationMs: 700, tracks: [track("bg", "y", key(0, -60, "out"), key(550, 0)), ...allIn(["bg", "nameA", "score", "nameB", "trackA", "barA", "trackB", "barB", "poss"], 600), track("alert", "opacity", key(0, 0), key(700, 0)), track("aviso", "opacity", key(0, 0), key(700, 0))] },
+    leave: { durationMs: 400, tracks: allOut(["bg", "nameA", "score", "nameB", "trackA", "barA", "trackB", "barB", "poss", "alert", "aviso"], 400) },
+    pulse: ["score"],
+    extraVars: { "local.posesion": 50, "visita.posesion": 50, aviso: "" },
+    extraControls: [
+      { id: "pl", label: "Posesión local +5", kind: "add", var: "local.posesion", delta: 5 },
+      { id: "plm", label: "Posesión local −5", kind: "add", var: "local.posesion", delta: -5 },
+      { id: "pv", label: "Posesión visita +5", kind: "add", var: "visita.posesion", delta: 5 },
+      { id: "pvm", label: "Posesión visita −5", kind: "add", var: "visita.posesion", delta: -5 },
+      { id: "a1", label: "Aviso: saque de esquina", kind: "set", var: "aviso", value: "SAQUE DE ESQUINA" },
+      { id: "a2", label: "Aviso: fuera de juego", kind: "set", var: "aviso", value: "FUERA DE JUEGO" },
+      { id: "a3", label: "Aviso: falta", kind: "set", var: "aviso", value: "FALTA" },
+      { id: "a4", label: "Aviso: penal", kind: "set", var: "aviso", value: "PENAL" },
+      { id: "a0", label: "Quitar aviso", kind: "set", var: "aviso", value: "" },
+    ],
+  }),
+  footballBoard({
+    galleryId: "marcador-tiempo",
+    name: "Marcador · con barra de tiempo",
+    description: "Una barra que avanza con el reloj del partido (90 minutos).",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 10, opacity: 0.95 }),
+      text("nameA", 3, 6, 34, 56, "{{p.local}}", 34, {}, { align: "left" }),
+      text("score", 38, 4, 24, 60, "{{local.goles}} - {{visita.goles}}", 46),
+      text("nameB", 63, 6, 34, 56, "{{p.visita}}", 34, {}, { align: "right" }),
+      box("track", 3, 76, 94, 8, "#2d2d52", { radius: 50 }),
+      box("bar", 3, 76, 94, 8, ACCENT, { radius: 50, bgParam: "acento", fill: { clock: "reloj", min: 0, max: 5400 } }),
+      text("clock", 3, 62, 94, 14, "{{reloj}}", 14, {}, { weight: "normal", color: "#cfcce8" }),
+    ],
+    enter: { durationMs: 700, tracks: [track("bg", "y", key(0, 60, "out"), key(550, 0)), ...allIn(["bg", "nameA", "score", "nameB", "track", "bar", "clock"], 650)] },
+    leave: { durationMs: 400, tracks: allOut(["bg", "nameA", "score", "nameB", "track", "bar", "clock"], 400) },
+    pulse: ["score"],
+  }),
+  withFlip(footballBoard({
+    galleryId: "marcador-giro",
+    name: "Marcador · dígitos que giran",
+    description: "Cada cifra está en una tarjeta que da la vuelta cuando cambia el marcador.",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 10, opacity: 0.95 }),
+      text("nameA", 3, 10, 26, 80, "{{p.local.short}}", 34, {}, { align: "left" }),
+      box("cardA", 30, 12, 15, 76, "#2d2d52", { radius: 12 }),
+      text("scoreA", 30, 12, 15, 76, "{{local.goles}}", 62),
+      box("cardB", 55, 12, 15, 76, "#2d2d52", { radius: 12 }),
+      text("scoreB", 55, 12, 15, 76, "{{visita.goles}}", 62),
+      text("nameB", 71, 10, 26, 80, "{{p.visita.short}}", 34, {}, { align: "right" }),
+    ],
+    enter: { durationMs: 600, tracks: [...allIn(["bg", "nameA", "cardA", "scoreA", "cardB", "scoreB", "nameB"], 600), track("cardA", "scaleY", key(0, 0.2, "out"), key(600, 1)), track("cardB", "scaleY", key(0, 0.2, "out"), key(600, 1))] },
+    leave: { durationMs: 400, tracks: allOut(["bg", "nameA", "cardA", "scoreA", "cardB", "scoreB", "nameB"], 400) },
+    pulse: [],
+    flash: [],
+  })),
   footballBoard({
     galleryId: "marcador-final",
     name: "Marcador · resultado final",

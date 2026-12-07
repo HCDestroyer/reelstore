@@ -190,7 +190,7 @@ teléfono, sin cuenta). Se diseña en **Overlays** (capas, zonas, horarios) y se
 
 Las **animaciones** (menú *Contenido → Animaciones*) son gráficos animados que se **eligen** en la zona de un overlay, como una foto o un video:
 
-- **Galería**: más de 60 diseños listos. Marcadores (fútbol, baloncesto, tenis y voleibol, tanda de penales, medio tiempo, tabla…), avisos de
+- **Galería**: más de 65 diseños listos. Marcadores (fútbol, baloncesto, tenis y voleibol, tanda de penales, medio tiempo, tabla…), avisos de
   partido (gol, tarjetas, cambio, VAR…), tercios inferiores (nombres, cargos, última hora, cita, y para eventos: moda, desfiles, exposiciones, conciertos,
   inauguraciones, actividades públicas), alineaciones, pantallas de espera, de carga y salvapantallas, contadores y logos. «Usar» copia el diseño a
   *Mis animaciones*, donde es tuyo.
@@ -205,6 +205,9 @@ Las **animaciones** (menú *Contenido → Animaciones*) son gráficos animados q
   se editan en un formulario por elemento; no hay una línea de tiempo para arrastrarlos.
 - **Teléfonos justos de potencia**: el enlace de salida para Camerafi (`?para=camerafi`, o `?ligero=1`) dibuja unas 12 imágenes por segundo en vez de 60.
   Cada animación dice si es ligera, media o pesada.
+- **Desde fuera** (un script, una hoja de cálculo, un marcador físico, Stream Deck): en *Enlaces → Disparadores* hay direcciones para sumar a una variable
+  (`/c/…/do/var/local.goles?delta=1`), fijarla (`?value=FALTA`), manejar un reloj (`/do/clock/reloj/start`, `/stop`, `/reset`, `/set?seconds=600`) y disparar un evento
+  (`/do/event/gol`). Son secretas como el enlace de control; no hay todavía un webhook ni una hoja que se consulte sola.
 - Todo tiene dueño y se comparte por grupos igual que los archivos. Un overlay solo usa animaciones, equipos e imágenes que su editor puede ver.
 
 ### Usuarios, grupos y quién ve qué

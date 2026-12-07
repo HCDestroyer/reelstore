@@ -569,6 +569,28 @@ async function main() {
   check((await scorerOpacity()) < 0.05, "the strip of the expanding bug is hidden at rest");
   await fetch(`${base}/c/${ovb.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "var", name: "local.goles", delta: 1 }) });
   check(await until(async () => (await scorerOpacity()) > 0.9, 3000), "a goal opens it");
+  // bars bound to a variable or a clock, and a text set from a control button
+  const poss = await api("animations", "POST", { galleryId: "marcador-posesion" });
+  const tiempo = await api("animations", "POST", { galleryId: "marcador-tiempo" });
+  const ovf = await api("overlays", "POST", { name: "Barras", layers: [
+    layer("p", "always", [zone("z", "animation", 5, 5, 40, 14, { content: { type: "animation", animationId: poss.id, params: {} } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } }),
+    layer("t", "always", [zone("z", "animation", 5, 30, 40, 14, { content: { type: "animation", animationId: tiempo.id, params: {} } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } }),
+  ] });
+  const send5 = (body) => fetch(`${base}/c/${ovf.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const pf = await open(`${base}/o/${ovf.outKey}`);
+  await until(() => pf.evaluate(() => document.querySelectorAll(".layer .zone.animation").length === 2));
+  await sleep(1200);
+  const widths = () => pf.evaluate(() => [...document.querySelectorAll(".layer")].map((l) => [...l.querySelectorAll(".zone.animation > div")].map((e) => new DOMMatrix(getComputedStyle(e).transform).a)));
+  const half = (await widths())[0];
+  check(half.filter((v) => Math.abs(v - 0.5) < 0.02).length === 2, `the possession bars start at half (${JSON.stringify(half.map((v) => Math.round(v * 100) / 100))})`);
+  await send5({ cmd: "var", name: "local.posesion", delta: 25 });
+  await send5({ cmd: "var", name: "aviso", value: "SAQUE DE ESQUINA" });
+  check(await until(async () => (await widths())[0].some((v) => Math.abs(v - 0.75) < 0.02)), "a bar follows its variable (50 + 25 = 75 %)");
+  check(await until(() => pf.evaluate(() => document.body.textContent.includes("SAQUE DE ESQUINA"))), "a text variable set from a control shows in the banner");
+  await send5({ cmd: "clock", name: "reloj", action: "start" });
+  await sleep(2500);
+  const grown = (await widths())[1].filter((v) => v > 0 && v < 0.01).length;
+  check(grown >= 1, "the time bar starts to grow with the match clock (a few seconds of 5400)");
   // a line-up: the players of a team of the library on a pitch and in a list
   const names = ["Portero Uno", "Defensa Dos", "Defensa Tres", "Defensa Cuatro", "Defensa Cinco", "Medio Seis", "Medio Siete", "Medio Ocho", "Medio Nueve", "Delantero Diez", "Delantero Once"];
   const squad = await api("teams", "POST", { name: "Tigres FC", players: names.map((n, i) => ({ number: i + 1, name: n, position: "" })) });

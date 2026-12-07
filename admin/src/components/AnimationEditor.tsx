@@ -118,6 +118,25 @@ export function AnimationEditor({ animation, onSaved }: Props) {
             ) : null}
           </div>
         ) : null}
+        {e.type === "box" ? (
+          <div className="flex flex-col gap-2" data-testid="fill-form">
+            <span className="text-sm font-medium">{t.animEditor.fillTitle}</span>
+            <p className="text-xs text-[var(--muted)]">{t.animEditor.fillHelp}</p>
+            <div className="flex flex-wrap items-end gap-3">
+              <SelectField<string> className="w-48" label={t.animEditor.fillTitle} hideLabel value={e.fill ? (e.fill.clock !== undefined ? "clock" : "var") : "none"} options={[{ value: "none", label: t.animEditor.fillNone }, { value: "var", label: t.animEditor.fillVar }, { value: "clock", label: t.animEditor.fillClock }]} onChange={(v) => edit((d) => { const u = updateElement(d, e.id, v === "none" ? {} : { fill: v === "var" ? { var: "local.posesion", min: 0, max: 100 } : { clock: "reloj", min: 0, max: 5400 } }); return v === "none" ? { ...u, elements: elementsOf(u).map((x) => { if (x.id !== e.id) return x; const { fill: _f, ...rest } = x; void _f; return rest; }) } : u; })} />
+              {e.fill ? (
+                <>
+                  <TextField value={e.fill.clock ?? e.fill.var ?? ""} onChange={(v) => upd({ fill: e.fill!.clock !== undefined ? { clock: v, min: e.fill!.min, max: e.fill!.max } : { var: v, min: e.fill!.min, max: e.fill!.max } })}>
+                    <Label className="text-xs">{t.animEditor.fillName}</Label>
+                    <Input maxLength={40} />
+                  </TextField>
+                  <Num label={t.animEditor.fillMin} value={e.fill.min} onChange={(min) => upd({ fill: { ...e.fill!, min } })} />
+                  <Num label={t.animEditor.fillMax} value={e.fill.max} onChange={(max) => upd({ fill: { ...e.fill!, max } })} />
+                </>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-3">
           <Num label={t.animEditor.radius} value={e.radius} onChange={(radius) => upd({ radius })} min={0} max={100} />
           <Num label={t.animEditor.opacity} value={e.opacity} onChange={(opacity) => upd({ opacity })} min={0} max={1} step={0.05} />
@@ -367,7 +386,12 @@ export function AnimationEditor({ animation, onSaved }: Props) {
                     <Label className="text-xs">{t.animEditor.controlLabel}</Label>
                     <Input maxLength={80} />
                   </TextField>
-                  {c.kind === "add" ? (
+                  {c.kind === "set" ? (
+                    <>
+                      <TextField value={c.var ?? ""} onChange={(v) => upd({ var: v })}><Label className="text-xs">{t.animEditor.controlVar}</Label><Input maxLength={40} /></TextField>
+                      <TextField value={String(c.value ?? "")} onChange={(v) => upd({ value: v })}><Label className="text-xs">{t.animEditor.controlValue}</Label><Input maxLength={100} /></TextField>
+                    </>
+                  ) : c.kind === "add" ? (
                     <>
                       <TextField value={c.var ?? ""} onChange={(v) => upd({ var: v })}><Label className="text-xs">{t.animEditor.controlVar}</Label><Input maxLength={40} /></TextField>
                       <Num label={t.animEditor.controlDelta} value={c.delta ?? 1} onChange={(delta) => upd({ delta })} min={-1000} max={1000} />
@@ -388,12 +412,12 @@ export function AnimationEditor({ animation, onSaved }: Props) {
               );
             })}
             <div className="flex flex-wrap gap-2">
-              {([["add", t.animEditor.kindAdd], ["event", t.animEditor.kindEvent], ["clock", t.animEditor.kindClock]] as const).map(([kindOfControl, label]) => (
+              {([["add", t.animEditor.kindAdd], ["set", t.animEditor.kindSet], ["event", t.animEditor.kindEvent], ["clock", t.animEditor.kindClock]] as const).map(([kindOfControl, label]) => (
                 <Button key={kindOfControl} size="sm" variant="secondary" isDisabled={draft.controls.length >= 16 || (kindOfControl === "event" && eventNames.length === 0)} onPress={() => edit((d) => {
                   let n = 1;
                   while (d.controls.some((x) => x.id === `c${n}`)) n++;
                   const base = { id: `c${n}`, label: label, kind: kindOfControl } as AnimationControl;
-                  return { ...d, controls: [...d.controls, kindOfControl === "add" ? { ...base, var: "local.goles", delta: 1 } : kindOfControl === "event" ? { ...base, event: eventNames[0]! } : { ...base, clock: "reloj", action: "start" }] };
+                  return { ...d, controls: [...d.controls, kindOfControl === "add" ? { ...base, var: "local.goles", delta: 1 } : kindOfControl === "set" ? { ...base, var: "aviso", value: "AVISO" } : kindOfControl === "event" ? { ...base, event: eventNames[0]! } : { ...base, clock: "reloj", action: "start" }] };
                 })}>
                   <Plus size={16} aria-hidden />
                   {label}

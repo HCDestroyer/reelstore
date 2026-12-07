@@ -86,9 +86,9 @@ export function overlayLinks(base: string, overlay: Pick<Overlay, "outKey" | "ct
   };
 }
 
-export type TriggerAction = "show" | "hide" | "toggle" | "next" | "reset" | "text";
+export type TriggerAction = "show" | "hide" | "toggle" | "next" | "reset" | "text" | "varAdd" | "varSet" | "clockStart" | "clockStop" | "clockReset" | "clockSet" | "event";
 export interface TriggerGroup {
-  kind: "layer" | "scene";
+  kind: "layer" | "scene" | "live";
   id: string;
   name: string;
   /** The label of each action and the address that fires it. */
@@ -116,6 +116,23 @@ export function triggerLinks(base: string, overlay: Pick<Overlay, "ctlKey" | "la
     };
   });
   for (const scene of overlay.scenes) groups.push({ kind: "scene", id: scene.id, name: scene.name, links: [{ action: "scene", url: `${root}/scene/${ref(overlay.scenes, scene)}` }] });
+  // With an animation in the overlay: the addresses a script or a scoreboard device uses to move scores, clocks and events (replace the capitals with the real name).
+  if (overlay.layers.some((l) => l.zones.some((z) => z.role === "animation"))) {
+    groups.push({
+      kind: "live",
+      id: "live",
+      name: "Marcador, relojes y eventos",
+      links: [
+        { action: "varAdd", url: `${root}/var/VARIABLE?delta=1` },
+        { action: "varSet", url: `${root}/var/VARIABLE?value=` },
+        { action: "clockStart", url: `${root}/clock/RELOJ/start` },
+        { action: "clockStop", url: `${root}/clock/RELOJ/stop` },
+        { action: "clockReset", url: `${root}/clock/RELOJ/reset` },
+        { action: "clockSet", url: `${root}/clock/RELOJ/set?seconds=0` },
+        { action: "event", url: `${root}/event/EVENTO` },
+      ],
+    });
+  }
   return groups;
 }
 

@@ -86,6 +86,8 @@
         e.__tpl = d.text;
         texts.push(e);
       }
+      // a bar that fills with a variable or a clock: scaled from its left edge
+      if (d.type === "box" && d.fill) { e.__fill = d.fill; s.transformOrigin = "0 50%"; }
       e.__base = d.opacity;
       els[d.id] = e;
       zoneEl.appendChild(e);
@@ -171,7 +173,15 @@
       var vals = values(now());
       for (var id in els) {
         var css = A.cssOf(vals[id]);
-        els[id].style.transform = css.transform;
+        var transform = css.transform;
+        if (els[id].__fill) {
+          var f = els[id].__fill;
+          var raw = f.clock !== undefined ? (p.clocks[f.clock] ? A.clockValue(p.clocks[f.clock], p.now) / 1000 : 0) : (typeof p.vars[f.var] === "number" ? p.vars[f.var] : Number(p.vars[f.var]) || 0);
+          var frac = (raw - f.min) / (f.max - f.min);
+          frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
+          transform = (transform ? transform + " " : "") + "scaleX(" + frac + ")";
+        }
+        els[id].style.transform = transform;
         els[id].style.opacity = String(els[id].__base * (css.opacity === null ? 1 : css.opacity));
         els[id].style.filter = css.blur ? "blur(" + css.blur + "px)" : "";
       }

@@ -18,6 +18,8 @@ export interface Element {
   radius: number;
   opacity: number;
   bgParam?: string;
+  /** A bar that fills with a variable or a clock (clock values in seconds). */
+  fill?: { var?: string; clock?: string; min: number; max: number };
   text?: string;
   style?: { color: string; size: number; weight: "normal" | "bold"; italic: boolean; align: "left" | "center" | "right"; font: "sans" | "serif" | "mono" };
   imageParam?: string;
@@ -218,6 +220,9 @@ export function problemsOf(d: Draft): string[] {
       const p = d.params.find((x) => x.id === param);
       if (!p || !((p.type === "image" && !part) || (p.type === "team" && part === "logo"))) out.push(`El elemento «${e.id}» apunta a una imagen que no existe.`);
     }
+  }
+  for (const e of els) {
+    if (e.fill && (e.type !== "box" || e.fill.max <= e.fill.min || (!e.fill.var && !e.fill.clock))) out.push(`La barra de relleno de «${e.id}» no es válida (necesita una variable o un reloj y un máximo mayor que el mínimo).`);
   }
   for (const r of d.rules) if (!Object.hasOwn(d.motions.events, r.event)) out.push(`Una regla usa el evento «${r.event}», que no existe.`);
   return out;

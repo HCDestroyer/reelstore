@@ -1,8 +1,7 @@
 # Animaciones, galería y marcadores: plan y diseño
 
 Estado: **construido en `claude/overlays`** (motor, variables y reloj, biblioteca con permisos, galería de ~60 diseños, panel Animaciones, Equipos, editor con
-movimientos ya hechos, botones en el control, modo ligero). Pendiente: línea de tiempo con puntos clave arrastrables, los marcadores que faltan (dígitos que giran, barra de tiempo,
-posesión con aviso: necesitan un ancho ligado a una variable y poder escribir un texto desde el control), importar Lottie y datos externos (fase 6). Probado solo en Chromium; **no verificado en OBS, Camerafi, PRISM ni Switcher**. Las láminas están en el artifact «ReelStore Design» (Animaciones · …).
+movimientos ya hechos, botones en el control, modo ligero). Pendiente: línea de tiempo con puntos clave arrastrables, importar Lottie, y datos externos que se consulten solos (hoja de cálculo, webhook) — hoy se mueven con direcciones de disparo. Probado solo en Chromium; **no verificado en OBS, Camerafi, PRISM ni Switcher**. Las láminas están en el artifact «ReelStore Design» (Animaciones · …).
 Se construye sobre el motor de overlays que ya existe (capas, zonas, elementos, horarios, control en vivo) sin reemplazarlo.
 
 ## Idea central

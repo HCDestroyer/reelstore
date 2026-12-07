@@ -406,7 +406,14 @@ The same `app/` build also runs in a desktop browser (useful for development and
   **Line-ups** (`animation-gallery-lineups.js`): a team param also resolves its first 18 players as `p.<id>.n<k>` (number), `.p<k>` (name), `.pos<k>` (position); the order of the team's list is the order of the lines
   (goalkeeper, defenders, midfielders, forwards). Gallery: lista de titulares, plantel (16, two columns), campo 4-4-2 and 4-3-3 (markers pop in one by one). Pitfall found by looking at a screenshot: a text's size is a percent of the
   ZONE's height, so in a tall narrow zone a long title overflows: keep titles short in tall designs. Test: the line-up step of `overlay.e2e.cjs` (all eleven names in the pitch and in the list).
-  Still missing from the 26 designed scoreboards: flip digits, timeline bar, possession and play banner (they need things the engine does not have yet: a width bound to a variable, a text variable set from the control).
+  **Bars and set buttons (engine additions)**: a box may have `fill: { var | clock, min, max }` (clock values in SECONDS): `anim-draw.js` scales it from its left edge to the fraction reached (`transform-origin: 0 50%`, `scaleX` appended to the
+  motion's transform); a control may be `kind: "set"` (`{ var, value }`, a number or a text up to 100 chars: `{cmd:"var", value}`), used by the play banner (`aviso`). Gallery: marcador-posesion (two bars + banner), marcador-tiempo
+  (a bar following the match clock to 90 min), marcador-giro (cards that flip on a goal): 25 scoreboards. **Bug found by the e2e**: a "+1" on a variable nobody had touched started from 0 while the design showed its declared start (a
+  quarter at 1 went to 1, not 2): `declaredStart` in `overlays.js` seeds the variable from the animations' `vars` before the first `delta`.
+  **Trigger links for scores** (`/c/<ctlKey>/do/...`): `var/<name>?delta=1|value=...` (a number in the link is a number), `clock/<name>/<start|stop|reset|set?seconds=N>` (`&down=SECONDS` makes the first touch a countdown),
+  `event/<name>`; GET or POST, control link only, same throttle and `cid` dedupe; the panel's *Disparadores* lists them (a group "Marcador, relojes y eventos", only when the overlay has an animation) with VARIABLE / RELOJ /
+  EVENTO to replace. This is the external-data hook (a script, a spreadsheet, a scoreboard device); a webhook or a polled sheet are NOT built. Tests: `overlays.test.js` (trigger links), `animations.test.js` (fill, set, declared start),
+  the bars step of `overlay.e2e.cjs`.
 - **Editor (phase 4), pure part**: `admin/src/animEditor.ts` (draft in, draft out: add/update/move/remove elements - removing one removes its tracks everywhere -, presets that write the tracks of a motion for one element
   (`PRESETS`: fundido, entrar desde cuatro lados, crecer con rebote, abrirse, salir, encoger, pulso, parpadeo, sacudida, giro), `setDuration` (keys beyond the new end are brought to it), events (removing one removes its rules and
   buttons), params (removing one unbinds its elements) and `problemsOf` with the server's limits). `animEditor.test.ts` runs every preset at several lengths through the SERVER's own `validateAnimation`: the editor can never make
@@ -420,8 +427,8 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - **Light mode**: `anim-draw.js` redraws about every 83 ms (instead of every frame) when the output link has `?para=camerafi` or `?ligero=1` (`AnimDraw.stats` = `{ frames, light }`, used by the e2e: 12 against 60 a second).
   Screens gallery (`animation-gallery-screens.js`): waiting screen with a 5-minute countdown (`espera`), loading (three bars; a spinner needs a square and a zone's shape is unknown), be right back, screensaver, big counter, head-to-head
   statistic, logo entrance and corner logo. The README (Spanish, "Overlays y animaciones") is the operator's documentation.
-- **Not done / not verified**: a draggable timeline (keys are edited in a form), Lottie and external data (phase 6), the editor UI of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
-  teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
+- **Not done / not verified**: a draggable timeline (keys are edited in a form), importing Lottie, a webhook or a polled spreadsheet as a data source (only the trigger links above), a text variable shown in the designer's preview (it cannot change variables);
+  no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
 ## Screens, tokens and playlists
 

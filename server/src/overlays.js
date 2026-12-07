@@ -332,8 +332,26 @@ export function createOverlays({ db, save, historyDir = null }) {
     return result;
   }
 
+  /** The starting value an animation of this overlay declares for a variable (a quarter starts at 1, a possession bar at 50), or undefined. */
+  function declaredStart(overlay, name) {
+    for (const id of animationIdsOf(overlay)) {
+      const a = db.animations.find((x) => x.id === id);
+      if (a && Object.hasOwn(a.vars ?? {}, name)) return a.vars[name];
+    }
+    return undefined;
+  }
+
   async function apply(overlay, cmd) {
     if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
+    // A "+1" on a variable nobody has touched starts from what the design shows (not from 0): the screen and the button must agree.
+    if (cmd?.cmd === "var" && typeof cmd.name === "string" && cmd.delta !== undefined && !Object.hasOwn(overlay.live?.vars ?? {}, cmd.name)) {
+      const start = declaredStart(overlay, cmd.name);
+      if (typeof start === "number") {
+        overlay.live ??= { layers: {}, scene: null };
+        overlay.live.vars ??= {};
+        overlay.live.vars[cmd.name] = start;
+      }
+    }
     const result = cmd?.cmd === "var" || cmd?.cmd === "clock" || cmd?.cmd === "event" ? anim.applyLiveCommand(overlay, cmd, Date.now()) : core.applyCommand(overlay, cmd, Date.now());
     if (!result.ok) return result;
     overlay.rev = (overlay.rev ?? 0) + 1;
@@ -383,7 +401,32 @@ export function createOverlays({ db, save, historyDir = null }) {
       }
       return { cmd };
     }
-    return { error: "use /do/layer/<layer>/<action> or /do/scene/<scene>" };
+    // Scores, clocks and events from outside (a script, a spreadsheet, a scoreboard device, Stream Deck): the same commands as the control's buttons.
+    if (kind === "var" && name && segments.length === 2) {
+      const delta = query.get("delta");
+      const value = query.get("value");
+      if ((delta === null) === (value === null)) return { error: "give either delta or value" };
+      if (delta !== null) return Number.isFinite(Number(delta)) && delta.trim() !== "" ? { cmd: { cmd: "var", name, delta: Number(delta), cid } } : { error: "delta must be a number" };
+      return { cmd: { cmd: "var", name, value: value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : value, cid } };
+    }
+    if (kind === "clock" && name && action && segments.length === 3) {
+      const cmd = { cmd: "clock", name, action, cid };
+      if (action === "set") {
+        const raw = query.get("seconds");
+        const seconds = Number(raw);
+        if (raw === null || raw.trim() === "" || !Number.isFinite(seconds) || seconds < 0) return { error: "seconds (a number, 0 or more) is required for set" };
+        cmd.ms = Math.round(seconds * 1000);
+      }
+      if (query.has("down")) {
+        const down = Number(query.get("down"));
+        if (!Number.isFinite(down) || down <= 0) return { error: "down must be a number of seconds above 0" };
+        cmd.dir = -1;
+        cmd.limitMs = Math.round(down * 1000);
+      }
+      return { cmd };
+    }
+    if (kind === "event" && name && segments.length === 2) return { cmd: { cmd: "event", name, cid } };
+    return { error: "use /do/layer/<layer>/<action>, /do/scene/<scene>, /do/var/<name>?delta=|value=, /do/clock/<name>/<start|stop|reset|set> or /do/event/<name>" };
   }
 
   /** A new WebSocket for the link in `key`; false when the link is wrong or the overlay has too many viewers already. */

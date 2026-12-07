@@ -167,6 +167,13 @@ describe("triggerLinks", () => {
     expect(rich.map((l) => l.action)).toEqual(["show", "hide", "toggle", "next", "reset", "text"]);
     expect(rich[5]!.url.endsWith("/text?text=")).toBe(true);
   });
+  it("adds the scoreboard addresses only when the overlay has an animation", () => {
+    expect(triggerLinks("http://h", overlay([layer("a", "A")])).some((g) => g.kind === "live")).toBe(false);
+    const withAnimation = triggerLinks("http://h", overlay([layer("a", "A", { zones: [{ id: "z", role: "animation" } as OverlayZone] })]));
+    const live = withAnimation.find((g) => g.kind === "live")!;
+    expect(live.links.map((l) => l.action)).toEqual(["varAdd", "varSet", "clockStart", "clockStop", "clockReset", "clockSet", "event"]);
+    expect(live.links[0]!.url).toBe("http://h/c/oc_key/do/var/VARIABLE?delta=1");
+  });
   it("lists the scenes and gives nothing without a control link", () => {
     const g = triggerLinks("http://h", overlay([layer("a", "A")], [{ id: "p", name: "Pausa", layers: {} }]));
     expect(g[1]!).toMatchObject({ kind: "scene", links: [{ action: "scene", url: "http://h/c/oc_key/do/scene/Pausa" }] });

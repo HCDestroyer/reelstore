@@ -840,3 +840,29 @@ test("variables and clocks: set from the control link, shown in both views, kept
   assert.equal(again.vars["local.nombre"], "Tigres");
   assert.equal(again.clocks.reloj.running, true, "a running clock keeps running across a restart (it is a function of the time)");
 });
+
+test("trigger links for scores, clocks and events: a script or a scoreboard device can drive an animation", async () => {
+  const o = await create(root);
+  const hit = (path, method = "GET") => fetch(`${base}/c/${o.ctlKey}/do/${path}`, { method });
+  assert.equal((await hit("var/local.goles?delta=1")).status, 200);
+  assert.equal((await hit("var/local.goles?delta=2", "POST")).status, 200);
+  assert.equal((await hit("var/aviso?value=FALTA")).status, 200);
+  assert.equal((await hit("var/ronda?value=7")).status, 200);
+  assert.equal((await hit("clock/reloj/start")).status, 200);
+  assert.equal((await hit("clock/tiro/start?down=24")).status, 200);
+  assert.equal((await hit("clock/reloj/set?seconds=600")).status, 200);
+  assert.equal((await hit("event/gol")).status, 200);
+  const state = (await getJson(`/o/${o.outKey}/state`)).body;
+  assert.equal(state.vars["local.goles"], 3);
+  assert.equal(state.vars.aviso, "FALTA");
+  assert.equal(state.vars.ronda, 7, "a number in the link is a number");
+  assert.equal(state.clocks.tiro.dir, -1);
+  assert.equal(state.clocks.tiro.limitMs, 24000);
+  assert.equal(state.clocks.reloj.baseMs, 600000);
+  assert.equal(state.events.gol.n, 1);
+  for (const bad of ["var/x", "var/x?delta=1&value=2", "var/x?delta=abc", "var/__proto__?delta=1", "var/a b?delta=1", "clock/reloj/explode", "clock/reloj/set", "event/__proto__", "nada/x"]) {
+    assert.equal((await hit(bad)).status, 400, bad);
+  }
+  // only the control link: the output link finds nothing
+  assert.equal((await fetch(`${base}/c/${o.outKey}/do/var/x?delta=1`)).status, 404);
+});
