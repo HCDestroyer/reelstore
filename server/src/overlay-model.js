@@ -20,6 +20,7 @@ export const MAX_LAYER_ZONES = 12;
 export const MAX_LAYER_SLIDES = 40;
 export const MAX_OVERLAY_SCENES = 12;
 export const MAX_SPONSOR_LOGOS = 8;
+export const MAX_CONTROL_TEAMS = 20;
 export const MAX_NAME = 80;
 export const MAX_TEXT = 500;
 const core = createRequire(import.meta.url)("./overlay-core.cjs");
@@ -115,7 +116,7 @@ function parseContent(raw, role, ctx, label) {
 }
 
 /** What a person filled in for an animation's parameters: only the ones it declares, each of the right kind. */
-function parseAnimationParams(raw, declared, label, ctx) {
+export function parseAnimationParams(raw, declared, label, ctx) {
   const given = raw === undefined || raw === null ? {} : raw;
   if (typeof given !== "object" || Array.isArray(given)) fail(`${label} must be an object`);
   const out = {};
@@ -345,7 +346,14 @@ export function parseOverlay(body, ctx) {
   // The order of the buttons of the control: only ids that exist, each once; the rest follow in the order they are defined.
   const order = (ids, known) => (Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === "string" && known.has(id)))] : []);
   const controlOrder = { layers: order(body.controlOrder?.layers, layerIds), scenes: order(body.controlOrder?.scenes, sceneIds) };
-  return { name, canvas, layers, scenes, controlOrder };
+  // The teams the control may pick from while on air (the control link has no account and cannot see the library): a short list chosen by the editor.
+  const rawTeams = body.controlTeams ?? [];
+  if (!Array.isArray(rawTeams) || rawTeams.length > MAX_CONTROL_TEAMS) fail(`controlTeams must be a list of at most ${MAX_CONTROL_TEAMS} teams`);
+  const controlTeams = [...new Set(rawTeams)].map((id) => {
+    if (typeof id !== "string" || !ctx.teams?.has(id)) fail("controlTeams has a team you cannot use");
+    return id;
+  });
+  return { name, canvas, layers, scenes, controlOrder, controlTeams };
 }
 
 /** A sponsor: a name, its logos (images of the library) and a colour. Formats point at a sponsor instead of at one file. */

@@ -434,7 +434,16 @@ The same `app/` build also runs in a desktop browser (useful for development and
 - **Light mode**: `anim-draw.js` redraws about every 83 ms (instead of every frame) when the output link has `?para=camerafi` or `?ligero=1` (`AnimDraw.stats` = `{ frames, light }`, used by the e2e: 12 against 60 a second).
   Screens gallery (`animation-gallery-screens.js`): waiting screen with a 5-minute countdown (`espera`), loading (three bars; a spinner needs a square and a zone's shape is unknown), be right back, screensaver, big counter, head-to-head
   statistic, logo entrance and corner logo. The README (Spanish, "Overlays y animaciones") is the operator's documentation.
-- **Not done / not verified**: a draggable timeline (keys are edited in a form), importing Lottie, a webhook or a polled spreadsheet as a data source (only the trigger links above), a text variable shown in the designer's preview (it cannot change variables);
+- **Live panel, phase 1 (server; the panel UI is phases 2-3, see `design/live-panel-plan.md`)**: decisions approved by the user: changes made on air STAY (and survive a restart) with *Guardar como predeterminado*; the control picks teams from a short list the
+  editor chooses (`overlay.controlTeams`, max 20, only teams the editor can see; the control link has no account and never sees the library; a copy keeps only the ones the copier can see; deleting a team removes it; the list is part of
+  the overlay form, `Equipos disponibles en el control`); typed names always work. New commands (control link only, same `cid`/throttle): `{cmd:"param", layerId, zoneId, params:{<param>: value, <param>Team: id|null}, reset?}` writes
+  `live.uses["<layer>:<zone>"].params` (validated by `parseAnimationParams` - kind, length, colour -, no pictures, teams only from `controlTeams`; `null` on a team takes it away) and `outputView.resolve` lays those OVER the saved params;
+  `{cmd:"paramsave", layerId, zoneId}` folds them into the design (zone and slide contents) and clears the live layer (a config change); `{cmd:"undo"}` pops the last of 10 snapshots (`live.undo`) of variables, clocks and settings (it does not
+  undo show/hide); clock action `add` (`{ms}` +/-, kept in [0, limit], a running clock keeps running). The control view carries `uses`, `undo` (labels), `teams` (name, short, colours, crest served with the control link) and, per widget, the
+  declared `params`, `clocks`, `vars` and the `uses` keys. **Bugs found on the way**: snapshotting `live.clocks["constructor"]` read an inherited property (a 500): snapshots use own properties only; and **saving from the designer reset
+  `controlOrder`** (it does not send it: the order of the control's buttons was lost on every save): `PUT /overlays/<id>` now keeps `controlOrder` and `controlTeams` when the body has none. Tests: `server/test/live-panel.test.js`
+  (clock `add` against a ms-by-ms oracle, settings validated and kept over a restart, the short list with a second user and copy, undo, save as default, the control view, PUT keeping what the designer does not send).
+- **Not done / not verified**: the live panel itself (pads' *Panel ▸*, tabs, keypad, team picker, palette: phases 2-3), a scorer-only link (phase 4), a draggable timeline (keys are edited in a form), importing Lottie, a webhook or a polled spreadsheet as a data source (only the trigger links above), a text variable shown in the designer's preview (it cannot change variables);
   no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
 ## Screens, tokens and playlists

@@ -266,7 +266,7 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
   function overlayCopyBody(actor, source, name) {
     const ctx = overlayContext(actor);
     const usable = (c) => !c || c.type === "text" || (c.type === "media" && ctx.mediaTypes.has(c.mediaId)) || (c.type === "sponsor" && ctx.sponsorIds.has(c.sponsorId)) || (c.type === "animation" && ctx.animations.has(c.animationId));
-    const body = structuredClone({ name, canvas: source.canvas, layers: source.layers, scenes: source.scenes, controlOrder: source.controlOrder });
+    const body = structuredClone({ name, canvas: source.canvas, layers: source.layers, scenes: source.scenes, controlOrder: source.controlOrder, controlTeams: (source.controlTeams ?? []).filter((id) => ctx.teams.has(id)) });
     let dropped = 0;
     // A picture handed to an animation that the copier cannot see is taken out of its settings (the animation itself stays).
     const dropPictures = (content) => {
@@ -876,7 +876,9 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
             groupIds = mergeShare(actor, overlay.groupIds, requested);
           }
         }
-        Object.assign(overlay, fields, { groupIds, rev: (overlay.rev ?? 0) + 1 });
+        // What the designer does not send stays as it was: the order of the control's buttons (changed from the control page) and the short list of teams.
+        const kept = { ...(body?.controlOrder === undefined && overlay.controlOrder ? { controlOrder: overlay.controlOrder } : {}), ...(body?.controlTeams === undefined && overlay.controlTeams ? { controlTeams: overlay.controlTeams } : {}) };
+        Object.assign(overlay, fields, kept, { groupIds, rev: (overlay.rev ?? 0) + 1 });
         overlays.ensureLive(overlay); // new layers get a live state, removed ones lose it
         await commit();
         return sendJson(res, 200, overlayView(actor, overlay));

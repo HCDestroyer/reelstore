@@ -154,7 +154,7 @@
     return { running: false, baseMs: startMs || 0, startedAt: 0, dir: dir < 0 ? -1 : 1, limitMs: limitMs === undefined ? null : limitMs };
   }
 
-  // start | stop | set (ms) | reset. Returns a NEW clock: the caller stores it.
+  // start | stop | set (ms) | add (+/- ms) | reset. Returns a NEW clock: the caller stores it.
   function clockCommand(clock, cmd, now) {
     var c = { running: clock.running, baseMs: clock.baseMs, startedAt: clock.startedAt, dir: clock.dir, limitMs: clock.limitMs };
     if (cmd.cmd === "start") {
@@ -164,6 +164,14 @@
     } else if (cmd.cmd === "set") {
       if (typeof cmd.ms !== "number" || !isFinite(cmd.ms) || cmd.ms < 0) return null;
       c.baseMs = c.limitMs !== null && c.limitMs !== undefined && cmd.ms > c.limitMs ? c.limitMs : cmd.ms;
+      c.startedAt = now;
+    } else if (cmd.cmd === "add") {
+      // +/- some milliseconds on the clock as it reads now (a minute more, ten seconds less), kept inside 0 and the limit; a running clock keeps running.
+      if (typeof cmd.ms !== "number" || !isFinite(cmd.ms) || Math.abs(cmd.ms) > 86400000) return null;
+      var moved = clockValue(clock, now) + cmd.ms;
+      if (moved < 0) moved = 0;
+      if (c.limitMs !== null && c.limitMs !== undefined && moved > c.limitMs) moved = c.limitMs;
+      c.baseMs = moved;
       c.startedAt = now;
     } else if (cmd.cmd === "reset") {
       c.baseMs = c.dir < 0 && c.limitMs !== null && c.limitMs !== undefined ? c.limitMs : 0;

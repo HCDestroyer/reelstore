@@ -1,0 +1,229 @@
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRequire } from "node:module";
+import { createApp } from "../src/app.js";
+
+const A = createRequire(import.meta.url)("../src/overlay-anim.cjs");
+const STATIC = "static-admin-token";
+let dir, app, base, root;
+
+const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+const api = async (token, path, method = "GET", body) => {
+  const res = await fetch(`${base}/api/admin/${path}`, { method, headers: { ...bearer(token), ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
+};
+const login = async (u, p) => (await (await fetch(`${base}/api/admin/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: u, password: p }) })).json()).token;
+const newUser = async (username) => {
+  const created = await api(root, "users", "POST", { username, name: username, role: "user", password: `password-${username}` });
+  assert.equal(created.status, 201);
+  return { id: created.body.id, token: await login(username, `password-${username}`) };
+};
+const upload = async (token, name) => (await fetch(`${base}/api/admin/media?name=${name}`, { method: "PUT", headers: bearer(token), body: Buffer.from(`d-${name}-${Math.random()}`) })).json();
+const state = async (path) => (await (await fetch(`${base}${path}`)).json());
+const start = async () => {
+  app = await createApp({ dataDir: dir, adminToken: STATIC, adminUser: "root", adminPassword: "root password", playerToken: "player" });
+  const { port } = await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${port}`;
+};
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "reelstore-livepanel-"));
+  await start();
+  root = await login("root", "root password");
+});
+afterEach(async () => {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const team = (name, extra = {}) => ({ name, short: name.slice(0, 3), color: "#112233", color2: "#ffffff", players: [], ...extra });
+const board = async (token = root) => (await api(token, "animations", "POST", { galleryId: "marcador-barra" })).body;
+const overlayWith = (a, extra = {}) => ({
+  name: "Partido",
+  layers: [{ id: "L", name: "M", format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 50, h: 14, content: { type: "animation", animationId: a.id, params: { local: "LOCAL" } } }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 } }],
+  ...extra,
+});
+const cmd = (o, body) => fetch(`${base}/c/${o.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const param = (o, params, extra = {}) => cmd(o, { cmd: "param", layerId: "L", zoneId: "z", params, ...extra });
+const outParams = async (o) => (await state(`/o/${o.outKey}/state`)).layers[0].slides[0].contents.z.params;
+
+test("the clock: +/- time as it reads now, kept inside 0 and the limit, a running clock keeps running (against a step-by-step simulation)", () => {
+  let c = A.freshClock(-1, 30 * 60000, 30 * 60000);
+  c = A.clockCommand(c, { cmd: "start" }, 1000);
+  const added = A.clockCommand(c, { cmd: "add", ms: -60000 }, 11_000); // 10 s have passed: 29:50 -> 28:50
+  assert.equal(A.clockValue(added, 11_000), 30 * 60000 - 10_000 - 60_000);
+  assert.equal(added.running, true);
+  assert.equal(A.clockValue(added, 21_000), 30 * 60000 - 10_000 - 60_000 - 10_000, "still counting down");
+  assert.equal(A.clockValue(A.clockCommand(c, { cmd: "add", ms: 10 * 60000 }, 1000), 1000), 30 * 60000, "never above the limit");
+  assert.equal(A.clockValue(A.clockCommand(c, { cmd: "add", ms: -99 * 60000 }, 1000), 1000), 0, "never below zero");
+  assert.equal(A.clockCommand(c, { cmd: "add", ms: NaN }, 0), null);
+  assert.equal(A.clockCommand(c, { cmd: "add", ms: 1e12 }, 0), null);
+  // a random script of start/stop/set/add against a millisecond-by-millisecond oracle
+  let seed = 5;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (let round = 0; round < 30; round++) {
+    const up = rnd() < 0.5, limit = 5000 + Math.floor(rnd() * 3000);
+    let clock = A.freshClock(up ? 1 : -1, limit, up ? 0 : limit);
+    let value = clock.baseMs, running = false;
+    const at = new Map();
+    let t = 3;
+    for (let i = 0; i < 8; i++) { t += 1 + Math.floor(rnd() * 600); const k = rnd(); at.set(t, k < 0.3 ? { cmd: "start" } : k < 0.5 ? { cmd: "stop" } : k < 0.75 ? { cmd: "add", ms: Math.floor((rnd() - 0.5) * 4000) } : { cmd: "set", ms: Math.floor(rnd() * limit) }); }
+    for (let ms = 0; ms <= t + 800; ms++) {
+      const c2 = at.get(ms);
+      if (c2) {
+        clock = A.clockCommand(clock, c2, 100000 + ms);
+        if (c2.cmd === "start") running = true;
+        else if (c2.cmd === "stop") running = false;
+        else if (c2.cmd === "add") value = Math.max(0, Math.min(limit, value + c2.ms));
+        else value = c2.ms;
+      }
+      assert.equal(A.clockValue(clock, 100000 + ms), value, `round ${round} ms ${ms}`);
+      if (running) value = Math.max(0, Math.min(limit, value + (up ? 1 : -1)));
+    }
+  }
+});
+
+test("live settings: names and colours change on air without touching the design; the output shows them; they survive a restart", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  assert.equal((await param(o, { local: "TIGRES", acento: "#ff0000" })).status, 200);
+  const p = await outParams(o);
+  assert.equal(p["p.local"], "TIGRES");
+  assert.equal(p["p.acento"], "#ff0000");
+  assert.equal((await api(root, `overlays/${o.id}`)).body.layers[0].zones[0].content.params.local, "LOCAL", "the saved design is untouched");
+  await app.close();
+  await start();
+  root = await login("root", "root password");
+  assert.equal((await outParams(o))["p.local"], "TIGRES", "kept over a restart");
+  assert.equal((await param(o, {}, { reset: true })).status, 200);
+  assert.equal((await outParams(o))["p.local"], "LOCAL", "reset brings the design back");
+});
+
+test("live settings are validated like the design's: kind, length, unknown parameters, pictures, unknown layers", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  for (const bad of [{ local: 5 }, { local: "x".repeat(101) }, { acento: "red" }, { local: { a: 1 } }]) assert.equal((await param(o, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await param(o, { nope: "x" })).status, 400, "nothing declared to change");
+  assert.equal((await cmd(o, { cmd: "param", layerId: "L", zoneId: "nope", params: { local: "x" } })).status, 400);
+  assert.equal((await cmd(o, { cmd: "param", layerId: "nope", zoneId: "z", params: { local: "x" } })).status, 400);
+  assert.equal((await cmd(o, { cmd: "param", layerId: "L", zoneId: "z", params: [] })).status, 400);
+  assert.equal((await post(`/c/${o.outKey}/cmd`, { cmd: "param", layerId: "L", zoneId: "z", params: { local: "x" } })).status, 404, "the output link cannot change anything");
+});
+const post = async (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+test("teams in the control: only the short list chosen by the editor, with their crest served through the link; picking one gives name, colours and crest", async () => {
+  const crest = await upload(root, "tigres.png");
+  const listed = (await api(root, "teams", "POST", team("Tigres FC", { logoMediaId: crest.id, color: "#ff8800" }))).body;
+  const hidden = (await api(root, "teams", "POST", team("Secreto FC"))).body;
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a, { controlTeams: [listed.id] }))).body;
+  const view = await state(`/c/${o.ctlKey}/state`);
+  assert.deepEqual(view.teams.map((t) => t.name), ["Tigres FC"], "only the listed team reaches the control");
+  assert.equal(JSON.stringify(view).includes("Secreto"), false);
+  assert.equal((await fetch(`${base}${view.teams[0].logo}`)).status, 200, "its crest is served through the link");
+  assert.equal((await param(o, { localTeam: listed.id })).status, 200);
+  const p = await outParams(o);
+  assert.equal(p["p.local"], "Tigres FC");
+  assert.equal(p["p.local.color"], "#ff8800");
+  assert.equal((await param(o, { localTeam: hidden.id })).status, 400, "a team that is not on the short list cannot be picked");
+  assert.equal((await param(o, { localTeam: null })).status, 200, "null takes the team away");
+  assert.equal((await outParams(o))["p.local"], "LOCAL");
+});
+
+test("the short list of teams: an editor can only list teams they can see; a copy keeps only what the copier can see; deleting a team takes it off every list", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const secret = (await api(ana.token, "teams", "POST", team("Secreto FC"))).body;
+  const a = (await api(bob.token, "animations", "POST", { galleryId: "marcador-barra" })).body;
+  const refused = await api(bob.token, "overlays", "POST", overlayWith(a, { controlTeams: [secret.id] }));
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /controlTeams/);
+  const own = (await api(bob.token, "teams", "POST", team("Mi equipo"))).body;
+  assert.equal((await api(bob.token, "overlays", "POST", overlayWith(a, { controlTeams: new Array(21).fill(own.id).map((x, i) => (i === 0 ? x : `${x}${i}`)) }))).status, 400, "at most 20");
+  const o = (await api(bob.token, "overlays", "POST", overlayWith(a, { controlTeams: [own.id] }))).body;
+  const group = (await api(root, "groups", "POST", { name: "G", memberIds: [ana.id, bob.id] })).body;
+  await api(bob.token, `overlays/${o.id}`, "PUT", { ...overlayWith(a, { controlTeams: [own.id] }), groupIds: [group.id] });
+  const copy = await api(ana.token, `overlays/${o.id}/duplicate`, "POST", {});
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  assert.deepEqual(copy.body.controlTeams, [], "ana cannot see bob's team, so the copy does not list it");
+  await cmd({ ctlKey: o.ctlKey }, { cmd: "param", layerId: "L", zoneId: "z", params: { localTeam: own.id } });
+  assert.equal((await api(bob.token, `teams/${own.id}`, "DELETE")).status, 204);
+  assert.deepEqual((await api(bob.token, `overlays/${o.id}`)).body.controlTeams, []);
+  assert.equal((await outParams({ outKey: o.outKey }))["p.local"], "LOCAL", "the team is gone from the screen too");
+});
+
+test("undo: the last 10 changes of variables, clocks and settings come back one by one", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  await cmd(o, { cmd: "var", name: "local.goles", delta: 1 });
+  await cmd(o, { cmd: "var", name: "local.goles", delta: 1 });
+  await cmd(o, { cmd: "clock", name: "reloj", action: "start" });
+  await param(o, { local: "TIGRES" });
+  assert.deepEqual((await state(`/c/${o.ctlKey}/state`)).undo, ["local.goles", "local.goles", "reloj", "ajustes"]);
+  const out = () => state(`/o/${o.outKey}/state`);
+  assert.equal((await cmd(o, { cmd: "undo" })).status, 200);
+  assert.equal((await outParams(o))["p.local"], "LOCAL", "the setting is back");
+  await cmd(o, { cmd: "undo" });
+  assert.equal((await out()).clocks.reloj, undefined, "the clock never started");
+  await cmd(o, { cmd: "undo" });
+  assert.equal((await out()).vars["local.goles"], 1);
+  await cmd(o, { cmd: "undo" });
+  assert.equal((await out()).vars["local.goles"], 0, "back at the design's starting 0");
+  assert.equal((await cmd(o, { cmd: "undo" })).status, 400, "nothing left to undo");
+  for (let i = 0; i < 15; i++) await cmd(o, { cmd: "var", name: "x", delta: 1 });
+  assert.equal((await state(`/c/${o.ctlKey}/state`)).undo.length, 10, "only the last 10 are kept");
+  assert.equal((await post(`/c/${o.outKey}/cmd`, { cmd: "undo" })).status, 404);
+});
+
+test("'save as default' moves what the control changed into the design, and clears the live layer", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  assert.equal((await cmd(o, { cmd: "paramsave", layerId: "L", zoneId: "z" })).status, 400, "nothing to save yet");
+  await param(o, { local: "TIGRES", acento: "#00ff00" });
+  assert.equal((await cmd(o, { cmd: "paramsave", layerId: "L", zoneId: "z" })).status, 200);
+  const saved = (await api(root, `overlays/${o.id}`)).body;
+  assert.deepEqual(saved.layers[0].zones[0].content.params, { local: "TIGRES", acento: "#00ff00" });
+  assert.deepEqual((await state(`/c/${o.ctlKey}/state`)).uses, {}, "the live layer is empty again");
+  assert.equal((await outParams(o))["p.local"], "TIGRES");
+});
+
+test("the control view carries what a panel needs: the declared settings of each animation and where they are used", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  const widget = (await state(`/c/${o.ctlKey}/state`)).layers[0].widgets[0];
+  assert.deepEqual(widget.params.map((p) => p.id), ["local", "visita", "acento"]);
+  assert.deepEqual(widget.uses, ["L:z"]);
+  assert.ok(widget.controls.length > 0);
+});
+
+test("the clock actions reach the clock through the control: set from a typed time, add minutes", async () => {
+  const a = await board();
+  const o = (await api(root, "overlays", "POST", overlayWith(a))).body;
+  await cmd(o, { cmd: "clock", name: "reloj", action: "config", dir: -1, limitMs: 20 * 60000 });
+  await cmd(o, { cmd: "clock", name: "reloj", action: "set", ms: 20 * 60000 });
+  await cmd(o, { cmd: "clock", name: "reloj", action: "add", ms: -60000 });
+  const c = (await state(`/o/${o.outKey}/state`)).clocks.reloj;
+  assert.equal(c.baseMs, 19 * 60000);
+  assert.equal(c.limitMs, 20 * 60000);
+  assert.equal((await cmd(o, { cmd: "clock", name: "reloj", action: "add", ms: "x" })).status, 400);
+});
+
+test("saving from the designer (which does not send them) keeps the order of the control's buttons and the short list of teams", async () => {
+  const t = (await api(root, "teams", "POST", team("Tigres FC"))).body;
+  const a = await board();
+  const body = overlayWith(a, { controlTeams: [t.id] });
+  body.layers.push({ ...structuredClone(body.layers[0]), id: "M", name: "Otra" });
+  const o = (await api(root, "overlays", "POST", body)).body;
+  await cmd(o, { cmd: "pad", kind: "layer", id: "M", move: -1 });
+  const before = (await api(root, `overlays/${o.id}`)).body;
+  assert.deepEqual(before.controlOrder.layers, ["M", "L"], "the control page moved a button");
+  const { controlOrder, controlTeams, ...designerBody } = before;
+  const saved = await api(root, `overlays/${o.id}`, "PUT", { name: designerBody.name, canvas: designerBody.canvas, layers: designerBody.layers, scenes: designerBody.scenes });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.controlTeams, [t.id], "the short list stays");
+  assert.deepEqual(saved.body.controlOrder, controlOrder, "the order of the buttons stays");
+  const cleared = await api(root, `overlays/${o.id}`, "PUT", { name: "Partido", canvas: designerBody.canvas, layers: designerBody.layers, scenes: [], controlTeams: [] });
+  assert.deepEqual(cleared.body.controlTeams, [], "but a list sent empty is empty");
+});

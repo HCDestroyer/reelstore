@@ -1,6 +1,6 @@
 # Panel en vivo de cada animación: plan y propuesta de diseño
 
-Estado: **propuesta, sin código**. Lámina: artifact «ReelStore Design» → «Animaciones · panel en vivo».
+Estado: **decisiones aprobadas; fase 1 (servidor) hecha** — ajustes en vivo, reloj con ±tiempo, deshacer, equipos del control y «guardar como predeterminado». Faltan las fases 2 a 4. Lámina: artifact «ReelStore Design» → «Animaciones · panel en vivo».
 
 ## El problema (lo que se vio usando el control)
 

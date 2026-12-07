@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RsAlert } from "./rs/RsAlert";
-import { Button, Chip, Input, Label, Switch, TextField, toast, useOverlayState } from "@heroui/react";
+import { Button, Checkbox, CheckboxGroup, Chip, Input, Label, Switch, TextField, toast, useOverlayState } from "@heroui/react";
 import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Eye, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
@@ -253,6 +253,30 @@ function EditorBody({ overlay, media, sponsors, animations = [], teams = [], gro
         </div>
 
         <ShareGroups groups={groups} value={draft.groupIds ?? []} onChange={(ids) => set("groupIds", ids)} readOnlyOwner={memberOnly?.ownerName} />
+
+        {/* The short list of teams the control may pick from while on air. */}
+        <section className="flex flex-col gap-2" data-testid="control-teams">
+          <div>
+            <h3 className="text-base font-semibold">{t.animations.controlTeamsTitle}</h3>
+            <p className="text-xs text-[var(--muted)]">{t.animations.controlTeamsHelp}</p>
+          </div>
+          {teams.length === 0 ? (
+            <p className="text-sm text-[var(--muted)]">{t.animations.controlTeamsNone}</p>
+          ) : (
+            <CheckboxGroup value={draft.controlTeams ?? []} onChange={(ids) => set("controlTeams", ids.slice(0, 20))} aria-label={t.animations.controlTeamsTitle}>
+              {teams.map((team) => (
+                <Checkbox key={team.id} value={team.id}>
+                  <Checkbox.Content>
+                    <Checkbox.Control>
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <span className="text-sm">{team.name}</span>
+                  </Checkbox.Content>
+                </Checkbox>
+              ))}
+            </CheckboxGroup>
+          )}
+        </section>
 
         {/* ---- layers */}
         <section className="flex flex-col gap-3">

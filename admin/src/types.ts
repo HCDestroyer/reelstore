@@ -334,6 +334,7 @@ export interface Overlay {
   canvas: { w: number; h: number };
   layers: OverlayLayer[];
   scenes: OverlayScene[];
+  controlTeams?: string[];
   rev: number;
   live: { layers: Record<string, LayerState>; scene: string | null };
   ownerId: string;
@@ -352,6 +353,8 @@ export interface OverlayDraft {
   canvas: { w: number; h: number };
   layers: OverlayLayer[];
   scenes: OverlayScene[];
+  /** The teams the control may pick from while on air (a short list; the control has no account). */
+  controlTeams?: string[];
   groupIds?: string[];
 }
 

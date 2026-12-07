@@ -143,8 +143,11 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await page.getByRole("option", { name: "Tigres FC" }).click();
   check(await teamParam.getByRole("textbox").count() === 0, "choosing a team hides the typed name");
   check(await page.waitForFunction(() => { const f = document.querySelector("[data-testid='preview-frame']"); try { return f && f.contentDocument && f.contentDocument.body.textContent.includes("Tigres FC"); } catch { return false; } }, null, { timeout: 10000 }).then(() => true, () => false), "the designer's preview draws the scoreboard with the team's name");
+  // the short list of teams the control may pick while on air
+  await ed2.locator("[data-testid='control-teams']").getByText("Tigres FC").click();
   await ed2.getByRole("button", { name: "Guardar" }).first().click();
   check(await until(async () => (await api(`overlays/${ovT.id}`)).body.layers[0].zones[0].content.params.localTeam === savedTeam.id), "the team is saved with the overlay");
+  check(await until(async () => ((await api(`overlays/${ovT.id}`)).body.controlTeams ?? []).includes(savedTeam.id)), "the team is on the control's short list (and saving from the designer keeps it)");
   await page.goto(`${base}/admin/#/teams`);
   await page.locator("[data-team='Tigres FC']").getByText("En 1 overlays").waitFor({ timeout: 5000 });
   await page.locator("[data-team='Tigres FC']").getByRole("button", { name: /^Eliminar equipo:/ }).click();

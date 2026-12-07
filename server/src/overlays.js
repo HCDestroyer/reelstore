@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { sameSecret } from "./auth.js";
 import { extensionOf } from "./model.js";
+import { parseAnimationParams } from "./overlay-model.js";
 
 import { createHistory } from "./overlay-history.js";
 import { buildReport, snapshot } from "./overlay-report.js";
@@ -86,6 +87,11 @@ export function createOverlays({ db, save, historyDir = null }) {
       for (const zone of layer.zones) add(zone.content);
       for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
     }
+    // The crests of the teams the control may pick while on air.
+    for (const id of overlay.controlTeams ?? []) {
+      const team = db.teams.find((t) => t.id === id);
+      if (team?.logoMediaId) ids.add(team.logoMediaId);
+    }
     return ids;
   }
 
@@ -102,7 +108,7 @@ export function createOverlays({ db, save, historyDir = null }) {
 
   /** The teams an overlay's animations use (a team param is stored as `<param>Team`). */
   function teamIdsOf(overlay) {
-    const ids = new Set();
+    const ids = new Set(overlay.controlTeams ?? []);
     const add = (content) => {
       if (content?.type !== "animation") return;
       for (const [key, value] of Object.entries(content.params ?? {})) if (key.endsWith("Team") && typeof value === "string") ids.add(value);
@@ -128,7 +134,7 @@ export function createOverlays({ db, save, historyDir = null }) {
   const mediaUrl = (media, key) => `/media/${media.id}${extensionOf(media.filename)}?ov=${encodeURIComponent(key)}`;
 
   /** A zone's content as the page needs it: ready to draw, with the address of the file. */
-  function resolve(content, key) {
+  function resolve(content, key, overrides) {
     if (!content) return null;
     if (content.type === "text") return { type: "text", text: content.text };
     if (content.type === "media") {
@@ -138,6 +144,15 @@ export function createOverlays({ db, save, historyDir = null }) {
     if (content.type === "animation") {
       const a = db.animations.find((x) => x.id === content.animationId);
       if (!a) return null;
+      // What the control changed while on air lies over what the design saved (null = taken away).
+      if (overrides) {
+        const merged = { ...(content.params ?? {}) };
+        for (const [k, v] of Object.entries(overrides)) {
+          if (v === null) delete merged[k];
+          else merged[k] = v;
+        }
+        content = { ...content, params: merged };
+      }
       const params = {};
       const images = {};
       for (const p of a.params) {
@@ -195,7 +210,7 @@ export function createOverlays({ db, save, historyDir = null }) {
           id: slide.id,
           durationMs: slide.durationMs,
           contents: Object.fromEntries(
-            layer.zones.map((zone) => [zone.id, resolve(Object.hasOwn(slide.contents, zone.id) ? slide.contents[zone.id] : zone.content, overlay.outKey)]),
+            layer.zones.map((zone) => [zone.id, resolve(Object.hasOwn(slide.contents, zone.id) ? slide.contents[zone.id] : zone.content, overlay.outKey, overlay.live.uses?.[`${layer.id}:${zone.id}`]?.params)]),
           ),
         })),
         state: overlay.live.layers[layer.id],
@@ -225,7 +240,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       if (content?.type !== "animation" || seen.has(content.animationId)) return;
       seen.add(content.animationId);
       const a = db.animations.find((x) => x.id === content.animationId);
-      if (a && a.controls.length) out.push({ animationId: a.id, name: a.name, controls: a.controls });
+      if (a && (a.controls.length || a.params.length)) out.push({ animationId: a.id, name: a.name, controls: a.controls, params: a.params, clocks: a.clocks ?? [], vars: a.vars ?? {}, uses: layer.zones.filter((z) => z.role === "animation" && animationOf(layer, z)?.animationId === a.id).map((z) => `${layer.id}:${z.id}`) });
     };
     for (const zone of layer.zones) add(zone.content);
     for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
@@ -248,6 +263,13 @@ export function createOverlays({ db, save, historyDir = null }) {
       vars: overlay.live.vars ?? {},
       clocks: overlay.live.clocks ?? {},
       events: overlay.live.events ?? {},
+      uses: Object.fromEntries(Object.entries(overlay.live.uses ?? {}).map(([k, v]) => [k, v.params])),
+      undo: (overlay.live.undo ?? []).map((u) => u.label),
+      teams: (overlay.controlTeams ?? []).flatMap((id) => {
+        const t = db.teams.find((x) => x.id === id);
+        const logo = t?.logoMediaId ? db.media.find((m) => m.id === t.logoMediaId && m.type === "image") : undefined;
+        return t ? [{ id: t.id, name: t.name, short: t.short, color: t.color, color2: t.color2, logo: logo ? mediaUrl(logo, overlay.ctlKey) : null }] : [];
+      }),
       scenes: core.padOrder(overlay, "scene").map((id) => ({ id, name: sceneById.get(id).name, pad: padOf(sceneById.get(id)) })),
       layers: core.padOrder(overlay, "layer").map((id) => {
         const layer = layerById.get(id);
@@ -341,6 +363,110 @@ export function createOverlays({ db, save, historyDir = null }) {
     return undefined;
   }
 
+  // ---------------------------------------------------------------------------------------- live settings of an animation
+  const MAX_UNDO = 10;
+
+  /** The animation content a (layer, zone) shows: the zone's own, or else the first slide that overrides it with an animation. */
+  function animationOf(layer, zone) {
+    const candidates = [zone.content, ...layer.slides.map((sl) => (Object.hasOwn(sl.contents, zone.id) ? sl.contents[zone.id] : null))];
+    return candidates.find((c) => c?.type === "animation") ?? null;
+  }
+
+  /** What an overlay's animation settings can be set to from the control: its declared parameters, text/colour/number/team only (no pictures: the control sees no library). */
+  function teamCtx(overlay) {
+    return { mediaTypes: new Map(), teams: new Map((overlay.controlTeams ?? []).map((id) => [id, db.teams.find((t) => t.id === id)]).filter(([, t]) => t)) };
+  }
+
+  /** `{ cmd: "param", layerId, zoneId, params: { id: value, idTeam: teamId | null }, reset? }` (the settings of one use, changed while on air). */
+  function applyParam(overlay, cmd) {
+    const layer = overlay.layers.find((l) => l.id === cmd.layerId);
+    const zone = layer?.zones.find((z) => z.id === cmd.zoneId && z.role === "animation");
+    if (!layer || !zone) return { ok: false, error: "layer or animation zone not found" };
+    const content = animationOf(layer, zone);
+    const a = content && db.animations.find((x) => x.id === content.animationId);
+    if (!a) return { ok: false, error: "this zone has no animation" };
+    const key = `${layer.id}:${zone.id}`;
+    overlay.live.uses ??= {};
+    if (cmd.reset === true) {
+      delete overlay.live.uses[key];
+      return { ok: true };
+    }
+    if (typeof cmd.params !== "object" || cmd.params === null || Array.isArray(cmd.params)) return { ok: false, error: "params must be an object" };
+    let parsed;
+    try {
+      parsed = parseAnimationParams(cmd.params, a.params, "params", teamCtx(overlay));
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+    // `null` on a team takes the team away (the typed name shows again).
+    for (const p of a.params) if (p.type === "team" && cmd.params[`${p.id}Team`] === null) parsed[`${p.id}Team`] = null;
+    if (Object.keys(parsed).length === 0) return { ok: false, error: "nothing to change" };
+    const current = overlay.live.uses[key]?.params ?? {};
+    overlay.live.uses[key] = { params: { ...current, ...parsed } };
+    return { ok: true };
+  }
+
+  /** "Guardar como predeterminado": what the control changed becomes the design's own settings. */
+  function applyParamSave(overlay, cmd) {
+    const layer = overlay.layers.find((l) => l.id === cmd.layerId);
+    const zone = layer?.zones.find((z) => z.id === cmd.zoneId && z.role === "animation");
+    const key = `${cmd.layerId}:${cmd.zoneId}`;
+    const overrides = overlay.live.uses?.[key]?.params;
+    if (!layer || !zone) return { ok: false, error: "layer or animation zone not found" };
+    if (!overrides || Object.keys(overrides).length === 0) return { ok: false, error: "nothing to save" };
+    const fold = (content) => {
+      if (content?.type !== "animation") return;
+      content.params ??= {};
+      for (const [k, v] of Object.entries(overrides)) {
+        if (v === null) delete content.params[k];
+        else content.params[k] = v;
+      }
+    };
+    fold(zone.content);
+    for (const slide of layer.slides) if (Object.hasOwn(slide.contents, zone.id)) fold(slide.contents[zone.id]);
+    delete overlay.live.uses[key];
+    return { ok: true, config: true };
+  }
+
+  /** What an action changes, noted BEFORE it is applied, so "Deshacer" can put it back. */
+  function snapshotFor(overlay, cmd) {
+    const live = overlay.live ?? {};
+    // Only own properties: a name like "constructor" must never reach the snapshot (the command itself is refused later).
+    if (cmd?.cmd === "var" && typeof cmd.name === "string") {
+      const had = Object.hasOwn(live.vars ?? {}, cmd.name);
+      return { label: cmd.name, kind: "var", name: cmd.name, had, value: had ? live.vars[cmd.name] : undefined };
+    }
+    if (cmd?.cmd === "clock" && typeof cmd.name === "string") {
+      const had = Object.hasOwn(live.clocks ?? {}, cmd.name);
+      return { label: cmd.name, kind: "clock", name: cmd.name, had, clock: had ? structuredClone(live.clocks[cmd.name]) : undefined };
+    }
+    if (cmd?.cmd === "param" && typeof cmd.layerId === "string" && typeof cmd.zoneId === "string") {
+      const key = `${cmd.layerId}:${cmd.zoneId}`;
+      const had = Object.hasOwn(live.uses ?? {}, key);
+      return { label: "ajustes", kind: "param", key, had, value: had ? structuredClone(live.uses[key]) : undefined };
+    }
+    return null;
+  }
+
+  function applyUndo(overlay) {
+    const entry = overlay.live.undo?.pop();
+    if (!entry) return { ok: false, error: "nothing to undo" };
+    if (entry.kind === "var") {
+      overlay.live.vars ??= {};
+      if (entry.had) overlay.live.vars[entry.name] = entry.value;
+      else delete overlay.live.vars[entry.name];
+    } else if (entry.kind === "clock") {
+      overlay.live.clocks ??= {};
+      if (entry.had) overlay.live.clocks[entry.name] = entry.clock;
+      else delete overlay.live.clocks[entry.name];
+    } else if (entry.kind === "param") {
+      overlay.live.uses ??= {};
+      if (entry.had) overlay.live.uses[entry.key] = entry.value;
+      else delete overlay.live.uses[entry.key];
+    }
+    return { ok: true };
+  }
+
   async function apply(overlay, cmd) {
     if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
     // A "+1" on a variable nobody has touched starts from what the design shows (not from 0): the screen and the button must agree.
@@ -352,8 +478,20 @@ export function createOverlays({ db, save, historyDir = null }) {
         overlay.live.vars[cmd.name] = start;
       }
     }
-    const result = cmd?.cmd === "var" || cmd?.cmd === "clock" || cmd?.cmd === "event" ? anim.applyLiveCommand(overlay, cmd, Date.now()) : core.applyCommand(overlay, cmd, Date.now());
+    core.ensureLive(overlay, Date.now());
+    const snapshot = snapshotFor(overlay, cmd);
+    let result;
+    if (cmd?.cmd === "var" || cmd?.cmd === "clock" || cmd?.cmd === "event") result = anim.applyLiveCommand(overlay, cmd, Date.now());
+    else if (cmd?.cmd === "param") result = applyParam(overlay, cmd);
+    else if (cmd?.cmd === "paramsave") result = applyParamSave(overlay, cmd);
+    else if (cmd?.cmd === "undo") result = applyUndo(overlay);
+    else result = core.applyCommand(overlay, cmd, Date.now());
     if (!result.ok) return result;
+    if (snapshot) {
+      overlay.live.undo ??= [];
+      overlay.live.undo.push(snapshot);
+      if (overlay.live.undo.length > MAX_UNDO) overlay.live.undo.splice(0, overlay.live.undo.length - MAX_UNDO);
+    }
     overlay.rev = (overlay.rev ?? 0) + 1;
     await save();
     broadcast(overlay);

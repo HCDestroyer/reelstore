@@ -15,7 +15,7 @@ export const emptyOverlayDraft = (): OverlayDraft => ({ name: "", canvas: { w: 1
 
 /** What the server accepts back: the stored overlay without what only the server owns (keys, live state, owner...). */
 export function toOverlayDraft(o: Overlay): OverlayDraft {
-  return JSON.parse(JSON.stringify({ name: o.name, canvas: o.canvas, layers: o.layers, scenes: o.scenes, groupIds: o.groupIds })) as OverlayDraft;
+  return JSON.parse(JSON.stringify({ name: o.name, canvas: o.canvas, layers: o.layers, scenes: o.scenes, controlTeams: o.controlTeams ?? [], groupIds: o.groupIds })) as OverlayDraft;
 }
 
 // ----------------------------------------------------------------------------------------------------- moving zones

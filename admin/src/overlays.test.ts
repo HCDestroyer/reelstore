@@ -142,7 +142,7 @@ describe("toOverlayDraft", () => {
   it("keeps what the server accepts and drops what only it owns", () => {
     const stored = { ...draft(), id: "o1", rev: 4, outKey: "ou_x", ctlKey: "oc_x", live: { layers: {}, scene: null }, ownerId: "u", ownerName: "Ana", groupIds: ["g"], mine: true, canManage: true, createdAt: "" } as unknown as Overlay;
     const copy = toOverlayDraft(stored);
-    expect(Object.keys(copy).sort()).toEqual(["canvas", "groupIds", "layers", "name", "scenes"]);
+    expect(Object.keys(copy).sort()).toEqual(["canvas", "controlTeams", "groupIds", "layers", "name", "scenes"]);
     copy.layers[0]!.name = "Cambiado";
     expect(stored.layers[0]!.name).toBe("Logo"); // a copy, not the same object
   });

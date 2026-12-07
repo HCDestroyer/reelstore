@@ -196,6 +196,13 @@ export class Db {
       for (const key of Object.keys(content.params ?? {})) if (key.endsWith("Team") && content.params[key] === id) { delete content.params[key]; touched = true; }
       return touched;
     });
+    // The control's short list and the settings changed while on air forget it too.
+    for (const overlay of this.overlays) {
+      let changed = false;
+      if (overlay.controlTeams?.includes(id)) { overlay.controlTeams = overlay.controlTeams.filter((t) => t !== id); changed = true; }
+      for (const use of Object.values(overlay.live?.uses ?? {})) for (const key of Object.keys(use.params ?? {})) if (key.endsWith("Team") && use.params[key] === id) { delete use.params[key]; changed = true; }
+      if (changed) overlay.rev = (overlay.rev ?? 0) + 1;
+    }
     return removed;
   }
 
