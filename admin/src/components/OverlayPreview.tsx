@@ -4,7 +4,7 @@ import { Eye, EyeOff, RotateCcw, SkipForward } from "lucide-react";
 import { mediaUrl } from "../api";
 import { fmt, t } from "../i18n/es";
 import { PREVIEW_SPEEDS, previewDraft, previewStatus, type PreviewLayerState } from "../overlays";
-import type { Animation, Media, OverlayDraft, OverlayCommand, Sponsor } from "../types";
+import type { Animation, Team, Media, OverlayDraft, OverlayCommand, Sponsor } from "../types";
 
 interface Report {
   now: number;
@@ -29,14 +29,14 @@ const clock = (ms: number) => `${String(Math.floor(ms / 60_000)).padStart(2, "0"
  * Tries the overlay being designed, with its unsaved changes: the real output page in preview mode inside a frame, a simulated clock that can
  * run faster, and the same commands the control page has. Nothing is sent to any transmission: the page simulates its own state.
  */
-export function OverlayPreview({ draft, media, sponsors, animations = [] }: { draft: OverlayDraft; media: readonly Media[]; sponsors: readonly Sponsor[]; animations?: readonly Animation[] }) {
+export function OverlayPreview({ draft, media, sponsors, animations = [], teams = [] }: { draft: OverlayDraft; media: readonly Media[]; sponsors: readonly Sponsor[]; animations?: readonly Animation[]; teams?: readonly Team[] }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const ready = useRef(false);
   const t0 = useRef<number | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [speed, setSpeed] = useState<number>(1);
   const [backdrop, setBackdrop] = useState<Backdrop>("checker");
-  const payload = useMemo(() => previewDraft(draft, media, sponsors, mediaUrl, animations), [draft, media, sponsors, animations]);
+  const payload = useMemo(() => previewDraft(draft, media, sponsors, mediaUrl, animations, teams), [draft, media, sponsors, animations, teams]);
   const latest = useRef({ payload, speed });
   latest.current = { payload, speed };
 

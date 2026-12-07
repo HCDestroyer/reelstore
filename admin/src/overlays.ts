@@ -1,7 +1,7 @@
 // Pure logic of the overlay editor: what dragging does to a zone, the size of the L frame's window in pixels, the links, the checks
 // before saving. No React here, so it is tested on its own.
 import { drawable } from "./animations";
-import type { Animation, Media, Overlay, OverlayDraft, OverlayLayer, OverlaySchedule, OverlayZone, OverlayTimeline, Sponsor, ZoneContent } from "./types";
+import type { Animation, Team, Media, Overlay, OverlayDraft, OverlayLayer, OverlaySchedule, OverlayZone, OverlayTimeline, Sponsor, ZoneContent } from "./types";
 
 export const MIN_ZONE = 1; // percent
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -288,11 +288,11 @@ export function readVideoSeconds(url: string, timeoutMs = 8000): Promise<number 
 /** A zone's content as the preview page draws it (what the server's output view gives it, with the panel's own file addresses). */
 export type PreviewContent = { type: "image" | "video"; url: string; name?: string; animated?: boolean } | { type: "text"; text: string } | ReturnType<typeof drawable> | null;
 
-function previewContent(content: ZoneContent, media: readonly Media[], sponsors: readonly Sponsor[], animations: readonly Animation[], url: (m: Media) => string): PreviewContent {
+function previewContent(content: ZoneContent, media: readonly Media[], sponsors: readonly Sponsor[], animations: readonly Animation[], teams: readonly Team[], url: (m: Media) => string): PreviewContent {
   if (!content) return null;
   if (content.type === "animation") {
     const a = animations.find((x) => x.id === content.animationId);
-    return a ? drawable(a, content.params, (id) => { const m = media.find((x) => x.id === id); return m ? url(m) : null; }) : null;
+    return a ? drawable(a, content.params, (id) => { const m = media.find((x) => x.id === id); return m ? url(m) : null; }, teams) : null;
   }
   if (content.type === "text") return { type: "text", text: content.text };
   if (content.type === "media") {
@@ -308,7 +308,7 @@ function previewContent(content: ZoneContent, media: readonly Media[], sponsors:
  * The overlay being designed in the shape the preview page (output.js in preview mode) takes: the same fields the server's output view
  * has, with each slide carrying the content of every zone (its own, or else the zone's), and no live state: the page simulates that.
  */
-export function previewDraft(draft: OverlayDraft, media: readonly Media[], sponsors: readonly Sponsor[], url: (m: Media) => string, animations: readonly Animation[] = []) {
+export function previewDraft(draft: OverlayDraft, media: readonly Media[], sponsors: readonly Sponsor[], url: (m: Media) => string, animations: readonly Animation[] = [], teams: readonly Team[] = []) {
   return {
     name: draft.name,
     canvas: draft.canvas,
@@ -323,7 +323,7 @@ export function previewDraft(draft: OverlayDraft, media: readonly Media[], spons
       slides: l.slides.map((sl) => ({
         id: sl.id,
         durationMs: sl.durationMs,
-        contents: Object.fromEntries(l.zones.map((z) => [z.id, previewContent(Object.hasOwn(sl.contents, z.id) ? (sl.contents[z.id] ?? null) : z.content, media, sponsors, animations, url)])),
+        contents: Object.fromEntries(l.zones.map((z) => [z.id, previewContent(Object.hasOwn(sl.contents, z.id) ? (sl.contents[z.id] ?? null) : z.content, media, sponsors, animations, teams, url)])),
       })),
     })),
   };

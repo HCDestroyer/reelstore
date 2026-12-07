@@ -31,6 +31,7 @@ export function OverlaysPage() {
   const overlays = useAsync(api.listOverlays);
   const sponsors = useAsync(api.listSponsors);
   const animations = useAsync(api.listAnimations);
+  const teams = useAsync(api.listTeams);
   const media = useAsync(api.listMedia);
   const groups = useAsync(api.listGroups);
 
@@ -125,7 +126,7 @@ export function OverlaysPage() {
         </div>
       );
     }
-    return <OverlayEditor overlay={target} media={mediaList} sponsors={sponsorList} animations={animations.data ?? []} groups={groups.data ?? []} onSaved={() => void overlays.reload()} />;
+    return <OverlayEditor overlay={target} media={mediaList} sponsors={sponsorList} animations={animations.data ?? []} teams={teams.data ?? []} groups={groups.data ?? []} onSaved={() => void overlays.reload()} />;
   }
 
   return (

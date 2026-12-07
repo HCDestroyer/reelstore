@@ -413,7 +413,9 @@ export type AnimationWeight = "light" | "medium" | "heavy";
 export interface AnimationParam {
   id: string;
   label: string;
-  type: "text" | "color" | "number" | "image";
+  type: "text" | "color" | "number" | "image" | "team";
+  /** A team parameter: the colour used when no team of the library is chosen. */
+  color?: string;
   /** An image parameter has no default: the picture is chosen from the library when the animation is used. */
   default: string | number | null;
 }
@@ -463,4 +465,40 @@ export interface Animation extends AnimationBody {
   groupIds: string[];
   mine: boolean;
   canManage: boolean;
+}
+
+// ------------------------------------------------------------------------------------------------------------- teams
+// Mirrors server/src/team-model.js.
+
+export interface TeamPlayer {
+  id?: string;
+  number: number;
+  name: string;
+  position: string;
+  photoMediaId: string | null;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  short: string;
+  color: string;
+  color2: string;
+  logoMediaId: string | null;
+  players: (TeamPlayer & { id: string })[];
+  groupIds: string[];
+  ownerName: string;
+  mine: boolean;
+  canManage: boolean;
+  usedIn: number;
+}
+
+export interface TeamDraft {
+  name: string;
+  short: string;
+  color: string;
+  color2: string;
+  logoMediaId: string | null;
+  players: TeamPlayer[];
+  groupIds?: string[];
 }

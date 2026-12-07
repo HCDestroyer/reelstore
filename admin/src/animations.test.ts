@@ -39,6 +39,26 @@ describe("image parameters", () => {
   });
 });
 
+describe("team parameters", () => {
+  const params: AnimationParam[] = [{ id: "local", label: "Local", type: "team", default: "LOCAL", color: "#112233" }];
+  const base = { elements: [], motions: { in: null, out: null, loop: null, events: {} }, rules: [], weight: "light" as const, params };
+  const team = { id: "t1", name: "Tigres FC", short: "TIG", color: "#ff8800", color2: "#000000", logoMediaId: "m1" } as never;
+  it("uses the team when one is chosen: name, short name, colours and crest", () => {
+    const d = drawable(base, { localTeam: "t1", local: "ignored" }, (id) => `/media/${id}.png`, [team]);
+    expect(d.params).toMatchObject({ "p.local": "Tigres FC", "p.local.short": "TIG", "p.local.color": "#ff8800", "p.local.color2": "#000000" });
+    expect(d.images).toEqual({ "p.local.logo": "/media/m1.png" });
+  });
+  it("falls back to the typed name, its first letters and the design's colour", () => {
+    const d = drawable(base, { local: "Leones del Norte" }, undefined, [team]);
+    expect(d.params).toMatchObject({ "p.local": "Leones del Norte", "p.local.short": "LEO", "p.local.color": "#112233", "p.local.color2": "#ffffff" });
+    expect(d.images).toEqual({});
+    expect(drawable(base, {}, undefined, []).params["p.local"]).toBe("LOCAL");
+  });
+  it("a team that no longer exists falls back too", () => {
+    expect(drawable(base, { localTeam: "gone" }, undefined, [team]).params["p.local"]).toBe("LOCAL");
+  });
+});
+
 describe("filterAnimations / categoryCounts", () => {
   const list = [
     { name: "Marcador · barra clásica", description: "Equipos a los lados", category: "marcador" as const },

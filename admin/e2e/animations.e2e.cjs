@@ -110,6 +110,49 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await editor.getByRole("button", { name: "Guardar" }).first().click();
   check(await until(async () => (await api(`overlays/${ov.id}`)).body.layers[0].zones[0].content.params.local === "REYES"), "the setting is saved with the overlay, not in the animation");
   check((await api(`animations/${mine[0].id}`)).body.params[0].default === "LOCAL", "the animation itself is untouched");
+  // -------------------------------------------------------------------------------------------------- teams
+  await page.goto(`${base}/admin/#/teams`);
+  await page.getByRole("heading", { name: "Equipos" }).waitFor();
+  check(await page.getByText("Aún no hay equipos").waitFor({ timeout: 5000 }).then(() => true, () => false), "an empty library explains what teams are for");
+  // the toasts of the earlier steps sit at the top right, over this button: wait until they are gone
+  await page.mouse.move(640, 900); // a toast stays while the pointer is over it
+  for (const text of ["Añadida a Mis animaciones", "Overlay guardado."]) await page.getByText(text).waitFor({ state: "hidden", timeout: 15000 }).catch(() => undefined);
+  await page.getByRole("button", { name: "Nuevo equipo" }).click();
+  const teamEditor = page.locator("[data-testid='team-editor']");
+  await teamEditor.waitFor();
+  await teamEditor.getByRole("textbox", { name: "Nombre", exact: true }).fill("Tigres FC");
+  await teamEditor.getByRole("textbox", { name: "Pegar una lista" }).fill("9 Ana Ruiz, Delantera\n1 Bea Soto (Portera)\n7 Cris Paz\nsin número");
+  await teamEditor.getByRole("button", { name: "Añadir a la lista" }).click();
+  check(await teamEditor.locator("[data-player]").count() === 3, "a pasted list becomes players (the line without a number is skipped)");
+  check((await teamEditor.getByRole("status").textContent()).includes("1 sin entender"), "and says how many lines were not understood");
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await page.locator("[data-team='Tigres FC']").waitFor();
+  const savedTeam = (await api("teams")).body[0];
+  check(savedTeam.short === "TIG" && savedTeam.players.length === 3 && savedTeam.players[1].position === "Portera", "the team is saved with its short name made from the name and its players");
+  // choose it in a scoreboard's settings
+  const board = (await api("animations", "POST", { galleryId: "marcador-barra" })).body;
+  const ovT = (await api("overlays", "POST", { name: "Con equipos", layers: [{ id: "L", name: "M", format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 50, h: 14, content: { type: "animation", animationId: board.id, params: {} } }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 } }] })).body;
+  await page.goto(`${base}/admin/#/overlays/edit/${ovT.id}`);
+  const ed2 = page.locator("[data-designer]");
+  await ed2.waitFor();
+  const teamParam = ed2.locator("[data-team-param='local']").first();
+  await teamParam.waitFor();
+  check((await teamParam.getByRole("textbox").inputValue()) === "LOCAL", "without a team the typed name is offered");
+  await teamParam.getByRole("button", { name: /Equipo de la biblioteca/ }).click();
+  await page.getByRole("option", { name: "Tigres FC" }).click();
+  check(await teamParam.getByRole("textbox").count() === 0, "choosing a team hides the typed name");
+  check(await page.waitForFunction(() => { const f = document.querySelector("[data-testid='preview-frame']"); try { return f && f.contentDocument && f.contentDocument.body.textContent.includes("Tigres FC"); } catch { return false; } }, null, { timeout: 10000 }).then(() => true, () => false), "the designer's preview draws the scoreboard with the team's name");
+  await ed2.getByRole("button", { name: "Guardar" }).first().click();
+  check(await until(async () => (await api(`overlays/${ovT.id}`)).body.layers[0].zones[0].content.params.localTeam === savedTeam.id), "the team is saved with the overlay");
+  await page.goto(`${base}/admin/#/teams`);
+  await page.locator("[data-team='Tigres FC']").getByText("En 1 overlays").waitFor({ timeout: 5000 });
+  await page.locator("[data-team='Tigres FC']").getByRole("button", { name: /^Eliminar equipo:/ }).click();
+  await page.getByRole("button", { name: "Eliminar equipo", exact: true }).click();
+  check(await until(async () => (await api("teams")).body.length === 0), "deleting a team asks first and removes it");
+  check((await api(`overlays/${ovT.id}`)).body.layers[0].zones[0].content.params.localTeam === undefined, "the scoreboard goes back to the typed name");
+  await sleep(800); // closing a dialog takes its history entry out again (history.back): let it settle before navigating
+  await api(`animations/${board.id}`, "DELETE"); // keep the list as the next steps expect it
+
   // -------------------------------------------------------------------------------------------------- copy, share, delete
   await page.goto(`${base}/admin/#/animations`);
   await page.getByRole("button", { name: /^Mis animaciones/ }).click();
@@ -153,7 +196,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
       server.kill();
       await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]);
     }
-    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (!process.env.KEEP) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     console.log(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
     process.exit(failures === 0 ? 0 : 1);
   });

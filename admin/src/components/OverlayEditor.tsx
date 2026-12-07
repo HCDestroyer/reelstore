@@ -6,7 +6,7 @@ import { api, ApiError } from "../api";
 import { fmt, t } from "../i18n/es";
 import { useAsync } from "../hooks/useAsync";
 import { controlHash, designerHash, draftProblem, emptyOverlayDraft, newId, OVERLAYS_LIST, slidesSummary, toOverlayDraft } from "../overlays";
-import { OVERLAY_FORMATS, type Animation, type Group, type Media, type Overlay, type OverlayDraft, type OverlayFormat, type OverlayLayer, type OverlayScene, type Sponsor } from "../types";
+import { OVERLAY_FORMATS, type Animation, type Team, type Group, type Media, type Overlay, type OverlayDraft, type OverlayFormat, type OverlayLayer, type OverlayScene, type Sponsor } from "../types";
 import { LayerEditor } from "./LayerEditor";
 import { Fold } from "./Fold";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
@@ -21,6 +21,7 @@ interface Props {
   media: readonly Media[];
   sponsors: readonly Sponsor[];
   animations?: readonly Animation[];
+  teams?: readonly Team[];
   groups: readonly Group[];
   /** The list changed (saved): load it again. */
   onSaved: () => void;
@@ -63,7 +64,7 @@ const CANVASES = [
   { key: "1080x1920", w: 1080, h: 1920 },
 ] as const;
 
-function EditorBody({ overlay, media, sponsors, animations = [], groups, onSaved }: Props) {
+function EditorBody({ overlay, media, sponsors, animations = [], teams = [], groups, onSaved }: Props) {
   const [start] = useState<OverlayDraft>(() => (overlay ? toOverlayDraft(overlay) : emptyOverlayDraft()));
   const initial = useMemo(() => JSON.stringify(start), [start]);
   const [draft, setDraft] = useState<OverlayDraft>(start);
@@ -288,7 +289,7 @@ function EditorBody({ overlay, media, sponsors, animations = [], groups, onSaved
                     <Label>{t.overlays.layerName}</Label>
                     <Input maxLength={80} />
                   </TextField>
-                  <LayerEditor layer={l} canvas={draft.canvas} onChange={setLayer} media={media} sponsors={sponsors} animations={animations} />
+                  <LayerEditor layer={l} canvas={draft.canvas} onChange={setLayer} media={media} sponsors={sponsors} animations={animations} teams={teams} />
                 </div>
               </Fold>
             ))}
@@ -368,7 +369,7 @@ function EditorBody({ overlay, media, sponsors, animations = [], groups, onSaved
         </div>
 
         <div id="overlay-preview" className="min-w-0 lg:sticky lg:top-20">
-          <OverlayPreview draft={draft} media={media} sponsors={sponsors} animations={animations} />
+          <OverlayPreview draft={draft} media={media} sponsors={sponsors} animations={animations} teams={teams} />
         </div>
       </div>
       {guard.dialog}

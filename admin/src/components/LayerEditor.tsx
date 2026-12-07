@@ -8,6 +8,7 @@ import {
   OVERLAY_TRANSITIONS,
   TIMING_MODES,
   type Animation,
+  type Team,
   type Media,
   type OverlayLayer,
   type OverlaySlide,
@@ -171,9 +172,10 @@ interface Props {
   media: readonly Media[];
   sponsors: readonly Sponsor[];
   animations?: readonly Animation[];
+  teams?: readonly Team[];
 }
 
-export function LayerEditor({ layer, canvas, onChange, media, sponsors, animations = [] }: Props) {
+export function LayerEditor({ layer, canvas, onChange, media, sponsors, animations = [], teams = [] }: Props) {
   const [tab, setTab] = useState<LayerTab>("zones");
   const [selected, setSelected] = useState<string | null>(layer.zones[0]?.id ?? null);
   const [snap, setSnap] = useState(true);
@@ -342,7 +344,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors, animatio
             ) : null}
 
             {zone.role === "image" || zone.role === "video" || zone.role === "text" || zone.role === "animation" ? (
-              <ContentField role={zone.role} label={zone.role === "animation" ? t.animations.pick : t.overlays.content} value={zone.content} media={media} sponsors={sponsors} animations={animations} onChange={(content) => setZone(zone.id, { content })} />
+              <ContentField role={zone.role} label={zone.role === "animation" ? t.animations.pick : t.overlays.content} value={zone.content} media={media} sponsors={sponsors} animations={animations} teams={teams} onChange={(content) => setZone(zone.id, { content })} />
             ) : null}
 
             {zone.role === "video" ? (
@@ -479,6 +481,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors, animatio
                       <ContentField
                         role={z.role as "image" | "video" | "text" | "animation"}
                         animations={animations}
+                        teams={teams}
                         label={`${t.overlays.content} · ${t.overlays.roles[z.role]}`}
                         value={slide.contents[z.id] ?? null}
                         media={media}

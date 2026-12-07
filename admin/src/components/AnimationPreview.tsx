@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { drawable } from "../animations";
-import type { AnimationDesign } from "../types";
+import type { AnimationDesign, Team } from "../types";
 
 /** The two scripts of the output page that draw animations (served by the server, shared with OBS and the phone apps). */
 let loading: Promise<void> | null = null;
@@ -27,6 +27,7 @@ interface Props {
   className?: string;
   /** The address of a picture of the library, for image parameters. */
   imageUrl?: (mediaId: string) => string | null;
+  teams?: readonly Team[];
 }
 
 interface Engine {
@@ -38,7 +39,7 @@ interface Engine {
  * The real animation, drawn by the same code as the output page, in a loop: the entrance, an example goal (a variable goes up and its rule plays), a pause and the exit.
  * Reduced motion shows the first still instead of looping.
  */
-export function AnimationPreview({ design, params, height = 84, className = "", imageUrl }: Props) {
+export function AnimationPreview({ design, params, height = 84, className = "", imageUrl, teams }: Props) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export function AnimationPreview({ design, params, height = 84, className = "", 
     void loadAnimationEngine().then(() => {
       if (stopped || !w.OverlayAnim || !w.AnimDraw) return;
       const { OverlayAnim, AnimDraw } = w as Engine;
-      const content = drawable({ id: "preview", ...design, weight: design.weight ?? "light" }, params, imageUrl);
+      const content = drawable({ id: "preview", ...design, weight: design.weight ?? "light" }, params, imageUrl, teams);
       const vars: Record<string, number> = { "local.goles": 0, "visita.goles": 0 };
       let clock = OverlayAnim.freshClock(1, null, 0);
       const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -81,7 +82,7 @@ export function AnimationPreview({ design, params, height = 84, className = "", 
       timers.forEach((id) => clearTimeout(id));
       inst?.destroy();
     };
-  }, [design, params, imageUrl]);
+  }, [design, params, imageUrl, teams]);
 
   // The drawing may go outside its zone while it moves (a bar sliding in): the frame clips it so the page never scrolls sideways.
   return (
