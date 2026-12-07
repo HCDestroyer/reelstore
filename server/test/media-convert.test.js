@@ -49,7 +49,7 @@ test("only what a browser can show is left alone: H.264 8-bit 4:2:0, VP8, VP9, A
 test("the conversion is H.264 8-bit with even sides, AAC, the index first, and a file name is never read as an option", () => {
   const args = convertArgs("/data/media/a.mov", "/data/media/a.mp4.converting");
   assert.deepEqual(args.slice(args.indexOf("-c:v"), args.indexOf("-c:v") + 2), ["-c:v", "libx264"]);
-  for (const needle of ["yuv420p", "aac", "+faststart", "mp4", "0:a:0?"]) assert.ok(args.includes(needle), needle);
+  for (const needle of ["yuv420p", "aac", "+faststart", "mp4", "0:a:0?", "aresample=async=1:first_pts=0"]) assert.ok(args.includes(needle), needle);
   assert.ok(args.some((a) => a.startsWith("scale=trunc(iw/2)*2")));
   assert.equal(args[args.indexOf("-i") + 1], "/data/media/a.mov");
   assert.equal(args[args.length - 1], "/data/media/a.mp4.converting");

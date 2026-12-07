@@ -114,11 +114,11 @@ export function isWebSafe(streams) {
   return !!v && WEB_VIDEO.has(v.codec) && v.pixFmt !== null && WEB_PIXEL.test(v.pixFmt);
 }
 
-/** The ffmpeg arguments of the conversion (exported for the tests): H.264 8-bit, even sides, AAC, the index at the front of the file. */
+/** The ffmpeg arguments of the conversion (exported for the tests): H.264 8-bit, even sides, AAC (resampled so the sound starts with the picture and stays with it), the index at the front of the file. */
 export function convertArgs(input, output, { alpha = false } = {}) {
   // With transparency: VP9 in WebM keeps the alpha plane (`-auto-alt-ref 0` is what lets libvpx write it).
   if (alpha) return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", "28", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus", "-b:a", "128k", "-f", "webm", output];
-  return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", output];
+  return ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:a", "aac", "-b:a", "160k", "-af", "aresample=async=1:first_pts=0", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-f", "mp4", output];
 }
 
 export function createConverter({ db, ffmpegPath = "ffmpeg", commit, spawn = nodeSpawn, timeoutMs = 30 * 60_000 }) {
