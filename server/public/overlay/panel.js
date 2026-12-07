@@ -22,7 +22,7 @@
     close: "Cerrar", undo: "Deshacer", show: "Mostrar", hide: "Ocultar", onAir: "En pantalla", off: "Oculto",
     score: "Marcador", clock: "Reloj", events: "Eventos", settings: "Ajustes",
     start: "Iniciar", stop: "Detener", reset: "Reiniciar", up: "Sube", down: "Baja", duration: "Duración",
-    set: "Poner", typed: "Escribe el tiempo", clear: "Borrar", addMin: "+1 min", subMin: "−1 min", addSec: "+10 s", subSec: "−10 s",
+    periods: "Periodo", set: "Poner", typed: "Escribe el tiempo", clear: "Borrar", addMin: "+1 min", subMin: "−1 min", addSec: "+10 s", subSec: "−10 s",
     extend: "Ampliar +1 min", team: "Equipo", typedName: "Nombre escrito", none: "(ninguno)", apply: "Aplicar", color: "Color",
     saveDefault: "Guardar como predeterminado", saveHelp: "Los cambios de aquí se quedan hasta que cambies de diseño; guárdalos para que sean el punto de partida.",
     nothing: "Esta animación no tiene nada que ajustar en vivo.", picture: "La imagen se elige en el diseñador.", min: "min",
@@ -273,13 +273,34 @@
       chips.appendChild(b);
     });
     var presetBtns = [];
-    PRESETS.forEach(function (m) {
+    var wanted = widget.panel && widget.panel.presets && widget.panel.presets.length ? widget.panel.presets : PRESETS;
+    wanted.forEach(function (m) {
       var b = el("button", "pchip", m + " " + S.min);
       b.onclick = function () { reconfig(undefined, m * 60000); };
       presetBtns.push({ el: b, ms: m * 60000 });
       chips.appendChild(b);
     });
     card.appendChild(chips);
+
+    // the periods of the game (1T, 2T, prórroga...): each sets the clock and may write a text variable
+    var periods = widget.panel && widget.panel.periods ? widget.panel.periods.filter(function (p) { return p.clock === name; }) : [];
+    if (periods.length) {
+      card.appendChild(el("span", "plabel", S.periods));
+      var pc = el("div", "pchips");
+      periods.forEach(function (per) {
+        var b = el("button", "pchip pperiod", per.label);
+        b.onclick = function () {
+          var limit = per.limitMin * 60000;
+          var dir = per.dir === "down" ? -1 : 1;
+          cfg.send({ cmd: "clock", name: name, action: "config", dir: dir, limitMs: limit });
+          var start = dir < 0 && !per.startMin ? limit : per.startMin * 60000;
+          if (start) cfg.send({ cmd: "clock", name: name, action: "set", ms: start });
+          if (per.var) cfg.send({ cmd: "var", name: per.var, value: per.text });
+        };
+        pc.appendChild(b);
+      });
+      card.appendChild(pc);
+    }
 
     // nudges
     var nudge = el("div", "pchips");

@@ -5,7 +5,7 @@ import type { AnimationBody, AnimationMotion, AnimationParam } from "./types";
  * tracks of a motion for one element, and checks that mirror the server's limits so a problem is shown while editing and not only on Save.
  * Everything here takes a draft and returns a new one.
  */
-export type Draft = Pick<AnimationBody, "name" | "description" | "category" | "weight" | "elements" | "motions" | "rules" | "params" | "controls"> & { vars?: Record<string, string | number>; clocks?: unknown[]; aspect?: "wide" | "tall" };
+export type Draft = Pick<AnimationBody, "name" | "description" | "category" | "weight" | "elements" | "motions" | "rules" | "params" | "controls"> & { vars?: Record<string, string | number>; clocks?: unknown[]; aspect?: "wide" | "tall"; panel?: import("./types").AnimationPanel | null };
 
 export interface Element {
   id: string;
@@ -215,8 +215,19 @@ export function removeParam(d: Draft, id: string): Draft {
 // ----------------------------------------------------------------------------------------------------------------- checks
 
 /** Problems the server would refuse, found while editing (same limits as animation-model.js and overlay-anim.cjs). Empty = fine. */
+/** The names of the clocks an animation declares (a clock is a name or { name, dir, limitMs }). */
+export function clockNamesOf(d: Draft): string[] {
+  return (d.clocks ?? []).map((c) => (typeof c === "string" ? c : String((c as { name: string }).name)));
+}
+
 export function problemsOf(d: Draft): string[] {
   const out: string[] = [];
+  const names = clockNamesOf(d);
+  for (const p of d.panel?.periods ?? []) {
+    if (!p.label.trim()) out.push("Un periodo del panel no tiene nombre.");
+    if (!names.includes(p.clock)) out.push(`El periodo «${p.label}» usa un reloj que la animación no tiene.`);
+    if (p.startMin > p.limitMin) out.push(`El periodo «${p.label}» empieza después de su límite.`);
+  }
   if (!d.name.trim()) out.push("Ponle un nombre a la animación.");
   const els = elementsOf(d);
   if (els.length > MAX_ELEMENTS) out.push(`Hay más de ${MAX_ELEMENTS} elementos.`);

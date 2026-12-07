@@ -3,10 +3,10 @@ import { Button, Card, Input, Label, TextField, toast } from "@heroui/react";
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import {
-  addElement, addEvent, addKey, duplicateElement, addParam, addTrack, applyPreset, EASES, PROPS, removeKey, removeTrack, setKey, elementsOf, getMotion, moveElement, presetsFor, problemsOf, removeElement, removeEvent, removeParam, removeTracksOf, setDuration, setMotion, updateElement, kindOf,
+  addElement, clockNamesOf, addEvent, addKey, duplicateElement, addParam, addTrack, applyPreset, EASES, PROPS, removeKey, removeTrack, setKey, elementsOf, getMotion, moveElement, presetsFor, problemsOf, removeElement, removeEvent, removeParam, removeTracksOf, setDuration, setMotion, updateElement, kindOf,
   type Draft, type Element, type MotionName,
 } from "../animEditor";
-import { ANIMATION_CATEGORIES, type Animation, type AnimationControl, type AnimationParam } from "../types";
+import { ANIMATION_CATEGORIES, type Animation, type AnimationControl, type AnimationPanelPeriod, type AnimationParam } from "../types";
 import { fmt, t } from "../i18n/es";
 import { AnimationPreview } from "./AnimationPreview";
 import { SelectField } from "./SelectField";
@@ -33,7 +33,7 @@ function Swatch({ label, value, onChange }: { label: string; value: string; onCh
 
 const toDraft = (a?: Animation): Draft =>
   a
-    ? { name: a.name, description: a.description, category: a.category, weight: a.weight, elements: structuredClone(a.elements), motions: structuredClone(a.motions), rules: structuredClone(a.rules), params: structuredClone(a.params), controls: structuredClone(a.controls), vars: (a as unknown as Draft).vars, clocks: (a as unknown as Draft).clocks, aspect: a.aspect }
+    ? { name: a.name, description: a.description, category: a.category, weight: a.weight, elements: structuredClone(a.elements), motions: structuredClone(a.motions), rules: structuredClone(a.rules), params: structuredClone(a.params), controls: structuredClone(a.controls), vars: (a as unknown as Draft).vars, clocks: (a as unknown as Draft).clocks, aspect: a.aspect, panel: structuredClone(a.panel ?? null) }
     : { name: t.animEditor.titleNew, description: "", category: "otro", weight: "light", elements: [], motions: { in: null, out: null, loop: null, events: {} }, rules: [], params: [], controls: [], vars: {}, clocks: [] };
 
 interface Props {
@@ -450,6 +450,49 @@ export function AnimationEditor({ animation, onSaved }: Props) {
               {label}
             </Button>
           ))}
+        </div>
+      </Section>
+
+      <Section title={t.animEditor.panelTitle} help={t.animEditor.panelHelp} testId="panel-layout">
+        <TextField value={(draft.panel?.presets ?? []).join(", ")} onChange={(v) => edit((d) => ({ ...d, panel: { presets: v.split(/[ ,;]+/).map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 600).slice(0, 8), periods: d.panel?.periods ?? [] } }))}>
+          <Label>{t.animEditor.panelPresets}</Label>
+          <Input inputMode="numeric" placeholder="20, 30, 45, 90" />
+        </TextField>
+        {(draft.panel?.periods ?? []).map((p, i) => {
+          const upd = (change: Partial<AnimationPanelPeriod>) => edit((d) => ({ ...d, panel: { presets: d.panel?.presets ?? [], periods: (d.panel?.periods ?? []).map((x, k) => (k === i ? { ...x, ...change } : x)) } }));
+          const clockNames = clockNamesOf(draft);
+          return (
+            <div key={i} className="flex min-w-0 flex-col gap-2 border-t border-[var(--border)] pt-3" data-period={i}>
+              <div className="flex min-w-0 flex-wrap items-end gap-2">
+                <div className="min-w-[8rem] flex-1">
+                  <TextField value={p.label} onChange={(label) => upd({ label })}>
+                    <Label>{t.animEditor.periodName}</Label>
+                    <Input maxLength={20} />
+                  </TextField>
+                </div>
+                {rowActions(`${t.animEditor.remove}: ${p.label}`, () => edit((d) => ({ ...d, panel: { presets: d.panel?.presets ?? [], periods: (d.panel?.periods ?? []).filter((_, k) => k !== i) } })))}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <SelectField<string> label={t.animEditor.periodClock} value={p.clock} options={clockNames.map((n) => ({ value: n, label: n }))} onChange={(clock) => upd({ clock })} />
+                <SelectField<string> label={t.animEditor.periodDir} value={p.dir} options={[{ value: "up", label: t.animEditor.dirUp }, { value: "down", label: t.animEditor.dirDown }]} onChange={(dir) => upd({ dir: dir as "up" | "down" })} />
+                <TextField value={String(p.startMin)} onChange={(v) => upd({ startMin: Math.max(0, Math.min(600, Math.trunc(Number(v)) || 0)) })}>
+                  <Label>{t.animEditor.periodStart}</Label>
+                  <Input inputMode="numeric" />
+                </TextField>
+                <TextField value={String(p.limitMin)} onChange={(v) => upd({ limitMin: Math.max(1, Math.min(600, Math.trunc(Number(v)) || 1)) })}>
+                  <Label>{t.animEditor.periodLimit}</Label>
+                  <Input inputMode="numeric" />
+                </TextField>
+              </div>
+            </div>
+          );
+        })}
+        <div>
+          <Button size="sm" variant="secondary" isDisabled={clockNamesOf(draft).length === 0 || (draft.panel?.periods.length ?? 0) >= 8} onPress={() => edit((d) => ({ ...d, panel: { presets: d.panel?.presets ?? [], periods: [...(d.panel?.periods ?? []), { label: `P${(d.panel?.periods.length ?? 0) + 1}`, clock: clockNamesOf(d)[0]!, dir: "up", limitMin: 45, startMin: 0 }] } }))}>
+            <Plus size={16} aria-hidden />
+            {t.animEditor.addPeriod}
+          </Button>
+          {clockNamesOf(draft).length === 0 ? <p className="mt-1 text-xs text-[var(--muted)]">{t.animEditor.periodsNeedClock}</p> : null}
         </div>
       </Section>
     </div>

@@ -98,6 +98,12 @@ async function main() {
   await page.locator(".pchip", { hasText: "Ampliar +1 min" }).click();
   check(await until(async () => (await page.locator(".pread").textContent()) !== "00:00"), "Ampliar +1 min keeps the clock reading");
 
+  // the periods of a match set the clock: the second half starts at 45:00 and counts up
+  await page.locator(".pperiod", { hasText: "2T" }).click();
+  check(await until(async () => (await page.locator(".pread").textContent()) === "45:00"), "the 2T period puts the clock at 45:00");
+  check(await until(async () => (await page.locator(".pchip", { hasText: "Sube" }).getAttribute("aria-pressed")) === "true"), "and makes it count up");
+  check(await fits(), "periods fit a 390 px screen");
+
   // settings
   await page.locator('[data-tab="settings"]').click();
   check(await fits(), "settings tab fits a 390 px screen");

@@ -185,6 +185,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await goTab("datos");
   await anim.getByRole("button", { name: "Texto", exact: true }).first().click(); // the parameter button
   check(await anim.locator("[data-param]").count() === 1, "a text parameter is added");
+  check(await anim.getByTestId("panel-layout").count() === 1 && await anim.getByRole("button", { name: "Añadir periodo" }).isDisabled(), "the live panel layout is in the editor and needs a clock before a period can be added");
   await anim.locator("[data-param]").getByRole("textbox").nth(1).fill("MUNDO");
   check(await page.waitForFunction(() => { const c = document.querySelector("[data-testid='editor-preview']"); return !!c && c.textContent.includes("Hola MUNDO"); }, null, { timeout: 8000 }).then(() => true, () => false), "the preview draws the draft as it is edited (parameter default included)");
   // a ready-made movement for the box, on "Entrada": open its row and tap the movement

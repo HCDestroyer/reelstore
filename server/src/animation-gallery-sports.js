@@ -33,6 +33,17 @@ const GOAL_RULES = [
   { var: "visita.goles", when: "increase", event: "gol" },
 ];
 
+/** The live panel of a football scoreboard: the usual lengths and the periods of a match (each one sets the clock; the second starts at 45:00). */
+const FOOT_PANEL = {
+  presets: [20, 30, 45, 90],
+  periods: [
+    { label: "1T", clock: "reloj", dir: "up", limitMin: 45, startMin: 0 },
+    { label: "2T", clock: "reloj", dir: "up", limitMin: 90, startMin: 45 },
+    { label: "Prórroga 1", clock: "reloj", dir: "up", limitMin: 105, startMin: 90 },
+    { label: "Prórroga 2", clock: "reloj", dir: "up", limitMin: 120, startMin: 105 },
+  ],
+};
+
 /** A football scoreboard: `pulse` are the elements that grow when a goal is scored, `flash` the ones that blink. */
 function footballBoard({ extraVars = {}, extraControls = [], aspect = "wide", galleryId, name, description, elements, enter, leave, pulse, flash = [], weight = "light", loop = null, extraParams = [] }) {
   const pulseTracks = pulse.map((id) => track(id, "scale", key(0, 1, "out"), key(250, 1.3, "inout"), key(900, 1)));
@@ -51,6 +62,7 @@ function footballBoard({ extraVars = {}, extraControls = [], aspect = "wide", ga
     clocks: ["reloj"],
     params: [...FOOT_PARAMS, ...extraParams],
     controls: [...FOOT_CONTROLS, ...extraControls],
+    panel: FOOT_PANEL,
   };
 }
 const slideIn = (id, prop, from, ms, ids = []) => ({ durationMs: ms, tracks: [track(id, prop, key(0, from, "out"), key(ms, 0)), ...fade([id, ...ids], Math.round(ms * 0.6), 0, 1)] });

@@ -442,12 +442,17 @@ export interface AnimationMotion {
 }
 
 /** The design and behaviour of an animation (what the output page needs to draw it). */
+export interface AnimationPanelPeriod { label: string; clock: string; dir: "up" | "down"; limitMin: number; startMin: number; var?: string; text?: string }
+/** How the live panel offers the clock: the lengths in minutes and the periods of the game. */
+export interface AnimationPanel { presets: number[]; periods: AnimationPanelPeriod[] }
+
 export interface AnimationDesign {
   elements: unknown[];
   motions: { in: AnimationMotion | null; out: AnimationMotion | null; loop: AnimationMotion | null; events: Record<string, AnimationMotion> };
   rules: { var: string; when: "increase" | "decrease" | "change"; event: string }[];
   params: AnimationParam[];
   controls: AnimationControl[];
+  panel?: AnimationPanel | null;
 }
 
 export interface AnimationBody extends AnimationDesign {

@@ -241,9 +241,38 @@ export function parseAnimationDoc(body) {
   const cSeen = new Set();
   const controls = rawControls.map((c, i) => parseControl(c, eventNames, null, `controls[${i}]`, cSeen));
 
+  // The layout of the live panel (optional): the minutes offered as presets and the periods of the game (each sets a clock and may write a text variable).
+  const panel = parsePanel(body.panel, new Set(clocks.map((c) => (typeof c === "string" ? c : c.name))));
+
   const aspect = body.aspect ?? "wide";
   if (aspect !== "wide" && aspect !== "tall") fail("aspect must be wide or tall");
-  return { name: nameOf(body.name, "name"), description, category, weight, aspect, elements, motions, rules, params, vars, clocks, controls };
+  return { name: nameOf(body.name, "name"), description, category, weight, aspect, elements, motions, rules, params, vars, clocks, controls, panel };
+}
+
+function parsePanel(raw, clockNames) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) fail("panel must be an object");
+  const presets = raw.presets ?? [];
+  if (!Array.isArray(presets) || presets.length > 8) fail("panel.presets must be a list of at most 8 numbers of minutes");
+  const minutes = presets.map((m, i) => integer(m, `panel.presets[${i}]`, 1, 600));
+  const periods = raw.periods ?? [];
+  if (!Array.isArray(periods) || periods.length > 8) fail("panel.periods must be a list of at most 8");
+  const out = periods.map((p, i) => {
+    const label = `panel.periods[${i}]`;
+    if (typeof p !== "object" || p === null) fail(`${label} must be an object`);
+    if (typeof p.label !== "string" || !p.label.trim() || p.label.length > 20) fail(`${label}.label must be a text of 1-20 characters`);
+    if (typeof p.clock !== "string" || !clockNames.has(p.clock)) fail(`${label}.clock must be one of the animation's clocks`);
+    if (p.dir !== "up" && p.dir !== "down") fail(`${label}.dir must be up or down`);
+    const item = { label: p.label.trim(), clock: p.clock, dir: p.dir, limitMin: integer(p.limitMin, `${label}.limitMin`, 1, 600), startMin: integer(p.startMin ?? 0, `${label}.startMin`, 0, 600) };
+    if (item.startMin > item.limitMin) fail(`${label}.startMin cannot be above its limit`);
+    if (p.var !== undefined) {
+      item.var = goodName(p.var, `${label}.var`);
+      if (typeof p.text !== "string" || p.text.length > 100) fail(`${label}.text must be a text of at most 100 characters`);
+      item.text = p.text;
+    }
+    return item;
+  });
+  return { presets: minutes, periods: out };
 }
 
 export { ValidationError };

@@ -240,7 +240,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       if (content?.type !== "animation" || seen.has(content.animationId)) return;
       seen.add(content.animationId);
       const a = db.animations.find((x) => x.id === content.animationId);
-      if (a && (a.controls.length || a.params.length)) out.push({ animationId: a.id, name: a.name, controls: a.controls, params: a.params, clocks: a.clocks ?? [], vars: a.vars ?? {}, uses: layer.zones.filter((z) => z.role === "animation" && animationOf(layer, z)?.animationId === a.id).map((z) => `${layer.id}:${z.id}`) });
+      if (a && (a.controls.length || a.params.length)) out.push({ animationId: a.id, name: a.name, controls: a.controls, params: a.params, clocks: a.clocks ?? [], vars: a.vars ?? {}, panel: a.panel ?? null, uses: layer.zones.filter((z) => z.role === "animation" && animationOf(layer, z)?.animationId === a.id).map((z) => `${layer.id}:${z.id}`) });
     };
     for (const zone of layer.zones) add(zone.content);
     for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);

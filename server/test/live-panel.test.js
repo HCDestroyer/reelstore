@@ -227,3 +227,15 @@ test("saving from the designer (which does not send them) keeps the order of the
   const cleared = await api(root, `overlays/${o.id}`, "PUT", { name: "Partido", canvas: designerBody.canvas, layers: designerBody.layers, scenes: [], controlTeams: [] });
   assert.deepEqual(cleared.body.controlTeams, [], "but a list sent empty is empty");
 });
+
+test("the panel layout of an animation is validated and reaches the control view", async () => {
+  const { parseAnimationDoc } = await import("../src/animation-model.js");
+  const base = { name: "X", elements: [{ id: "a", type: "box", x: 0, y: 0, w: 10, h: 10, bg: "#ffffff" }], clocks: ["reloj"], controls: [] };
+  const ok = parseAnimationDoc({ ...base, panel: { presets: [20, 45], periods: [{ label: "1T", clock: "reloj", dir: "up", limitMin: 45 }] } });
+  assert.deepEqual(ok.panel.presets, [20, 45]);
+  assert.equal(ok.panel.periods[0].startMin, 0);
+  assert.equal(parseAnimationDoc(base).panel, null);
+  for (const bad of [{ presets: [0] }, { presets: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, { periods: [{ label: "x", clock: "nope", dir: "up", limitMin: 5 }] }, { periods: [{ label: "x", clock: "reloj", dir: "sideways", limitMin: 5 }] }, { periods: [{ label: "x", clock: "reloj", dir: "up", limitMin: 5, startMin: 9 }] }, { periods: [{ label: "", clock: "reloj", dir: "up", limitMin: 5 }] }, "x"]) {
+    assert.throws(() => parseAnimationDoc({ ...base, panel: bad }), /panel/);
+  }
+});

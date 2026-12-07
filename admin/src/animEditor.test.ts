@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-import { addElement, addEvent, addParam, applyPreset, elementsOf, getMotion, kindOf, moveElement, PRESETS, presetsFor, problemsOf, removeElement, removeEvent, removeParam, setDuration, updateElement, type Draft, type MotionName } from "./animEditor";
+import { addElement, addEvent, clockNamesOf, addParam, applyPreset, elementsOf, getMotion, kindOf, moveElement, PRESETS, presetsFor, problemsOf, removeElement, removeEvent, removeParam, setDuration, updateElement, type Draft, type MotionName } from "./animEditor";
 
 // The server's own validator: what the editor makes must never be something the server refuses.
 const server = createRequire(import.meta.url)("../../server/src/overlay-anim.cjs") as { validateAnimation: (a: unknown) => string | null };
@@ -183,5 +183,14 @@ describe("duplicateElement", () => {
     expect(server.validateAnimation(getMotion(r.draft, "in"))).toBeNull();
     expect(problemsOf(r.draft)).toEqual([]);
     expect(duplicateElement(d, "ghost")).toEqual({ draft: d, id: "" });
+  });
+});
+
+describe("panel layout", () => {
+  it("lists the clocks and flags a period with a missing clock or a start after its limit", () => {
+    const d = { ...empty(), clocks: ["reloj", { name: "tiro", dir: "down", limitMs: 24000 }], panel: { presets: [20], periods: [{ label: "1T", clock: "reloj", dir: "up" as const, limitMin: 45, startMin: 0 }] } };
+    expect(clockNamesOf(d)).toEqual(["reloj", "tiro"]);
+    expect(problemsOf(d)).toEqual([]);
+    expect(problemsOf({ ...d, panel: { presets: [], periods: [{ label: "2T", clock: "nada", dir: "up", limitMin: 45, startMin: 60 }] } }).length).toBe(2);
   });
 });
