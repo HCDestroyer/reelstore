@@ -167,9 +167,9 @@ const BOARDS = [
     name: "Marcador · línea mínima",
     description: "Solo texto y una línea. Lo más ligero para el teléfono.",
     elements: [
-      text("line", 0, 0, 100, 80, "{{p.local}}  {{local.goles}} - {{visita.goles}}  {{p.visita}}", 60, {}, { align: "left" }),
+      text("line", 0, 0, 72, 80, "{{p.local}}  {{local.goles}} - {{visita.goles}}  {{p.visita}}", 60, {}, { align: "left" }),
       box("rule", 0, 86, 100, 4, ACCENT, { bgParam: "acento" }),
-      text("clock", 70, 0, 30, 80, "{{reloj}}", 50, {}, { align: "right" }),
+      text("clock", 74, 0, 26, 80, "{{reloj}}", 50, {}, { align: "right" }),
     ],
     enter: { durationMs: 500, tracks: [track("rule", "scaleX", key(0, 0, "out"), key(500, 1)), ...fade(["line", "clock"], 500, 0, 1)] },
     leave: { durationMs: 350, tracks: fade(["line", "clock", "rule"], 350, 1, 0) },
