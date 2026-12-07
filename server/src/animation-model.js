@@ -24,6 +24,14 @@ const NAME = /^[A-Za-z0-9_.\-]{1,40}$/;
 const RESERVED = new Set(["__proto__", "constructor", "prototype", "hasOwnProperty", "toString"]);
 const { fail, nameOf, number, color, idOf } = check;
 
+/** A reference to a parameter, or to a part of a team parameter (`local.color`, `local.color2`, `local.logo`). */
+const REF = /^([A-Za-z0-9_-]{1,40})(?:\.(color|color2|logo))?$/;
+const refOf = (value, label) => {
+  const m = typeof value === "string" ? REF.exec(value) : null;
+  if (!m || RESERVED.has(m[1])) fail(`${label} must be a parameter name, or a team parameter's .color, .color2 or .logo`);
+  return { param: m[1], part: m[2] ?? null };
+};
+
 const goodName = (value, label) => {
   if (typeof value !== "string" || !NAME.test(value) || RESERVED.has(value)) fail(`${label} must be 1-40 letters, digits, _ . -`);
   return value;
@@ -44,10 +52,14 @@ function parseElement(raw, seen, label) {
     opacity: number(raw.opacity ?? 1, `${label}.opacity`, 0, 1),
   };
   // The fill can come from a colour parameter (the person picks it when using the animation); checked against the parameters below.
-  if (raw.bgParam !== undefined && raw.bgParam !== null) element.bgParam = idOf(raw.bgParam, `${label}.bgParam`, new Set());
+  if (raw.bgParam !== undefined && raw.bgParam !== null) {
+    refOf(raw.bgParam, `${label}.bgParam`);
+    element.bgParam = raw.bgParam;
+  }
   if (raw.type === "image") {
     // A picture is never named by the design (no addresses): it is filled in by an image parameter when the animation is used.
-    element.imageParam = idOf(raw.imageParam, `${label}.imageParam`, new Set());
+    refOf(raw.imageParam, `${label}.imageParam`);
+    element.imageParam = raw.imageParam;
     element.fit = raw.fit === "cover" ? "cover" : "contain";
   }
   if (raw.type === "text") {
@@ -73,9 +85,14 @@ function parseParam(raw, seen, label) {
   if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
   const id = idOf(raw.id, `${label}.id`, seen);
   const type = raw.type;
-  if (!["text", "color", "number", "image"].includes(type)) fail(`${label}.type must be text, color, number or image`);
+  if (!["text", "color", "number", "image", "team"].includes(type)) fail(`${label}.type must be text, color, number, image or team`);
   const param = { id, label: nameOf(raw.label, `${label}.label`), type };
-  if (type === "text") {
+  if (type === "team") {
+    // A team parameter: the person picks a team of the library, or types a name; the name here is what shows when no team is chosen.
+    if (typeof raw.default !== "string" || raw.default.length > MAX_PARAM_TEXT) fail(`${label}.default must be a text of at most ${MAX_PARAM_TEXT} characters`);
+    param.default = raw.default;
+    param.color = color(raw.color ?? "#5b4bf0", `${label}.color`) ?? "#5b4bf0";
+  } else if (type === "text") {
     if (typeof raw.default !== "string" || raw.default.length > MAX_PARAM_TEXT) fail(`${label}.default must be a text of at most ${MAX_PARAM_TEXT} characters`);
     param.default = raw.default;
   } else if (type === "image") {
@@ -145,8 +162,19 @@ export function parseAnimationDoc(body) {
   if (!Array.isArray(rawParams) || rawParams.length > MAX_PARAMS) fail(`params must be a list of at most ${MAX_PARAMS}`);
   const pSeen = new Set();
   const params = rawParams.map((p, i) => parseParam(p, pSeen, `params[${i}]`));
-  for (const e of elements) if (e.type === "image" && !params.some((p) => p.id === e.imageParam && p.type === "image")) fail(`element ${e.id}: imageParam must be one of the animation's image parameters`);
-  for (const e of elements) if (e.bgParam !== undefined && !params.some((p) => p.id === e.bgParam && p.type === "color")) fail(`element ${e.id}: bgParam must be one of the animation's colour parameters`);
+  const find = (id) => params.find((p) => p.id === id);
+  for (const e of elements) {
+    if (e.type === "image") {
+      const { param, part } = refOf(e.imageParam, "imageParam");
+      const p = find(param);
+      if (!(p && ((p.type === "image" && part === null) || (p.type === "team" && part === "logo")))) fail(`element ${e.id}: imageParam must be one of the animation's image parameters or a team's .logo`);
+    }
+    if (e.bgParam !== undefined) {
+      const { param, part } = refOf(e.bgParam, "bgParam");
+      const p = find(param);
+      if (!(p && ((p.type === "color" && part === null) || (p.type === "team" && (part === "color" || part === "color2"))))) fail(`element ${e.id}: bgParam must be one of the animation's colour parameters or a team's .color or .color2`);
+    }
+  }
 
   // Starting values: a score that nobody has touched yet reads 0, a clock nobody started reads 00:00 (live values win over these).
   const rawVars = body.vars ?? {};

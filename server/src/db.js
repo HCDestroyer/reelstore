@@ -24,6 +24,7 @@ export class Db {
     this.sponsors = [];
     this.overlays = [];
     this.animations = [];
+    this.teams = [];
     this.#queue = Promise.resolve();
   }
   #queue;
@@ -32,7 +33,7 @@ export class Db {
     await mkdir(this.mediaDir, { recursive: true });
     try {
       const data = JSON.parse(await readFile(this.file, "utf8"));
-      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens", "sponsors", "overlays", "animations"]) {
+      for (const key of ["users", "groups", "categories", "media", "streams", "carousels", "tokens", "sponsors", "overlays", "animations", "teams"]) {
         this[key] = Array.isArray(data[key]) ? data[key] : [];
       }
     } catch (error) {
@@ -61,7 +62,7 @@ export class Db {
       c.groupIds ??= [];
     }
     for (const t of this.tokens) t.ownerId ??= ownerId;
-    for (const r of [...this.sponsors, ...this.overlays, ...this.animations]) {
+    for (const r of [...this.sponsors, ...this.overlays, ...this.animations, ...this.teams]) {
       r.ownerId ??= ownerId;
       r.groupIds ??= [];
     }
@@ -80,6 +81,7 @@ export class Db {
         sponsors: this.sponsors,
         overlays: this.overlays,
         animations: this.animations,
+        teams: this.teams,
       },
       null,
       2,
@@ -123,6 +125,11 @@ export class Db {
     for (const carousel of this.carousels) carousel.items = carousel.items.filter((i) => i.mediaId !== id);
     // Overlays and sponsors that used the file keep working: the zone is just empty (or the logo gone from the sponsor).
     for (const sponsor of this.sponsors) sponsor.logoMediaIds = sponsor.logoMediaIds.filter((m) => m !== id);
+    for (const team of this.teams) {
+      if (team.logoMediaId === id) team.logoMediaId = null;
+      for (const player of team.players) if (player.photoMediaId === id) player.photoMediaId = null;
+    }
+    this.#clearPictureParams(id);
     for (const overlay of this.overlays) this.#clearContent(overlay, (c) => c?.type === "media" && c.mediaId === id);
     return removed;
   }
@@ -158,6 +165,40 @@ export class Db {
     return removed;
   }
 
+  /** Takes a deleted picture out of the settings of every animation use. */
+  #clearPictureParams(mediaId) {
+    this.#eachAnimationUse((content) => {
+      let touched = false;
+      for (const key of Object.keys(content.params ?? {})) if (content.params[key] === mediaId) { delete content.params[key]; touched = true; }
+      return touched;
+    });
+  }
+
+  /** Calls `fn(content)` for every animation content of every overlay (zone default or slide) and bumps the overlay's revision when `fn` returns true (it changed something). */
+  #eachAnimationUse(fn) {
+    for (const overlay of this.overlays) {
+      let changed = false;
+      for (const layer of overlay.layers) {
+        for (const zone of layer.zones) if (zone.content?.type === "animation" && fn(zone.content)) changed = true;
+        for (const slide of layer.slides) for (const content of Object.values(slide.contents ?? {})) if (content?.type === "animation" && fn(content)) changed = true;
+      }
+      if (changed) overlay.rev = (overlay.rev ?? 0) + 1;
+    }
+  }
+
+  /** Removes a team; the animation uses that had it go back to the name they were given. */
+  removeTeam(id) {
+    const index = this.teams.findIndex((t) => t.id === id);
+    if (index < 0) return null;
+    const [removed] = this.teams.splice(index, 1);
+    this.#eachAnimationUse((content) => {
+      let touched = false;
+      for (const key of Object.keys(content.params ?? {})) if (key.endsWith("Team") && content.params[key] === id) { delete content.params[key]; touched = true; }
+      return touched;
+    });
+    return removed;
+  }
+
   /** Removes an animation; the zones that used it become empty. */
   removeAnimation(id) {
     const index = this.animations.findIndex((a) => a.id === id);
@@ -190,7 +231,7 @@ export class Db {
     const index = this.groups.findIndex((g) => g.id === id);
     if (index < 0) return null;
     const [removed] = this.groups.splice(index, 1);
-    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.sponsors, ...this.overlays, ...this.animations]) r.groupIds = r.groupIds.filter((g) => g !== id);
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.sponsors, ...this.overlays, ...this.animations, ...this.teams]) r.groupIds = r.groupIds.filter((g) => g !== id);
     return removed;
   }
 
@@ -208,7 +249,7 @@ export class Db {
     const index = this.users.findIndex((u) => u.id === id);
     if (index < 0) return null;
     const [removed] = this.users.splice(index, 1);
-    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories, ...this.sponsors, ...this.overlays, ...this.animations]) if (r.ownerId === id) r.ownerId = successorId;
+    for (const r of [...this.media, ...this.streams, ...this.carousels, ...this.tokens, ...this.categories, ...this.sponsors, ...this.overlays, ...this.animations, ...this.teams]) if (r.ownerId === id) r.ownerId = successorId;
     for (const g of this.groups) g.memberIds = g.memberIds.filter((m) => m !== id);
     return removed;
   }

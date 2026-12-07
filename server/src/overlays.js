@@ -73,7 +73,13 @@ export function createOverlays({ db, save, historyDir = null }) {
       if (content.type === "sponsor") for (const m of db.sponsors.find((s) => s.id === content.sponsorId)?.logoMediaIds ?? []) ids.add(m);
       if (content.type === "animation") {
         const a = db.animations.find((x) => x.id === content.animationId);
-        for (const p of a?.params ?? []) if (p.type === "image" && typeof content.params?.[p.id] === "string") ids.add(content.params[p.id]);
+        for (const p of a?.params ?? []) {
+          if (p.type === "image" && typeof content.params?.[p.id] === "string") ids.add(content.params[p.id]);
+          if (p.type === "team") {
+            const team = db.teams.find((t) => t.id === content.params?.[`${p.id}Team`]);
+            if (team?.logoMediaId) ids.add(team.logoMediaId);
+          }
+        }
       }
     };
     for (const layer of overlay.layers) {
@@ -87,6 +93,20 @@ export function createOverlays({ db, save, historyDir = null }) {
   function sponsorIdsOf(overlay) {
     const ids = new Set();
     const add = (content) => content?.type === "sponsor" && ids.add(content.sponsorId);
+    for (const layer of overlay.layers) {
+      for (const zone of layer.zones) add(zone.content);
+      for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
+    }
+    return ids;
+  }
+
+  /** The teams an overlay's animations use (a team param is stored as `<param>Team`). */
+  function teamIdsOf(overlay) {
+    const ids = new Set();
+    const add = (content) => {
+      if (content?.type !== "animation") return;
+      for (const [key, value] of Object.entries(content.params ?? {})) if (key.endsWith("Team") && typeof value === "string") ids.add(value);
+    };
     for (const layer of overlay.layers) {
       for (const zone of layer.zones) add(zone.content);
       for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
@@ -122,7 +142,17 @@ export function createOverlays({ db, save, historyDir = null }) {
       const images = {};
       for (const p of a.params) {
         const value = Object.hasOwn(content.params ?? {}, p.id) ? content.params[p.id] : p.default;
-        if (p.type === "image") {
+        if (p.type === "team") {
+          // The team of the library wins; without one the name typed (or the default) is used, with its own colour.
+          const team = db.teams.find((t) => t.id === content.params?.[`${p.id}Team`]);
+          const name = team ? team.name : String(value ?? "");
+          params[`p.${p.id}`] = name;
+          params[`p.${p.id}.short`] = team ? team.short : name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 3).toUpperCase();
+          params[`p.${p.id}.color`] = team ? team.color : p.color ?? "#5b4bf0";
+          params[`p.${p.id}.color2`] = team ? team.color2 : "#ffffff";
+          const logo = team?.logoMediaId ? db.media.find((m) => m.id === team.logoMediaId && m.type === "image") : undefined;
+          if (logo) images[`p.${p.id}.logo`] = mediaUrl(logo, key);
+        } else if (p.type === "image") {
           const media = typeof value === "string" ? db.media.find((m) => m.id === value && m.type === "image") : undefined;
           if (media) images[`p.${p.id}`] = mediaUrl(media, key);
         } else params[`p.${p.id}`] = value;
@@ -425,7 +455,7 @@ export function createOverlays({ db, save, historyDir = null }) {
     return overlay.layers.map((layer) => ({ layerId: layer.id, windows: core.timeline(layer, overlay.live.layers[layer.id], from, to) }));
   }
 
-  return { report, byKey, mediaIdsOf, sponsorIdsOf, animationIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
+  return { report, byKey, mediaIdsOf, sponsorIdsOf, animationIdsOf, teamIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
     /** Stopping the server: close the sockets without recording them as outputs leaving, and wait for the history to be written. */
     shutdown: async () => {
       closing = true;

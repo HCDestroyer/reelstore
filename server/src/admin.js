@@ -28,6 +28,7 @@ import {
 import { hashPassword, passwordProblem, verifyPassword } from "./passwords.js";
 import { defaultLayer, OVERLAY_FORMATS, parseOverlay, parseSponsor } from "./overlay-model.js";
 import { parseAnimationDoc } from "./animation-model.js";
+import { parseTeam } from "./team-model.js";
 import { GALLERY } from "./animation-gallery.js";
 import { newCtlKey, newOutKey } from "./overlays.js";
 
@@ -193,6 +194,24 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
   }
 
   /** Re-checks a carousel body: playlists may only use media the editor can see (or that were already in it). */
+  const teamView = (actor, t) => ({
+    ...t,
+    ownerName: ownerName(t.ownerId),
+    mine: t.ownerId === actor.id,
+    canManage: canManage(actor, t),
+    usedIn: db.overlays.filter((o) => overlays.teamIdsOf(o).has(t.id)).length,
+  });
+
+  /** What a team may use: the pictures the editor can see, plus the ones the team already had. */
+  function teamContext(actor, existing) {
+    const mediaTypes = new Map(db.media.filter((m) => canSee(actor, m)).map((m) => [m.id, m.type]));
+    if (existing) for (const id of [existing.logoMediaId, ...existing.players.map((p) => p.photoMediaId)]) {
+      const media = id ? db.media.find((m) => m.id === id) : undefined;
+      if (media) mediaTypes.set(id, media.type);
+    }
+    return { mediaTypes };
+  }
+
   const animationView = (actor, a) => ({
     ...a,
     ownerName: ownerName(a.ownerId),
@@ -235,7 +254,9 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
     // A sponsor's logos are usable through the sponsor even if the editor cannot see the files themselves.
     const animations = new Map(db.animations.filter((a) => canSee(actor, a)).map((a) => [a.id, a]));
     if (existing) for (const id of overlays.animationIdsOf(existing)) { const a = db.animations.find((x) => x.id === id); if (a) animations.set(id, a); }
-    return { mediaTypes, sponsorIds, animations };
+    const teams = new Map(db.teams.filter((t) => canSee(actor, t)).map((t) => [t.id, t]));
+    if (existing) for (const id of overlays.teamIdsOf(existing)) { const t = db.teams.find((x) => x.id === id); if (t) teams.set(id, t); }
+    return { mediaTypes, sponsorIds, animations, teams };
   }
 
   /**
@@ -251,7 +272,10 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
     const dropPictures = (content) => {
       if (content?.type !== "animation") return;
       const a = db.animations.find((x) => x.id === content.animationId);
-      for (const p of a?.params ?? []) if (p.type === "image" && content.params?.[p.id] !== undefined && !ctx.mediaTypes.has(content.params[p.id])) { delete content.params[p.id]; dropped += 1; }
+      for (const p of a?.params ?? []) {
+        if (p.type === "image" && content.params?.[p.id] !== undefined && !ctx.mediaTypes.has(content.params[p.id])) { delete content.params[p.id]; dropped += 1; }
+        if (p.type === "team" && content.params?.[`${p.id}Team`] !== undefined && !ctx.teams.has(content.params[`${p.id}Team`])) { delete content.params[`${p.id}Team`]; dropped += 1; }
+      }
     };
     for (const layer of body.layers) {
       for (const zone of layer.zones) dropPictures(zone.content);
@@ -708,6 +732,49 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
       if (id && method === "DELETE") {
         if (!canManage(actor, sponsor)) throw new HttpError(403, "only the owner can delete this sponsor");
         db.removeSponsor(id);
+        await commit();
+        return noContent();
+      }
+    }
+
+    if (collection === "teams") {
+      if (!id && method === "GET") return sendJson(res, 200, db.teams.filter((x) => canSee(actor, x)).map((x) => teamView(actor, x)));
+      if (!id && method === "POST") {
+        const body = await readJson(req);
+        const team = {
+          id: Db.newId(),
+          ownerId: actor.id,
+          groupIds: parseShare(body?.groupIds, shareableGroupIds(db, actor)) ?? [],
+          ...parseTeam(body, teamContext(actor)),
+          createdAt: new Date().toISOString(),
+        };
+        db.teams.push(team);
+        await commit();
+        return sendJson(res, 201, teamView(actor, team));
+      }
+      const team = id ? db.teams.find((x) => x.id === id) : undefined;
+      if (id && (!team || !canSee(actor, team))) throw new HttpError(404, "team not found");
+      if (id && method === "GET") return sendJson(res, 200, teamView(actor, team));
+      if (id && method === "PUT") {
+        const body = await readJson(req);
+        const fields = parseTeam(body, teamContext(actor, team));
+        let groupIds = team.groupIds;
+        const requested = parseShare(body?.groupIds, canManage(actor, team) ? shareableGroupIds(db, actor) : new Set(team.groupIds));
+        if (requested !== undefined) {
+          if (!canManage(actor, team)) {
+            if (!sameSet(requested, team.groupIds)) throw new HttpError(403, "only the owner can change who a team is shared with");
+          } else {
+            groupIds = mergeShare(actor, team.groupIds, requested);
+          }
+        }
+        Object.assign(team, fields, { groupIds });
+        for (const overlay of db.overlays) if (overlays.teamIdsOf(overlay).has(team.id)) overlay.rev = (overlay.rev ?? 0) + 1;
+        await commit();
+        return sendJson(res, 200, teamView(actor, team));
+      }
+      if (id && method === "DELETE") {
+        if (!canManage(actor, team)) throw new HttpError(403, "only the owner can delete this team");
+        db.removeTeam(id);
         await commit();
         return noContent();
       }

@@ -15,8 +15,8 @@ const NAVY = "#14142b";
 const ACCENT = "#5b4bf0";
 
 const FOOT_PARAMS = [
-  { id: "local", label: "Equipo local", type: "text", default: "LOCAL" },
-  { id: "visita", label: "Equipo visitante", type: "text", default: "VISITA" },
+  { id: "local", label: "Equipo local", type: "team", default: "LOCAL", color: ACCENT },
+  { id: "visita", label: "Equipo visitante", type: "team", default: "VISITA", color: "#e11d48" },
   { id: "acento", label: "Color de acento", type: "color", default: ACCENT },
 ];
 const FOOT_CONTROLS = [
@@ -63,7 +63,8 @@ const BOARDS = [
     description: "Dos filas pequeñas en una esquina. Casi no tapa el partido.",
     elements: [
       box("bg", 0, 0, 100, 100, NAVY, { radius: 10, opacity: 0.94 }),
-      box("tabA", 0, 0, 3, 48, ACCENT, { bgParam: "acento" }),
+      box("tabA", 0, 0, 3, 48, ACCENT, { bgParam: "local.color" }),
+      box("tabB", 0, 52, 3, 48, "#e11d48", { bgParam: "visita.color" }),
       text("nameA", 6, 4, 62, 42, "{{p.local}}", 30, {}, { align: "left" }),
       text("scoreA", 70, 4, 26, 42, "{{local.goles}}", 34),
       text("nameB", 6, 52, 62, 42, "{{p.visita}}", 30, {}, { align: "left" }),
@@ -79,11 +80,11 @@ const BOARDS = [
     description: "Escudos y marcador abajo, estilo retransmisión, con el reloj a un lado.",
     elements: [
       box("bg", 0, 0, 100, 100, NAVY, { radius: 8, opacity: 0.95 }),
-      box("shieldA", 3, 15, 10, 70, "#2d2d52", { radius: 50 }),
+      el("shieldA", "image", 3, 12, 10, 76, { imageParam: "local.logo", fit: "contain" }),
       text("nameA", 15, 15, 26, 70, "{{p.local}}", 38, {}, { align: "left" }),
       text("score", 42, 8, 16, 84, "{{local.goles}} - {{visita.goles}}", 60),
       text("nameB", 59, 15, 26, 70, "{{p.visita}}", 38, {}, { align: "right" }),
-      box("shieldB", 87, 15, 10, 70, "#2d2d52", { radius: 50 }),
+      el("shieldB", "image", 87, 12, 10, 76, { imageParam: "visita.logo", fit: "contain" }),
       box("clockBg", 42, 76, 16, 24, ACCENT, { radius: 30, bgParam: "acento" }),
       text("clock", 42, 77, 16, 22, "{{reloj}}", 18),
     ],
@@ -130,10 +131,10 @@ const BOARDS = [
     description: "Equipo y número por fila, con el minuto al lado.",
     elements: [
       box("bg", 0, 0, 78, 100, NAVY, { radius: 6, opacity: 0.95 }),
-      box("tabA", 0, 0, 2.5, 50, ACCENT, { bgParam: "acento" }),
+      box("tabA", 0, 0, 2.5, 50, ACCENT, { bgParam: "local.color" }),
       text("nameA", 5, 4, 54, 42, "{{p.local}}", 32, {}, { align: "left" }),
       text("scoreA", 60, 4, 16, 42, "{{local.goles}}", 36),
-      box("tabB", 0, 50, 2.5, 50, "#e11d48"),
+      box("tabB", 0, 50, 2.5, 50, "#e11d48", { bgParam: "visita.color" }),
       text("nameB", 5, 54, 54, 42, "{{p.visita}}", 32, {}, { align: "left" }),
       text("scoreB", 60, 54, 16, 42, "{{visita.goles}}", 36),
       box("clockBg", 80, 0, 20, 100, ACCENT, { radius: 6, bgParam: "acento" }),
@@ -215,7 +216,7 @@ const BOARDS = [
     rules: [{ var: "local.puntos", when: "increase", event: "punto" }, { var: "visita.puntos", when: "increase", event: "punto" }],
     vars: { "local.puntos": 0, "visita.puntos": 0, "local.faltas": 0, "visita.faltas": 0, periodo: 1 },
     clocks: ["reloj"],
-    params: [{ id: "local", label: "Equipo local", type: "text", default: "LOCAL" }, { id: "visita", label: "Equipo visitante", type: "text", default: "VISITA" }],
+    params: [{ id: "local", label: "Equipo local", type: "team", default: "LOCAL", color: ACCENT }, { id: "visita", label: "Equipo visitante", type: "team", default: "VISITA", color: "#e11d48" }],
     controls: [
       { id: "a1", label: "+1 local", kind: "add", var: "local.puntos", delta: 1 },
       { id: "a2", label: "+2 local", kind: "add", var: "local.puntos", delta: 2 },

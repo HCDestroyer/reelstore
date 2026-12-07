@@ -120,6 +120,19 @@ function parseAnimationParams(raw, declared, label, ctx) {
   if (typeof given !== "object" || Array.isArray(given)) fail(`${label} must be an object`);
   const out = {};
   for (const param of declared) {
+    if (param.type === "team") {
+      // Two stored values: the name typed for it (shown when no team is chosen) and the team of the library, if any.
+      if (Object.hasOwn(given, param.id)) {
+        if (typeof given[param.id] !== "string" || given[param.id].length > 100) fail(`${label}.${param.id} must be a text of at most 100 characters`);
+        out[param.id] = given[param.id];
+      }
+      const teamKey = `${param.id}Team`;
+      if (Object.hasOwn(given, teamKey) && given[teamKey] !== null) {
+        if (typeof given[teamKey] !== "string" || !ctx?.teams?.has(given[teamKey])) fail(`${label}.${teamKey} does not match any team you can use`);
+        out[teamKey] = given[teamKey];
+      }
+      continue;
+    }
     if (!Object.hasOwn(given, param.id)) continue;
     const value = given[param.id];
     if (param.type === "text") {

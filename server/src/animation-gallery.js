@@ -42,8 +42,8 @@ const BASE = [
     vars: { "local.goles": 0, "visita.goles": 0 },
     clocks: ["reloj"],
     params: [
-      { id: "local", label: "Equipo local", type: "text", default: "LOCAL" },
-      { id: "visita", label: "Equipo visitante", type: "text", default: "VISITA" },
+      { id: "local", label: "Equipo local", type: "team", default: "LOCAL", color: "#5b4bf0" },
+      { id: "visita", label: "Equipo visitante", type: "team", default: "VISITA", color: "#e11d48" },
       { id: "acento", label: "Color de acento", type: "color", default: "#5b4bf0" },
     ],
     controls: [
