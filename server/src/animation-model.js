@@ -22,7 +22,7 @@ const MAX_ELEMENT_TEXT = 200;
 const MAX_PARAM_TEXT = 100;
 const NAME = /^[A-Za-z0-9_.\-]{1,40}$/;
 const RESERVED = new Set(["__proto__", "constructor", "prototype", "hasOwnProperty", "toString"]);
-const { fail, nameOf, number, color, idOf } = check;
+const { fail, nameOf, number, color, idOf, integer } = check;
 
 /** A reference to a parameter, or to a part of a team parameter (`local.color`, `local.color2`, `local.logo`). */
 const REF = /^([A-Za-z0-9_-]{1,40})(?:\.(color|color2|logo))?$/;
@@ -113,7 +113,14 @@ function parseControl(raw, events, clockNames, label, seen) {
   }
   if (raw.kind === "clock") {
     if (!["start", "stop", "reset"].includes(raw.action)) fail(`${label}.action must be start, stop or reset`);
-    return { ...base, kind: "clock", clock: goodName(raw.clock, `${label}.clock`), action: raw.action };
+    const clock = { ...base, kind: "clock", clock: goodName(raw.clock, `${label}.clock`), action: raw.action };
+    // The first time a clock is touched it is made with this: a countdown with its limit (the shot clock).
+    if (raw.dir !== undefined) {
+      if (raw.dir !== "down" && raw.dir !== "up") fail(`${label}.dir must be up or down`);
+      clock.dir = raw.dir;
+      clock.limitMs = integer(raw.limitMs, `${label}.limitMs`, 1, 86_400_000);
+    }
+    return clock;
   }
   void clockNames;
   return fail(`${label}.kind must be add, event or clock`);
@@ -185,9 +192,22 @@ export function parseAnimationDoc(body) {
     if (!(typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 100000) && !(typeof v === "string" && v.length <= 100)) fail(`vars.${name} must be a number or a short text`);
     vars[goodName(name, "a variable name")] = v;
   }
+  // A clock is a name (counts up from 0) or { name, dir: "down", limitMs } (a countdown from its limit, e.g. a 24 s shot clock).
   const rawClocks = body.clocks ?? [];
-  if (!Array.isArray(rawClocks) || rawClocks.length > 8) fail("clocks must be a list of at most 8 names");
-  const clocks = [...new Set(rawClocks.map((n) => goodName(n, "a clock name")))];
+  if (!Array.isArray(rawClocks) || rawClocks.length > 8) fail("clocks must be a list of at most 8");
+  const seenClocks = new Set();
+  const clocks = rawClocks.map((c, i) => {
+    const item = typeof c === "string" ? { name: c } : c;
+    if (typeof item !== "object" || item === null) fail(`clocks[${i}] must be a name or an object`);
+    const name = goodName(item.name, `clocks[${i}].name`);
+    if (seenClocks.has(name)) fail(`clocks[${i}] is repeated`);
+    seenClocks.add(name);
+    if (item.dir === undefined && item.limitMs === undefined) return name;
+    if (item.dir !== "down" && item.dir !== "up") fail(`clocks[${i}].dir must be up or down`);
+    const limitMs = integer(item.limitMs ?? 0, `clocks[${i}].limitMs`, 0, 86_400_000);
+    if (item.dir === "down" && limitMs === 0) fail(`clocks[${i}]: a countdown needs a limit`);
+    return { name, dir: item.dir, limitMs };
+  });
 
   const rawControls = body.controls ?? [];
   if (!Array.isArray(rawControls) || rawControls.length > MAX_CONTROLS) fail(`controls must be a list of at most ${MAX_CONTROLS}`);

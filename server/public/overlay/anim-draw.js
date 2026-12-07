@@ -96,7 +96,11 @@
       for (var k in p.vars) out[k] = p.vars[k];
       for (var q in content.params) out[q] = content.params[q];
       var clocks = {};
-      for (var c0 = 0; c0 < (content.clocks || []).length; c0++) clocks[content.clocks[c0]] = A.freshClock(1, null, 0);
+      for (var c0 = 0; c0 < (content.clocks || []).length; c0++) {
+        var decl = content.clocks[c0];
+        // a name counts up from 0; { name, dir: "down", limitMs } is a countdown that reads its limit until it is started
+        clocks[typeof decl === "string" ? decl : decl.name] = typeof decl === "string" ? A.freshClock(1, null, 0) : A.freshClock(decl.dir === "down" ? -1 : 1, decl.limitMs, decl.dir === "down" ? decl.limitMs : 0);
+      }
       for (var c1 in p.clocks) clocks[c1] = p.clocks[c1];
       return { vars: out, clocks: clocks, events: p.events || {}, now: p.now };
     }

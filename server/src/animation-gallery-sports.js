@@ -34,7 +34,7 @@ const GOAL_RULES = [
 ];
 
 /** A football scoreboard: `pulse` are the elements that grow when a goal is scored, `flash` the ones that blink. */
-function footballBoard({ aspect = "wide", galleryId, name, description, elements, enter, leave, pulse, flash = [], weight = "light", loop = null, extraParams = [] }) {
+function footballBoard({ extraVars = {}, extraControls = [], aspect = "wide", galleryId, name, description, elements, enter, leave, pulse, flash = [], weight = "light", loop = null, extraParams = [] }) {
   const pulseTracks = pulse.map((id) => track(id, "scale", key(0, 1, "out"), key(250, 1.3, "inout"), key(900, 1)));
   const flashTracks = flash.map((id) => track(id, "opacity", key(0, 1), key(150, 0.2), key(300, 1), key(450, 0.2), key(600, 1)));
   return {
@@ -47,10 +47,10 @@ function footballBoard({ aspect = "wide", galleryId, name, description, elements
     elements,
     motions: { in: enter, out: leave, loop, events: { gol: { durationMs: 900, tracks: [...pulseTracks, ...flashTracks] } } },
     rules: GOAL_RULES,
-    vars: { "local.goles": 0, "visita.goles": 0 },
+    vars: { "local.goles": 0, "visita.goles": 0, ...extraVars },
     clocks: ["reloj"],
     params: [...FOOT_PARAMS, ...extraParams],
-    controls: FOOT_CONTROLS,
+    controls: [...FOOT_CONTROLS, ...extraControls],
   };
 }
 const slideIn = (id, prop, from, ms, ids = []) => ({ durationMs: ms, tracks: [track(id, prop, key(0, from, "out"), key(ms, 0)), ...fade([id, ...ids], Math.round(ms * 0.6), 0, 1)] });
@@ -270,4 +270,272 @@ const EVENTS = [
   eventBanner({ galleryId: "evento-inicio", name: "Evento · medio tiempo / final", description: "Una banda para el inicio, el medio tiempo o el final.", label: "MEDIO TIEMPO", color: "#334155", subDefault: "Resultado parcial" }),
 ];
 
-export const SPORTS_GALLERY = [...BOARDS, ...EVENTS];
+
+// ---- more scoreboards: shields, tournament, stats, sets, shootout, final, next match, half time, table, shot clock
+const TEAM_L = { id: "local", label: "Equipo local", type: "team", default: "LOCAL", color: ACCENT };
+const TEAM_V = { id: "visita", label: "Equipo visitante", type: "team", default: "VISITA", color: "#e11d48" };
+const logo = (id, x, y, w, h, param) => el(id, "image", x, y, w, h, { imageParam: param, fit: "contain" });
+const allIn = (ids, ms, from = 0) => ids.map((id) => track(id, "opacity", key(0, 0), key(from, 0), key(ms, 1)));
+const allOut = (ids, ms) => ids.map((id) => track(id, "opacity", key(0, 1), key(ms, 0)));
+const dropIn = (bg, ids, ms = 650) => ({ durationMs: ms, tracks: [track(bg, "y", key(0, -120, "out"), key(ms, 0)), ...allIn([bg, ...ids], Math.round(ms * 0.6))] });
+const dropOut = (bg, ids, ms = 450) => ({ durationMs: ms, tracks: [track(bg, "y", key(0, 0, "in"), key(ms, -120)), ...allOut([bg, ...ids], ms)] });
+const fadeBoth = (ids, inMs = 500, outMs = 350) => ({ in: { durationMs: inMs, tracks: allIn(ids, inMs) }, out: { durationMs: outMs, tracks: allOut(ids, outMs) } });
+const pulseGoal = (ids) => ({ gol: { durationMs: 900, tracks: ids.map((id) => track(id, "scale", key(0, 1, "out"), key(250, 1.3, "inout"), key(900, 1))) } });
+const base = (o) => ({ category: "marcador", weight: "light", aspect: "wide", rules: [], vars: {}, clocks: [], controls: [], ...o });
+
+const MORE_BOARDS = [
+  footballBoard({
+    galleryId: "marcador-escudos",
+    name: "Marcador · escudos grandes",
+    description: "Los escudos a los lados y un marcador grande al centro.",
+    elements: [
+      box("bg", 0, 8, 100, 84, NAVY, { radius: 12, opacity: 0.95 }),
+      logo("shieldA", 3, 0, 18, 100, "local.logo"),
+      text("nameA", 22, 18, 22, 64, "{{p.local.short}}", 36, {}, { align: "right" }),
+      text("score", 44, 6, 12, 88, "{{local.goles}} - {{visita.goles}}", 56),
+      text("nameB", 56, 18, 22, 64, "{{p.visita.short}}", 36, {}, { align: "left" }),
+      logo("shieldB", 79, 0, 18, 100, "visita.logo"),
+    ],
+    enter: { durationMs: 700, tracks: [track("shieldA", "x", key(0, -150, "out"), key(700, 0)), track("shieldB", "x", key(0, 150, "out"), key(700, 0)), ...allIn(["bg", "shieldA", "nameA", "score", "nameB", "shieldB"], 450)] },
+    leave: { durationMs: 450, tracks: allOut(["bg", "shieldA", "nameA", "score", "nameB", "shieldB"], 450) },
+    pulse: ["score"],
+  }),
+  footballBoard({
+    galleryId: "marcador-escudos-filas",
+    name: "Marcador · dos filas con escudos",
+    description: "Escudo, abreviatura y marcador por fila, con una pestaña del color del equipo y el reloj al lado.",
+    elements: [
+      box("bg", 0, 0, 80, 100, NAVY, { radius: 8, opacity: 0.95 }),
+      box("tabA", 0, 0, 2.5, 50, ACCENT, { bgParam: "local.color" }),
+      logo("lgA", 4, 6, 9, 38, "local.logo"),
+      text("nameA", 15, 4, 46, 42, "{{p.local.short}}", 32, {}, { align: "left" }),
+      text("scoreA", 62, 4, 16, 42, "{{local.goles}}", 36),
+      box("tabB", 0, 50, 2.5, 50, "#e11d48", { bgParam: "visita.color" }),
+      logo("lgB", 4, 56, 9, 38, "visita.logo"),
+      text("nameB", 15, 54, 46, 42, "{{p.visita.short}}", 32, {}, { align: "left" }),
+      text("scoreB", 62, 54, 16, 42, "{{visita.goles}}", 36),
+      box("clockBg", 82, 0, 18, 100, "#2d2d52", { radius: 8 }),
+      text("clock", 82, 30, 18, 40, "{{reloj}}", 22),
+    ],
+    enter: { durationMs: 750, tracks: [track("bg", "x", key(0, -30, "out"), key(600, 0)), ...allIn(["bg", "tabA", "lgA", "nameA", "scoreA"], 450), ...allIn(["tabB", "lgB", "nameB", "scoreB"], 650, 200), ...allIn(["clockBg", "clock"], 750, 350)] },
+    leave: { durationMs: 400, tracks: allOut(["bg", "tabA", "lgA", "nameA", "scoreA", "tabB", "lgB", "nameB", "scoreB", "clockBg", "clock"], 400) },
+    pulse: ["scoreA", "scoreB"],
+  }),
+  footballBoard({
+    galleryId: "marcador-torneo",
+    name: "Marcador · con la marca del torneo",
+    description: "Una etiqueta con el torneo y la jornada sobre el marcador.",
+    elements: [
+      box("tag", 0, 0, 100, 26, "#ffd666", { radius: 14 }),
+      text("torneo", 3, 2, 94, 22, "{{p.torneo}} · {{p.jornada}}", 14, {}, { color: "#1a1a1a" }),
+      box("bg", 0, 28, 100, 72, NAVY, { radius: 14, opacity: 0.95 }),
+      text("nameA", 4, 34, 32, 60, "{{p.local}}", 34, {}, { align: "left" }),
+      text("score", 38, 30, 24, 68, "{{local.goles}} - {{visita.goles}}", 46),
+      text("nameB", 64, 34, 32, 60, "{{p.visita}}", 34, {}, { align: "right" }),
+    ],
+    enter: { durationMs: 750, tracks: [track("tag", "y", key(0, 100, "out"), key(450, 0)), track("bg", "y", key(0, -40), key(200, -40, "out"), key(750, 0)), ...allIn(["tag", "torneo"], 300), ...allIn(["bg", "nameA", "score", "nameB"], 750, 250)] },
+    leave: { durationMs: 400, tracks: allOut(["tag", "torneo", "bg", "nameA", "score", "nameB"], 400) },
+    pulse: ["score"],
+    extraParams: [{ id: "torneo", label: "Torneo", type: "text", default: "COPA CIUDAD" }, { id: "jornada", label: "Jornada o fase", type: "text", default: "Jornada 5" }],
+  }),
+  footballBoard({
+    galleryId: "marcador-estadisticas",
+    name: "Marcador · con estadísticas",
+    description: "Marcador y una línea de estadísticas debajo: posesión y tiros.",
+    elements: [
+      box("bg", 0, 0, 100, 62, NAVY, { radius: 10, opacity: 0.95 }),
+      text("nameA", 3, 6, 34, 50, "{{p.local}}", 30, {}, { align: "left" }),
+      text("score", 38, 4, 24, 54, "{{local.goles}} - {{visita.goles}}", 40),
+      text("nameB", 63, 6, 34, 50, "{{p.visita}}", 30, {}, { align: "right" }),
+      box("stats", 6, 64, 88, 36, "#2d2d52", { radius: 10, opacity: 0.95 }),
+      text("poss", 8, 66, 84, 32, "Posesión {{local.posesion}}% – {{visita.posesion}}%   ·   Tiros {{local.tiros}} – {{visita.tiros}}", 20, {}, { weight: "normal" }),
+    ],
+    enter: { durationMs: 750, tracks: [track("bg", "y", key(0, -60, "out"), key(550, 0)), track("stats", "y", key(0, -90), key(200, -90, "out"), key(750, 0)), ...allIn(["bg", "nameA", "score", "nameB"], 450), ...allIn(["stats", "poss"], 750, 250)] },
+    leave: { durationMs: 400, tracks: allOut(["bg", "nameA", "score", "nameB", "stats", "poss"], 400) },
+    pulse: ["score"],
+    extraVars: { "local.posesion": 50, "visita.posesion": 50, "local.tiros": 0, "visita.tiros": 0 },
+    extraControls: [
+      { id: "pl", label: "Posesión local +5", kind: "add", var: "local.posesion", delta: 5 },
+      { id: "pm", label: "Posesión local −5", kind: "add", var: "local.posesion", delta: -5 },
+      { id: "pv", label: "Posesión visita +5", kind: "add", var: "visita.posesion", delta: 5 },
+      { id: "pvm", label: "Posesión visita −5", kind: "add", var: "visita.posesion", delta: -5 },
+      { id: "tl", label: "Tiro local", kind: "add", var: "local.tiros", delta: 1 },
+      { id: "tv", label: "Tiro visita", kind: "add", var: "visita.tiros", delta: 1 },
+    ],
+  }),
+  {
+    galleryId: "marcador-sets",
+    name: "Marcador · sets y juegos",
+    description: "Tabla por sets para tenis y voleibol, con una fila por jugador o equipo.",
+    ...base({
+      elements: [
+        box("bg", 0, 0, 100, 100, NAVY, { radius: 8, opacity: 0.95 }),
+        text("nameA", 3, 6, 42, 40, "{{p.local}}", 34, {}, { align: "left" }),
+        text("a1", 50, 6, 11, 40, "{{local.set1}}", 34),
+        text("a2", 62, 6, 11, 40, "{{local.set2}}", 34),
+        text("a3", 74, 6, 11, 40, "{{local.set3}}", 34),
+        text("pointsA", 87, 6, 11, 40, "{{local.puntos}}", 34, {}, { color: "#ffd666" }),
+        text("nameB", 3, 54, 42, 40, "{{p.visita}}", 34, {}, { align: "left" }),
+        text("b1", 50, 54, 11, 40, "{{visita.set1}}", 34),
+        text("b2", 62, 54, 11, 40, "{{visita.set2}}", 34),
+        text("b3", 74, 54, 11, 40, "{{visita.set3}}", 34),
+        text("pointsB", 87, 54, 11, 40, "{{visita.puntos}}", 34, {}, { color: "#ffd666" }),
+      ],
+      motions: { in: dropIn("bg", ["nameA", "a1", "a2", "a3", "pointsA", "nameB", "b1", "b2", "b3", "pointsB"]), out: dropOut("bg", ["nameA", "a1", "a2", "a3", "pointsA", "nameB", "b1", "b2", "b3", "pointsB"]), loop: null, events: pulseGoal(["pointsA", "pointsB"]) },
+      rules: [{ var: "local.puntos", when: "increase", event: "gol" }, { var: "visita.puntos", when: "increase", event: "gol" }],
+      vars: { "local.set1": 0, "local.set2": 0, "local.set3": 0, "local.puntos": 0, "visita.set1": 0, "visita.set2": 0, "visita.set3": 0, "visita.puntos": 0 },
+      params: [{ id: "local", label: "Jugador o equipo 1", type: "text", default: "JUGADOR 1" }, { id: "visita", label: "Jugador o equipo 2", type: "text", default: "JUGADOR 2" }],
+      controls: [
+        { id: "pa", label: "Punto 1", kind: "add", var: "local.puntos", delta: 1 },
+        { id: "pb", label: "Punto 2", kind: "add", var: "visita.puntos", delta: 1 },
+        { id: "s1a", label: "Set 1 · J1", kind: "add", var: "local.set1", delta: 1 },
+        { id: "s1b", label: "Set 1 · J2", kind: "add", var: "visita.set1", delta: 1 },
+        { id: "s2a", label: "Set 2 · J1", kind: "add", var: "local.set2", delta: 1 },
+        { id: "s2b", label: "Set 2 · J2", kind: "add", var: "visita.set2", delta: 1 },
+        { id: "s3a", label: "Set 3 · J1", kind: "add", var: "local.set3", delta: 1 },
+        { id: "s3b", label: "Set 3 · J2", kind: "add", var: "visita.set3", delta: 1 },
+      ],
+    }),
+  },
+  footballBoard({
+    galleryId: "marcador-tanda",
+    name: "Marcador · tanda de penales",
+    description: "Los penales anotados de cada equipo en una tanda, con el marcador del partido.",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 10, opacity: 0.95 }),
+      text("title", 3, 4, 94, 20, "TANDA DE PENALES", 14, {}, { color: "#ffd666" }),
+      text("nameA", 3, 28, 40, 30, "{{p.local}}", 26, {}, { align: "left" }),
+      text("pensA", 44, 28, 14, 30, "{{local.penales}}", 28),
+      text("nameB", 3, 64, 40, 30, "{{p.visita}}", 26, {}, { align: "left" }),
+      text("pensB", 44, 64, 14, 30, "{{visita.penales}}", 28),
+      text("score", 64, 28, 33, 66, "{{local.goles}} - {{visita.goles}}", 36, {}, { weight: "normal", color: "#cfcce8" }),
+    ],
+    enter: dropIn("bg", ["title", "nameA", "pensA", "nameB", "pensB", "score"]),
+    leave: dropOut("bg", ["title", "nameA", "pensA", "nameB", "pensB", "score"]),
+    pulse: ["pensA", "pensB"],
+    extraVars: { "local.penales": 0, "visita.penales": 0 },
+    extraControls: [
+      { id: "pa", label: "Penal anotado local", kind: "add", var: "local.penales", delta: 1 },
+      { id: "pb", label: "Penal anotado visita", kind: "add", var: "visita.penales", delta: 1 },
+      { id: "pam", label: "Quitar penal local", kind: "add", var: "local.penales", delta: -1 },
+      { id: "pbm", label: "Quitar penal visita", kind: "add", var: "visita.penales", delta: -1 },
+    ],
+  }),
+  footballBoard({
+    galleryId: "marcador-final",
+    name: "Marcador · resultado final",
+    description: "Una tarjeta central con «FINAL» y el marcador.",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 10, opacity: 0.96 }),
+      box("line", 30, 24, 40, 1.4, "#ffd666", { opacity: 0.9 }),
+      text("final", 0, 3, 100, 20, "{{p.etiqueta}}", 14, {}, { color: "#ffd666" }),
+      text("nameA", 2, 30, 34, 56, "{{p.local}}", 28, {}, { align: "right" }),
+      text("score", 36, 26, 28, 66, "{{local.goles}} - {{visita.goles}}", 54),
+      text("nameB", 64, 30, 34, 56, "{{p.visita}}", 28, {}, { align: "left" }),
+    ],
+    enter: { durationMs: 800, tracks: [track("bg", "scale", key(0, 0.9, "out"), key(600, 1)), track("line", "scaleX", key(0, 0, "out"), key(700, 1)), ...allIn(["bg", "final", "nameA", "score", "nameB", "line"], 500)] },
+    leave: { durationMs: 450, tracks: allOut(["bg", "line", "final", "nameA", "score", "nameB"], 450) },
+    pulse: ["score"],
+    extraParams: [{ id: "etiqueta", label: "Etiqueta", type: "text", default: "FINAL" }],
+  }),
+  base({
+    galleryId: "marcador-proximo",
+    name: "Pantalla · próximo partido",
+    description: "Los dos equipos, el día y la hora del siguiente partido.",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 12, opacity: 0.95 }),
+      text("tag", 0, 4, 100, 18, "PRÓXIMO PARTIDO", 12, {}, { color: "#ffd666" }),
+      logo("lgA", 6, 24, 14, 60, "local.logo"),
+      text("nameA", 21, 30, 24, 48, "{{p.local}}", 26, {}, { align: "left" }),
+      text("vs", 45, 30, 10, 48, "vs", 24, {}, { weight: "normal", color: "#cfcce8" }),
+      text("nameB", 55, 30, 24, 48, "{{p.visita}}", 26, {}, { align: "right" }),
+      logo("lgB", 80, 24, 14, 60, "visita.logo"),
+      text("when", 0, 82, 100, 16, "{{p.cuando}}", 14, {}, { weight: "normal", color: "#cfcce8" }),
+    ],
+    motions: { in: dropIn("bg", ["tag", "lgA", "nameA", "vs", "nameB", "lgB", "when"]), out: dropOut("bg", ["tag", "lgA", "nameA", "vs", "nameB", "lgB", "when"]), loop: null, events: {} },
+    params: [TEAM_L, TEAM_V, { id: "cuando", label: "Día y hora", type: "text", default: "Sábado 18:00 · Estadio Central" }],
+  }),
+  footballBoard({
+    galleryId: "marcador-descanso",
+    name: "Pantalla · medio tiempo",
+    description: "Un resumen grande: marcador, minuto y una línea de datos.",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 8, opacity: 0.96 }),
+      text("tag", 0, 4, 100, 12, "{{p.etiqueta}}", 8, {}, { color: "#ffd666" }),
+      logo("lgA", 6, 18, 18, 56, "local.logo"),
+      text("nameA", 25, 24, 22, 40, "{{p.local}}", 12, {}, { align: "left" }),
+      text("score", 40, 18, 20, 56, "{{local.goles}} - {{visita.goles}}", 36),
+      text("nameB", 53, 24, 22, 40, "{{p.visita}}", 12, {}, { align: "right" }),
+      logo("lgB", 76, 18, 18, 56, "visita.logo"),
+      text("clock", 0, 78, 100, 16, "{{reloj}}", 10, {}, { weight: "normal", color: "#cfcce8" }),
+    ],
+    enter: { durationMs: 900, tracks: [track("bg", "scale", key(0, 0.85, "out"), key(700, 1)), ...allIn(["bg", "tag", "lgA", "nameA", "score", "nameB", "lgB", "clock"], 600)] },
+    leave: { durationMs: 450, tracks: allOut(["bg", "tag", "lgA", "nameA", "score", "nameB", "lgB", "clock"], 450) },
+    pulse: ["score"],
+    extraParams: [{ id: "etiqueta", label: "Etiqueta", type: "text", default: "MEDIO TIEMPO" }],
+    aspect: "wide",
+  }),
+  base({
+    galleryId: "marcador-tabla",
+    name: "Pantalla · tabla de posiciones",
+    description: "Cuatro filas de la tabla con equipo, partidos y puntos. Se llena a mano.",
+    category: "marcador",
+    elements: [
+      box("bg", 0, 0, 100, 100, NAVY, { radius: 8, opacity: 0.95 }),
+      text("head", 3, 2, 60, 14, "{{p.titulo}}", 9, {}, { align: "left", color: "#ffd666" }),
+      text("hp", 68, 2, 14, 14, "PJ", 8, {}, { color: "#cfcce8", weight: "normal" }),
+      text("hpt", 84, 2, 14, 14, "PTS", 8, {}, { color: "#cfcce8", weight: "normal" }),
+      ...[1, 2, 3, 4].flatMap((n, i) => [
+        text(`n${n}`, 3, 18 + i * 20, 62, 18, `${n}. {{p.e${n}}}`, 11, {}, { align: "left" }),
+        text(`p${n}`, 68, 18 + i * 20, 14, 18, `{{p.j${n}}}`, 11, {}, { weight: "normal" }),
+        text(`t${n}`, 84, 18 + i * 20, 14, 18, `{{p.t${n}}}`, 11, {}, {}),
+      ]),
+    ],
+    motions: { in: dropIn("bg", ["head", "hp", "hpt", "n1", "p1", "t1", "n2", "p2", "t2", "n3", "p3", "t3", "n4", "p4", "t4"]), out: dropOut("bg", ["head", "hp", "hpt", "n1", "p1", "t1", "n2", "p2", "t2", "n3", "p3", "t3", "n4", "p4", "t4"]), loop: null, events: {} },
+    params: [
+      { id: "titulo", label: "Título", type: "text", default: "TABLA · GRUPO A" },
+      ...[1, 2, 3, 4].flatMap((n) => [
+        { id: `e${n}`, label: `Equipo ${n}`, type: "text", default: ["Tigres", "Leones", "Águilas", "Toros"][n - 1] },
+        { id: `j${n}`, label: `Partidos ${n}`, type: "text", default: "5" },
+        { id: `t${n}`, label: `Puntos ${n}`, type: "text", default: String([12, 10, 7, 3][n - 1]) },
+      ]),
+    ],
+  }),
+  {
+    galleryId: "marcador-reloj-tiro",
+    name: "Marcador · baloncesto con reloj de tiro",
+    description: "Marcador, cuarto, reloj del partido y un reloj de 24 segundos que se reinicia con un toque.",
+    ...base({
+      elements: [
+        box("bg", 0, 0, 100, 100, NAVY, { radius: 10, opacity: 0.95 }),
+        text("nameA", 3, 6, 28, 40, "{{p.local}}", 30, {}, { align: "left" }),
+        text("pointsA", 32, 4, 14, 44, "{{local.puntos}}", 44),
+        text("pointsB", 54, 4, 14, 44, "{{visita.puntos}}", 44),
+        text("nameB", 69, 6, 28, 40, "{{p.visita}}", 30, {}, { align: "right" }),
+        text("q", 3, 54, 14, 40, "C{{periodo}}", 30, {}, { color: "#ffd666" }),
+        text("clock", 30, 54, 40, 40, "{{reloj}}", 34),
+        box("shotBg", 76, 54, 21, 40, "#e11d48", { radius: 14 }),
+        text("shot", 76, 54, 21, 40, "{{tiro:ss}}", 34),
+      ],
+      motions: { in: dropIn("bg", ["nameA", "pointsA", "pointsB", "nameB", "q", "clock", "shotBg", "shot"]), out: dropOut("bg", ["nameA", "pointsA", "pointsB", "nameB", "q", "clock", "shotBg", "shot"]), loop: null, events: pulseGoal(["pointsA", "pointsB"]) },
+      rules: [{ var: "local.puntos", when: "increase", event: "gol" }, { var: "visita.puntos", when: "increase", event: "gol" }],
+      vars: { "local.puntos": 0, "visita.puntos": 0, periodo: 1 },
+      clocks: ["reloj", { name: "tiro", dir: "down", limitMs: 24000 }],
+      params: [{ id: "local", label: "Equipo local", type: "text", default: "LOCAL" }, { id: "visita", label: "Equipo visitante", type: "text", default: "VISITA" }],
+      controls: [
+        { id: "a2", label: "+2 local", kind: "add", var: "local.puntos", delta: 2 },
+        { id: "a3", label: "+3 local", kind: "add", var: "local.puntos", delta: 3 },
+        { id: "b2", label: "+2 visita", kind: "add", var: "visita.puntos", delta: 2 },
+        { id: "b3", label: "+3 visita", kind: "add", var: "visita.puntos", delta: 3 },
+        { id: "q1", label: "Siguiente cuarto", kind: "add", var: "periodo", delta: 1 },
+        { id: "ck1", label: "Iniciar reloj", kind: "clock", clock: "reloj", action: "start" },
+        { id: "ck2", label: "Parar reloj", kind: "clock", clock: "reloj", action: "stop" },
+        { id: "t1", label: "Iniciar 24 s", kind: "clock", clock: "tiro", action: "start", dir: "down", limitMs: 24000 },
+        { id: "t2", label: "Parar 24 s", kind: "clock", clock: "tiro", action: "stop", dir: "down", limitMs: 24000 },
+        { id: "t3", label: "Reiniciar 24 s", kind: "clock", clock: "tiro", action: "reset", dir: "down", limitMs: 24000 },
+      ],
+    }),
+  },
+];
+
+export const SPORTS_GALLERY = [...BOARDS, ...MORE_BOARDS, ...EVENTS];

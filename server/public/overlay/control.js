@@ -591,7 +591,11 @@
           b.onclick = function () {
             if (c.kind === "add") send({ cmd: "var", name: c.var, delta: c.delta });
             else if (c.kind === "event") send({ cmd: "event", name: c.event });
-            else send({ cmd: "clock", name: c.clock, action: c.action });
+            else {
+              var clockCmd = { cmd: "clock", name: c.clock, action: c.action };
+              if (c.dir) { clockCmd.dir = c.dir === "down" ? -1 : 1; clockCmd.limitMs = c.limitMs; }
+              send(clockCmd);
+            }
           };
           grid.appendChild(b);
         });

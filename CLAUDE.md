@@ -401,7 +401,9 @@ The same `app/` build also runs in a desktop browser (useful for development and
   "9 Ana Ruiz, Delantera", "10. Bea Soto", "7 - Cris Paz (Medio)"; lines without a number are counted, not lost silently), sharing, delete with confirmation). A team parameter in an animation's *Ajustes de este uso* is a team
   picker plus the typed name (`TeamParam` in `AnimationField.tsx`, stored as `<id>` and `<id>Team`); `drawable` in `animations.ts` mirrors the server's resolve so the designer's preview shows the team. e2e: the teams step of
   `admin/e2e/animations.e2e.cjs` (a toast sits over the page's top-right button while the pointer is over it, and closing a dialog does `history.back()`: wait before navigating).
-  Still missing from the 26 designed scoreboards: flip digits, sets (tennis/volleyball), timeline, tournament, with stats, half-time screen, penalties shootout, other results, final, next match, table, shot clock...
+  `MORE_BOARDS` adds escudos grandes, dos filas con escudos, torneo, estadísticas (posesión y tiros), sets y juegos, tanda de penales, resultado final, próximo partido, medio tiempo, tabla y baloncesto con reloj de tiro (20 scoreboards in all).
+  A clock can be declared `{ name, dir: "down", limitMs }` (a countdown that reads its limit until started; the control's `clock` button may carry `dir`/`limitMs` so the FIRST touch creates it as a countdown: the 24 s shot clock).
+  Still missing from the 26 designed scoreboards: flip digits, timeline bar, possession and play banner, expanding bug, other results.
 - **Not done / not verified**: the editor of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
