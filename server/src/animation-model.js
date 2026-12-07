@@ -43,6 +43,8 @@ function parseElement(raw, seen, label) {
     radius: number(raw.radius ?? 0, `${label}.radius`, 0, 100),
     opacity: number(raw.opacity ?? 1, `${label}.opacity`, 0, 1),
   };
+  // The fill can come from a colour parameter (the person picks it when using the animation); checked against the parameters below.
+  if (raw.bgParam !== undefined && raw.bgParam !== null) element.bgParam = idOf(raw.bgParam, `${label}.bgParam`, new Set());
   if (raw.type === "text") {
     if (typeof raw.text !== "string" || raw.text.length > MAX_ELEMENT_TEXT) fail(`${label}.text must be a text of at most ${MAX_ELEMENT_TEXT} characters`);
     element.text = raw.text;
@@ -135,13 +137,29 @@ export function parseAnimationDoc(body) {
   if (!Array.isArray(rawParams) || rawParams.length > MAX_PARAMS) fail(`params must be a list of at most ${MAX_PARAMS}`);
   const pSeen = new Set();
   const params = rawParams.map((p, i) => parseParam(p, pSeen, `params[${i}]`));
+  for (const e of elements) if (e.bgParam !== undefined && !params.some((p) => p.id === e.bgParam && p.type === "color")) fail(`element ${e.id}: bgParam must be one of the animation's colour parameters`);
+
+  // Starting values: a score that nobody has touched yet reads 0, a clock nobody started reads 00:00 (live values win over these).
+  const rawVars = body.vars ?? {};
+  if (typeof rawVars !== "object" || rawVars === null || Array.isArray(rawVars) || Object.keys(rawVars).length > 20) fail("vars must be an object of at most 20");
+  const vars = {};
+  for (const name of Object.keys(rawVars)) {
+    const v = rawVars[name];
+    if (!(typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 100000) && !(typeof v === "string" && v.length <= 100)) fail(`vars.${name} must be a number or a short text`);
+    vars[goodName(name, "a variable name")] = v;
+  }
+  const rawClocks = body.clocks ?? [];
+  if (!Array.isArray(rawClocks) || rawClocks.length > 8) fail("clocks must be a list of at most 8 names");
+  const clocks = [...new Set(rawClocks.map((n) => goodName(n, "a clock name")))];
 
   const rawControls = body.controls ?? [];
   if (!Array.isArray(rawControls) || rawControls.length > MAX_CONTROLS) fail(`controls must be a list of at most ${MAX_CONTROLS}`);
   const cSeen = new Set();
   const controls = rawControls.map((c, i) => parseControl(c, eventNames, null, `controls[${i}]`, cSeen));
 
-  return { name: nameOf(body.name, "name"), description, category, weight, elements, motions, rules, params, controls };
+  const aspect = body.aspect ?? "wide";
+  if (aspect !== "wide" && aspect !== "tall") fail("aspect must be wide or tall");
+  return { name: nameOf(body.name, "name"), description, category, weight, aspect, elements, motions, rules, params, vars, clocks, controls };
 }
 
 export { ValidationError };

@@ -20,7 +20,7 @@ export function loadAnimationEngine(): Promise<void> {
 }
 
 interface Props {
-  design: AnimationDesign & { weight?: "light" | "medium" | "heavy" };
+  design: AnimationDesign & { weight?: "light" | "medium" | "heavy"; aspect?: "wide" | "tall" };
   params?: Record<string, string | number>;
   /** Height in pixels of the zone it is drawn in (text sizes are a percent of it). */
   height?: number;
@@ -81,12 +81,14 @@ export function AnimationPreview({ design, params, height = 84, className = "" }
     };
   }, [design, params]);
 
+  // The drawing may go outside its zone while it moves (a bar sliding in): the frame clips it so the page never scrolls sideways.
   return (
     <div
-      ref={host}
       aria-hidden
-      className={`relative w-full overflow-visible rounded-lg ${className}`}
-      style={{ height, backgroundImage: "repeating-conic-gradient(var(--surface-secondary) 0% 25%, transparent 0% 50%)", backgroundSize: "16px 16px", padding: 0 }}
-    />
+      className={`relative w-full overflow-hidden rounded-lg ${className}`}
+      style={{ height: design.aspect === "tall" ? height * 2.2 : height, backgroundImage: "repeating-conic-gradient(var(--surface-secondary) 0% 25%, transparent 0% 50%)", backgroundSize: "16px 16px" }}
+    >
+      <div ref={host} className={design.aspect === "tall" ? "absolute inset-y-2 left-1/2 w-24 -translate-x-1/2" : "absolute inset-x-3 inset-y-2"} />
+    </div>
   );
 }

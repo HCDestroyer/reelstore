@@ -116,7 +116,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       if (!a) return null;
       const params = {};
       for (const p of a.params) params[`p.${p.id}`] = Object.hasOwn(content.params ?? {}, p.id) ? content.params[p.id] : p.default;
-      return { type: "animation", animationId: a.id, rev: a.rev ?? 1, weight: a.weight, elements: a.elements, motions: a.motions, rules: a.rules, params };
+      return { type: "animation", animationId: a.id, rev: a.rev ?? 1, weight: a.weight, elements: a.elements, motions: a.motions, rules: a.rules, vars: a.vars ?? {}, clocks: a.clocks ?? [], params };
     }
     if (content.type === "sponsor") {
       const sponsor = db.sponsors.find((s) => s.id === content.sponsorId);

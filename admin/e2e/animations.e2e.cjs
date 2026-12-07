@@ -74,7 +74,8 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await page.getByRole("heading", { name: "Animaciones" }).waitFor();
   const cards = page.locator("[data-testid='animation-list'] [data-animation]");
   await cards.first().waitFor();
-  check((await cards.count()) === 3, "the gallery shows the three ready-made animations");
+  const galleryTotal = (await api("animations/gallery")).body.length;
+  check(galleryTotal >= 20 && (await cards.count()) === galleryTotal, `the gallery shows every ready-made animation (${galleryTotal})`);
   const sb = page.locator("[data-animation='marcador-barra']");
   check(await page.waitForFunction(() => { const c = document.querySelector("[data-animation='marcador-barra']"); return !!c && c.textContent.includes("LOCAL") && c.textContent.includes("VISITA"); }, null, { timeout: 8000 }).then(() => true, () => false), "its preview is the real animation: the texts are drawn");
   await page.getByRole("textbox", { name: "Buscar animación" }).fill("tercio");
@@ -124,7 +125,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const ana = await api("users", "POST", { username: "ana", name: "Ana", role: "user", password: "ana password 1" });
   const anaToken = (await (await fetch(`${base}/api/admin/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "ana", password: "ana password 1" }) })).json()).token;
   check(ana.status === 201 && (await api("animations", "GET", undefined, anaToken)).body.length === 0, "another user does not see the animations of someone else");
-  check((await api("animations/gallery", "GET", undefined, anaToken)).body.length === 3, "but does see the gallery");
+  check((await api("animations/gallery", "GET", undefined, anaToken)).body.length >= 20, "but does see the gallery");
 
   // -------------------------------------------------------------------------------------------------- a phone
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();

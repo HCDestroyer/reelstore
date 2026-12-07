@@ -8,7 +8,9 @@ const text = (id, x, y, w, h, t, style = {}, extra = {}) => el(id, "text", x, y,
 const key = (t, v, ease) => (ease ? { t, v, ease } : { t, v });
 const track = (elId, prop, ...keys) => ({ el: elId, prop, keys });
 
-export const GALLERY = [
+import { SPORTS_GALLERY } from "./animation-gallery-sports.js";
+
+const BASE = [
   {
     galleryId: "marcador-barra",
     name: "Marcador · barra clásica",
@@ -17,7 +19,7 @@ export const GALLERY = [
     weight: "light",
     elements: [
       el("bar", "box", 0, 0, 100, 62, { bg: "#14142b", radius: 14, opacity: 0.94 }),
-      el("tabL", "box", 0, 0, 3, 62, { bg: "#5b4bf0", radius: 14 }),
+      el("tabL", "box", 0, 0, 3, 62, { bg: "#5b4bf0", radius: 14, bgParam: "acento" }),
       text("home", 4, 6, 34, 50, "{{p.local}}", { size: 28, align: "left" }),
       text("score", 38, 4, 24, 54, "{{local.goles}} - {{visita.goles}}", { size: 40 }),
       text("away", 62, 6, 34, 50, "{{p.visita}}", { size: 28, align: "right" }),
@@ -36,9 +38,12 @@ export const GALLERY = [
       { var: "local.goles", when: "increase", event: "gol" },
       { var: "visita.goles", when: "increase", event: "gol" },
     ],
+    vars: { "local.goles": 0, "visita.goles": 0 },
+    clocks: ["reloj"],
     params: [
       { id: "local", label: "Equipo local", type: "text", default: "LOCAL" },
       { id: "visita", label: "Equipo visitante", type: "text", default: "VISITA" },
+      { id: "acento", label: "Color de acento", type: "color", default: "#5b4bf0" },
     ],
     controls: [
       { id: "l1", label: "Gol local", kind: "add", var: "local.goles", delta: 1 },
@@ -95,3 +100,5 @@ export const GALLERY = [
     controls: [],
   },
 ];
+
+export const GALLERY = [...BASE, ...SPORTS_GALLERY];

@@ -540,6 +540,25 @@ async function main() {
   const lateSize = await late.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => /\d - \d/.test(x.textContent)); return new DOMMatrix(getComputedStyle(e).transform).a; });
   check(Math.abs(lateSize - 1) < 0.01, "an output that opens afterwards does not replay old events");
   check(page.errors.length === 0 && late.errors.length === 0, "no page errors");
+  // every ready-made animation of the gallery draws on the output page: all its elements, no raw {{...}} left over, no errors
+  const gallery9 = await api("animations/gallery");
+  for (let from = 0; from < gallery9.length; from += 10) {
+    const slice = gallery9.slice(from, from + 10);
+    const made = [];
+    for (const g of slice) made.push(await api("animations", "POST", { galleryId: g.galleryId }));
+    const ovg = await api("overlays", "POST", {
+      name: `Galería ${from}`,
+      layers: made.map((a, i) => layer(`g${i}`, "always", [zone("z", "animation", 0, i * 9, 60, 8, { content: { type: "animation", animationId: a.id, params: {} } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } })),
+    });
+    const pg = await open(`${base}/o/${ovg.outKey}${process.env.SHOTS ? "?bg=3b4558" : ""}`, { width: 1280, height: 1200 });
+    await until(() => pg.evaluate((n) => document.querySelectorAll(".layer .zone.animation").length >= n, made.length));
+    await sleep(1200);
+    if (process.env.SHOTS) await pg.screenshot({ path: join(process.env.SHOTS, `gallery-${from}.png`) });
+    const info = await pg.evaluate(() => [...document.querySelectorAll(".layer")].map((l) => ({ kids: l.querySelectorAll(".zone.animation > div").length, raw: /\{\{/.test(l.textContent) })));
+    const bad = info.map((x, i) => ({ ...x, name: slice[i].galleryId, want: slice[i].elements.length })).filter((x) => x.kids !== x.want || x.raw);
+    check(bad.length === 0, `gallery ${from + 1}-${from + slice.length}: every animation draws all its elements and leaves no raw {{}} (${JSON.stringify(bad)})`);
+    check(pg.errors.length === 0, `gallery ${from + 1}-${from + slice.length}: no page errors`);
+  }
   // the buttons of the animation, in the control page (what an operator taps)
   const ctl9 = await open(`${base}/c/${o9.ctlKey}`, { width: 390, height: 800 });
   await ctl9.locator(".layer").first().locator(".more").click();

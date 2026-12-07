@@ -380,6 +380,13 @@ The same `app/` build also runs in a desktop browser (useful for development and
   *Ajustes de este uso* - they are saved with the overlay, never in the animation - and the control buttons it adds); `previewDraft(..., animations)` resolves the content with `drawable` so the designer's preview
   draws it. Pure helpers + tests in `admin/src/animations.ts` (`paramValues`, `drawable`, `filterAnimations`, `categoryCounts`). e2e: `admin/e2e/animations.e2e.cjs` (gallery, use, choose in a zone, setting saved with the overlay, the
   preview drawing it, duplicate, delete, second user, phone width).
+- **Control buttons and the sports gallery (phase 3, partly)**: `controlView` gives each layer `widgets` (one block per animation it uses: its `controls`); the control page draws them in the layer's sheet
+  (`.widget`/`.wbtn`; a `+1` button shows the value of the variable it drives): `add` -> `{cmd:"var", delta}`, `event` -> `{cmd:"event"}`, `clock` -> `{cmd:"clock", action}`. An animation may declare `vars` (starting values: a score reads 0)
+  and `clocks` (names shown as 00:00 until started), `aspect` (`wide`|`tall`, only for the preview), and an element may take its fill from a colour parameter (`bgParam`, validated against the params). A rounded corner (`radius`) is a percent
+  of the element's SHORTER side (px, set by `anim-draw.js`), so a pill is a pill. `animation-gallery-sports.js` adds 9 scoreboards (esquina, inferior, vertical, píldora, tv, mínimo, neón, bug, baloncesto) and 8 match-event banners
+  (gol, amarillas, roja, cambio, VAR, tiempo añadido, penal, medio tiempo): shapes follow general broadcast conventions and copy no network's logos, colours, fonts or names. Test: the gallery step of
+  `overlay.e2e.cjs` draws every gallery animation (all elements, no raw `{{ }}`, no page errors; `SHOTS=<dir>` saves screenshots on a chroma background, which is how the pill/oval and empty-score problems were seen).
+  Still missing from the 26 designed scoreboards: flip digits, sets (tennis/volleyball), timeline, tournament, with stats, half-time screen, penalties shootout, other results, final, next match, table, shot clock...
 - **Not done / not verified**: the editor of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
   teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 

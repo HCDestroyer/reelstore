@@ -33,7 +33,7 @@
     var els = {};
     var texts = [];
     var motions = content.motions || {};
-    var inst = { destroyed: false, startedAt: null, outAt: null, active: {}, lastVars: null, seenEvents: null, height: 0 };
+    var inst = { destroyed: false, startedAt: null, outAt: null, active: {}, lastVars: null, seenEvents: null, height: 0, width: 0 };
 
     zoneEl.style.overflow = "visible";
     for (var i = 0; i < content.elements.length; i++) {
@@ -47,7 +47,8 @@
       s.height = d.h + "%";
       s.boxSizing = "border-box";
       if (d.bg) s.background = d.bg;
-      if (d.radius) s.borderRadius = d.radius + "%";
+      if (d.bgParam && content.params && typeof content.params["p." + d.bgParam] === "string") s.background = content.params["p." + d.bgParam];
+      if (d.radius) e.__radius = d.radius;
       s.opacity = String(d.opacity);
       s.willChange = "transform, opacity";
       if (d.type === "text") {
@@ -76,9 +77,13 @@
     function vars() {
       var p = provider();
       var out = {};
+      for (var d0 in content.vars) out[d0] = content.vars[d0];
       for (var k in p.vars) out[k] = p.vars[k];
       for (var q in content.params) out[q] = content.params[q];
-      return { vars: out, clocks: p.clocks || {}, events: p.events || {}, now: p.now };
+      var clocks = {};
+      for (var c0 = 0; c0 < (content.clocks || []).length; c0++) clocks[content.clocks[c0]] = A.freshClock(1, null, 0);
+      for (var c1 in p.clocks) clocks[c1] = p.clocks[c1];
+      return { vars: out, clocks: clocks, events: p.events || {}, now: p.now };
     }
 
     function play(name) {
@@ -115,7 +120,11 @@
       }
       // a text's size is a percent of the zone's height (in pixels, so it needs no newer CSS than the old browsers have)
       var h = zoneEl.clientHeight;
-      if (h !== inst.height) {
+      var zw = zoneEl.clientWidth;
+      if (h !== inst.height || zw !== inst.width) {
+        inst.width = zw;
+        // a rounded corner is a percent of the SHORTER side of the element, so a pill is a pill whatever its shape
+        for (var rid in els) if (els[rid].__radius) els[rid].style.borderRadius = Math.min(els[rid].offsetWidth, els[rid].offsetHeight) * els[rid].__radius / 100 + "px";
         inst.height = h;
         for (var j = 0; j < texts.length; j++) texts[j].style.fontSize = (texts[j].__size / 100) * h + "px";
       }

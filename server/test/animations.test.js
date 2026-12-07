@@ -50,7 +50,7 @@ const simple = (extra = {}) => ({
 });
 
 test("every animation of the gallery is valid and stays valid after a round trip", () => {
-  assert.ok(GALLERY.length >= 3);
+  assert.ok(GALLERY.length >= 20, "the gallery has the scoreboards and the match events");
   const ids = new Set();
   for (const g of GALLERY) {
     assert.ok(!ids.has(g.galleryId), "unique gallery ids");
@@ -60,11 +60,16 @@ test("every animation of the gallery is valid and stays valid after a round trip
   }
 });
 
+test("a fill can come from a colour parameter, and only from one", () => {
+  const ok = parseAnimationDoc(simple({ params: [{ id: "texto", label: "T", type: "text", default: "x" }, { id: "c", label: "C", type: "color", default: "#112233" }], elements: [{ id: "a", type: "box", x: 0, y: 0, w: 10, h: 10, bg: "#ff0000", bgParam: "c" }], motions: { events: {} }, rules: [], controls: [] }));
+  assert.equal(ok.elements[0].bgParam, "c");
+});
+
 test("the gallery is readable by any user, and 'use' copies it into their own list", async () => {
   const ana = await newUser("ana");
   const gallery = await api(ana.token, "animations/gallery");
   assert.equal(gallery.status, 200);
-  assert.ok(gallery.body.length >= 3);
+  assert.ok(gallery.body.length >= 20);
   const made = await api(ana.token, "animations", "POST", { galleryId: "marcador-barra", name: "Mi marcador" });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal(made.body.name, "Mi marcador");
@@ -111,6 +116,8 @@ test("what is stored is validated: limits, unknown tracks, rules and controls th
   await bad((a) => { a.controls[0].var = "constructor"; return a; }, /var/);
   await bad((a) => { a.controls[1].event = "nope"; return a; }, /events/);
   await bad((a) => { a.controls[0].kind = "run"; return a; }, /kind/);
+  await bad((a) => { a.elements[0].bgParam = "texto"; return a; }, /colour parameters/);
+  await bad((a) => { a.elements[0].bgParam = "nope"; return a; }, /colour parameters/);
   await bad((a) => { a.params[0].default = "x".repeat(101); return a; }, /default/);
   await bad((a) => { a.params[0].type = "file"; return a; }, /type/);
   await bad((a) => { a.elements[1].text = "x".repeat(201); return a; }, /text/);

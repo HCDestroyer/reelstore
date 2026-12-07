@@ -447,6 +447,8 @@ export interface AnimationBody extends AnimationDesign {
   description: string;
   category: AnimationCategory;
   weight: AnimationWeight;
+  /** The shape of the zone it is meant for: a bar (wide) or a column (tall). */
+  aspect?: "wide" | "tall";
 }
 
 export interface GalleryAnimation extends AnimationBody {
