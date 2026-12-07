@@ -164,10 +164,14 @@
         inst.height = h;
         for (var j = 0; j < texts.length; j++) { texts[j].style.fontSize = (texts[j].__size / 100) * h + "px"; texts[j].__dirty = true; }
       }
-      // A text that does not fit its box (a long team name, a tall narrow zone) shrinks to fit instead of being cut: down to 40 % of its size.
+      // A text that does not fit its box (a long team name, a tall narrow zone) shrinks to fit instead of being cut: down to 20 % of its size.
+      // (and again twice a second: a font that loads late or a layout that settles changes the widths without any text changing)
+      var stamp = now();
+      var sweep = stamp - (inst.lastFit || 0) > 500;
+      if (sweep) inst.lastFit = stamp;
       for (var q = 0; q < texts.length; q++) {
         var te = texts[q];
-        if (!te.__dirty) continue;
+        if (!te.__dirty && !sweep) continue;
         te.__dirty = false;
         var base = (te.__size / 100) * h;
         te.style.fontSize = base + "px";
@@ -176,7 +180,7 @@
         te.style.justifyContent = "flex-start";
         var needed = te.scrollWidth;
         te.style.justifyContent = justify;
-        if (te.clientWidth > 4 && needed > te.clientWidth + 1) te.style.fontSize = Math.max(base * 0.4, base * (te.clientWidth / needed) * 0.97) + "px";
+        if (te.clientWidth > 4 && needed > te.clientWidth + 1) te.style.fontSize = Math.max(base * 0.2, base * (te.clientWidth / needed) * 0.97) + "px";
       }
       // events: a rule fires when a variable changes; a button of the control fires a named one
       if (inst.lastVars !== null && content.rules) {
