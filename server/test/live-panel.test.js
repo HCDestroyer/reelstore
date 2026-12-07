@@ -352,3 +352,19 @@ test("two scoreboards keep scores, clocks and events of their own (scoped comman
   assert.equal(Object.keys(after.vars).some((k) => k.startsWith("B:z|")), false);
   assert.equal(after.vars["A:z|local.goles"], 2);
 });
+
+test("the same design in several overlays (and several times in one) never shares a score: every use has its own", async () => {
+  const a = await board();
+  const layerOf = (id) => ({ id, name: `M${id}`, format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 50, h: 14, content: { type: "animation", animationId: a.id, params: {} } }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "manual", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } });
+  const overlays = [];
+  for (let i = 0; i < 4; i++) overlays.push((await api(root, "overlays", "POST", { name: `O${i}`, layers: i === 3 ? [layerOf("A"), layerOf("B")] : [layerOf("A")] })).body);
+  const score = async (o, scope) => (await state(`/c/${o.ctlKey}/state`)).vars[`${scope}|local.goles`] ?? 0;
+  for (let n = 0; n < 3; n++) await cmd(overlays[0], { cmd: "var", scope: "A:z", name: "local.goles", delta: 1 });
+  await cmd(overlays[2], { cmd: "var", scope: "A:z", name: "local.goles", delta: 1 });
+  await cmd(overlays[3], { cmd: "var", scope: "B:z", name: "local.goles", delta: 5 });
+  assert.deepEqual([await score(overlays[0], "A:z"), await score(overlays[1], "A:z"), await score(overlays[2], "A:z"), await score(overlays[3], "A:z"), await score(overlays[3], "B:z")], [3, 0, 1, 0, 5]);
+  // a copy of an overlay starts with scores of its own, at zero
+  const copy = (await api(root, `overlays/${overlays[0].id}/duplicate`, "POST", {})).body;
+  assert.equal(await score(copy, "A:z"), 0);
+  assert.equal(await score(overlays[0], "A:z"), 3);
+});
