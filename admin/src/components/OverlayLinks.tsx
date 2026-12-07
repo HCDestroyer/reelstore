@@ -5,37 +5,11 @@ import { Copy, KeyRound } from "lucide-react";
 import { api, ApiError } from "../api";
 import { useBackToClose } from "../hooks/useBackToClose";
 import { t } from "../i18n/es";
-import { baseProblem, defaultBase, overlayLinks, triggerLinks } from "../overlays";
+import { baseProblem, overlayLinks, triggerLinks } from "../overlays";
 import type { Overlay } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
+import { BASE_KEY, copyText, LinkRow, readBase } from "./LinkRow";
 import { SelectField } from "./SelectField";
-
-const BASE_KEY = "reelstore.overlayBase";
-const readBase = (): string => {
-  try {
-    return localStorage.getItem(BASE_KEY) || defaultBase();
-  } catch {
-    return defaultBase();
-  }
-};
-
-/** Copies text; where the clipboard API is not available (an http page) it falls back to selecting a hidden field. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const field = document.createElement("textarea");
-    field.value = text;
-    field.style.position = "fixed";
-    field.style.opacity = "0";
-    document.body.appendChild(field);
-    field.select();
-    const ok = document.execCommand("copy");
-    field.remove();
-    return ok;
-  }
-}
 
 interface Props {
   state: UseOverlayStateReturn;
@@ -45,28 +19,6 @@ interface Props {
 
 export function OverlayLinks(props: Props) {
   return props.state.isOpen ? <LinksBody key={props.overlay.id} {...props} /> : null;
-}
-
-function LinkRow({ label, help, value, testId }: { label: string; help: string; value: string; testId: string }) {
-  const copy = async () => {
-    if (await copyText(value)) toast.success(t.overlays.copied);
-    else toast.danger(t.overlays.copyFailed);
-  };
-  return (
-    <div className="flex flex-col gap-1">
-      <TextField value={value} isReadOnly>
-        <Label>{label}</Label>
-        <div className="flex gap-2">
-          <Input readOnly data-testid={testId} className="min-w-0 flex-1 font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
-          <Button variant="secondary" onPress={() => void copy()} aria-label={`${t.overlays.copy}: ${label}`}>
-            <Copy size={16} aria-hidden />
-            {t.overlays.copy}
-          </Button>
-        </div>
-      </TextField>
-      <p className="text-xs text-[var(--muted)]">{help}</p>
-    </div>
-  );
 }
 
 function LinksBody({ state, overlay, onChanged }: Props) {

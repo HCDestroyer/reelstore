@@ -42,6 +42,13 @@ export interface Category {
   media?: number;
 }
 
+/** A link anyone can open without an account (only whoever manages the file sees it). */
+export interface MediaShare {
+  key: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
 export interface Media {
   id: string;
   /** The stored file name (its extension decides how it is served). */
@@ -61,6 +68,8 @@ export interface Media {
   animatedFrom?: string;
   /** A light copy (720 p, 30 fps) made from another video: the video it came from. */
   liteOf?: string;
+  /** The share link of this file, for whoever manages it; null for everyone else and when there is none. */
+  share?: MediaShare | null;
   size: number;
   sha256: string;
   uploadedAt: string;

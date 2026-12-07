@@ -48,6 +48,8 @@ export const api = {
   listMedia: () => call<Media[]>("media"),
   /** Convert a video to what a browser can show (H.264 in MP4, or VP9 in WebM when it has transparency); it runs in the background. */
   convertMedia: (id: string) => call<Media>(`media/${id}/convert`, { method: "POST" }),
+  shareMedia: (id: string, expiresInMinutes: number | null) => call<Media>(`media/${id}/share`, { method: "POST", body: JSON.stringify({ expiresInMinutes }) }),
+  unshareMedia: (id: string) => call<Media>(`media/${id}/share`, { method: "DELETE" }),
   lightMedia: (id: string) => call<Media>(`media/${id}/light`, { method: "POST" }),
   animateMedia: (id: string, options: { fps?: number; maxWidth?: number; loop?: boolean } = {}) => call<Media>(`media/${id}/animation`, { method: "POST", body: JSON.stringify(options) }),
   deleteMedia: (id: string) => call<void>(`media/${id}`, { method: "DELETE" }),
@@ -100,6 +102,7 @@ export const api = {
   getOverlay: (id: string) => call<Overlay>(`overlays/${id}`),
   /** A fresh layer of every format of the catalogue (the editor's starting points). */
   overlayFormats: () => call<OverlayLayer[]>("overlays/formats"),
+  duplicateOverlay: (id: string, name?: string) => call<Overlay & { droppedContent?: number }>(`overlays/${id}/duplicate`, { method: "POST", body: JSON.stringify(name ? { name } : {}) }),
   createOverlay: (draft: OverlayDraft) => call<Overlay>("overlays", { method: "POST", body: JSON.stringify(draft) }),
   updateOverlay: (id: string, draft: OverlayDraft) => call<Overlay>(`overlays/${id}`, { method: "PUT", body: JSON.stringify(draft) }),
   deleteOverlay: (id: string) => call<void>(`overlays/${id}`, { method: "DELETE" }),

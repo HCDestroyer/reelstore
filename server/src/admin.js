@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -59,6 +59,8 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
   };
   const mediaView = (actor, m) => ({
     ...m,
+    // The share link is a credential: only whoever manages the file sees it (the `...m` above must not leak it to anyone else).
+    share: canManage(actor, m) ? m.share ?? null : null,
     ownerName: ownerName(m.ownerId),
     categoryName: db.categories.find((c) => c.id === m.categoryId)?.name ?? null,
     usedIn: usedIn(m.id),
@@ -223,6 +225,34 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
     }
     // A sponsor's logos are usable through the sponsor even if the editor cannot see the files themselves.
     return { mediaTypes, sponsorIds };
+  }
+
+  /**
+   * The body of a copy of `source` for `actor`: same canvas, layers, scenes and order of buttons, a new name, and only the content the copier can see
+   * (a media file or sponsor of someone else that was never shared with them is dropped from its zone, not kept as a window onto it).
+   */
+  function overlayCopyBody(actor, source, name) {
+    const ctx = overlayContext(actor);
+    const usable = (c) => !c || c.type === "text" || (c.type === "media" && ctx.mediaTypes.has(c.mediaId)) || (c.type === "sponsor" && ctx.sponsorIds.has(c.sponsorId));
+    const body = structuredClone({ name, canvas: source.canvas, layers: source.layers, scenes: source.scenes, controlOrder: source.controlOrder });
+    let dropped = 0;
+    for (const layer of body.layers) {
+      for (const zone of layer.zones) {
+        if (!usable(zone.content)) {
+          zone.content = null;
+          dropped += 1;
+        }
+      }
+      for (const slide of layer.slides) {
+        for (const [zoneId, content] of Object.entries(slide.contents ?? {})) {
+          if (!usable(content)) {
+            delete slide.contents[zoneId];
+            dropped += 1;
+          }
+        }
+      }
+    }
+    return { body, dropped };
   }
 
   function sponsorContext(actor, existing) {
@@ -460,6 +490,22 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
           throw new HttpError(400, e.message);
         }
       }
+      // A link anyone can open without an account, to see or download this one file. Whoever manages the file makes it, replaces it and takes it away.
+      if (id && sub === "share" && method === "POST") {
+        if (!canManage(actor, media)) throw new HttpError(403, "only the owner can share this file with a link");
+        const body = await readJson(req).catch(() => ({}));
+        const minutes = body?.expiresInMinutes ?? null;
+        if (minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 43_200)) throw new HttpError(400, "expiresInMinutes must be a whole number of minutes between 1 and 43200, or null");
+        media.share = { key: `sh_${randomBytes(18).toString("base64url")}`, createdAt: new Date().toISOString(), expiresAt: minutes === null ? null : new Date(Date.now() + minutes * 60_000).toISOString() };
+        await commit();
+        return sendJson(res, 200, mediaView(actor, media));
+      }
+      if (id && sub === "share" && method === "DELETE") {
+        if (!canManage(actor, media)) throw new HttpError(403, "only the owner can take the link away");
+        delete media.share;
+        await commit();
+        return sendJson(res, 200, mediaView(actor, media));
+      }
       // A light copy (720 p, 30 fps, about 2.5 Mbit/s) of a video, as a new video: for a phone that cannot keep up. The original stays.
       if (id && sub === "light" && method === "POST") {
         if (media.type !== "video") throw new HttpError(400, "only videos can get a light copy");
@@ -695,6 +741,27 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
         overlays.drop(overlay.id, "overlay deleted");
         await commit();
         return noContent();
+      }
+      // A copy to start from: same design, new secret links, nothing on air, owned by whoever copies, not shared with anyone.
+      if (id && sub === "duplicate" && method === "POST") {
+        const requested = (await readJson(req).catch(() => ({})))?.name;
+        const base = typeof requested === "string" && requested.trim() ? requested.trim() : `${overlay.name} (copia)`;
+        const { body, dropped } = overlayCopyBody(actor, overlay, base.slice(0, 80));
+        const copy = {
+          id: Db.newId(),
+          ownerId: actor.id,
+          groupIds: [],
+          ...parseOverlay(body, overlayContext(actor)),
+          outKey: newOutKey(),
+          ctlKey: newCtlKey(),
+          rev: 1,
+          live: null,
+          createdAt: new Date().toISOString(),
+        };
+        overlays.ensureLive(copy);
+        db.overlays.push(copy);
+        await commit();
+        return sendJson(res, 201, { ...overlayView(actor, copy), droppedContent: dropped });
       }
       // New secret links: the old ones stop working at once (a link that was shared too widely).
       if (id && sub === "regenerate" && method === "POST") {

@@ -208,6 +208,24 @@ const tick = (page, text) => page.getByRole("dialog").getByText(text, { exact: t
   check((await api("media")).body.some((m) => m.name === "Cartel de oferta" && m.filename === "poster.png"), "renaming changes the display name, not the file");
   await page.screenshot({ path: join(work, "library.png") });
 
+  // Share a file with a link: made in the detail dialog, opens without an account, and taking it away stops it.
+  await page.getByRole("button", { name: "Vista previa: Cartel de oferta" }).click();
+  const detail = page.getByRole("dialog");
+  await detail.getByRole("button", { name: "Crear enlace" }).click();
+  const shareInput = detail.getByTestId("share-link");
+  await shareInput.waitFor();
+  const shared = await shareInput.inputValue();
+  check(/\/s\/sh_[\w-]+$/.test(shared), `the library makes a share link (${shared.replace(/sh_.+/, "sh_…")})`);
+  const sharePath = new URL(shared).pathname;
+  check((await fetch(`${base}${sharePath}`)).status === 200 && (await fetch(`${base}${sharePath}/file`)).status === 200, "it opens without an account (page and file)");
+  check(/Sin caducidad/.test(await detail.getByTestId("share-status").textContent()), "and says it does not expire");
+  await detail.getByRole("button", { name: "Quitar enlace" }).click();
+  check(/Pulsa otra vez/.test(await detail.getByRole("button", { name: /Seguro/ }).textContent()), "taking it away asks first");
+  await detail.getByRole("button", { name: /Seguro/ }).click();
+  await detail.getByRole("button", { name: "Crear enlace" }).waitFor();
+  check((await fetch(`${base}${sharePath}`)).status === 404, "after taking it away the address finds nothing");
+  await detail.getByRole("button", { name: "Cerrar" }).last().click();
+
   // ------------------------------------------------------------ 6. Playlists: create, preview, share, duplicate
   await sidebar.getByRole("link", { name: "Playlists", exact: true }).click();
   await page.getByRole("button", { name: "Nueva playlist" }).click();

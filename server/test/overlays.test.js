@@ -313,6 +313,7 @@ test("a second user cannot see or touch somebody else's overlay or sponsor", asy
     ["PUT", `overlays/${o.id}`, overlayBody()],
     ["DELETE", `overlays/${o.id}`],
     ["POST", `overlays/${o.id}/regenerate`, {}],
+    ["POST", `overlays/${o.id}/duplicate`, {}],
     ["POST", `overlays/${o.id}/control`, { cmd: "toggle", layerId: "logo" }],
     ["GET", `overlays/${o.id}/timeline`],
     ["GET", `sponsors/${sponsor.id}`],
@@ -737,4 +738,61 @@ test("the control page can choose which element of a layer goes on air, by name,
   const now = (await getJson(`/c/${o.ctlKey}/state`)).body.layers.find((l) => l.id === "banner");
   assert.equal(now.visible, true);
   assert.equal(now.slide, 1, "the second element is on air");
+});
+
+test("an overlay is copied as a starting point: same design, new links, nothing shared, the original untouched", async () => {
+  const ana = await newUser("ana");
+  const o = await create(ana.token, overlayBody({ name: "Base", scenes: [{ id: "sc", name: "Escena", layers: { logo: true } }] }));
+  await api(ana.token, `overlays/${o.id}/control`, "POST", { cmd: "toggle", layerId: "logo", enabled: false });
+  const copy = await api(ana.token, `overlays/${o.id}/duplicate`, "POST", {});
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  const c = copy.body;
+  assert.notEqual(c.id, o.id);
+  assert.equal(c.name, "Base (copia)");
+  assert.notEqual(c.outKey, o.outKey, "a link of its own");
+  assert.notEqual(c.ctlKey, o.ctlKey);
+  assert.deepEqual(c.groupIds, [], "not shared with the groups of the original");
+  assert.equal(c.ownerId, ana.id);
+  assert.deepEqual(c.layers.map((l) => l.id), ["logo"], "the same layers");
+  assert.deepEqual(c.scenes.map((x) => x.name), ["Escena"], "and scenes");
+  assert.equal(c.live.layers.logo.enabled, true, "a fresh live state: nothing carried over from the original");
+  assert.equal(c.droppedContent, 0);
+  const original = (await api(ana.token, `overlays/${o.id}`)).body;
+  assert.equal(original.name, "Base");
+  assert.equal(original.live.layers.logo.enabled, false, "the original keeps its own state");
+  assert.equal((await get(`/o/${c.outKey}/state`)).status, 200, "the copy's links work");
+  assert.equal((await get(`/o/${o.outKey}/state`)).status, 200, "and the original's still do");
+  const named = await api(ana.token, `overlays/${o.id}/duplicate`, "POST", { name: "Segunda parte" });
+  assert.equal(named.body.name, "Segunda parte");
+  const long = await api(ana.token, `overlays/${o.id}/duplicate`, "POST", { name: "x".repeat(200) });
+  assert.equal(long.status, 201, "a long name is cut to what is allowed");
+  assert.ok(long.body.name.length <= 80);
+  assert.equal((await api(ana.token, "overlays")).body.length, 4);
+});
+
+test("a copy keeps only what the copier can see: the owner's private files are dropped, not carried along", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const group = (await api(root, "groups", "POST", { name: "Tienda", memberIds: [ana.id, bob.id] })).body;
+  const secret = await upload(ana.token, "privado.png");
+  const body = overlayBody({ name: "Con logo", groupIds: [group.id], layers: [logoLayer({ zones: [zone("brand", "image", { content: { type: "media", mediaId: secret.id } }), zone("txt", "text", { content: { type: "text", text: "Hola" } })], slides: [slide("s1", 10_000, { brand: { type: "media", mediaId: secret.id } })] })] });
+  const o = await create(ana.token, body);
+  const copy = await api(bob.token, `overlays/${o.id}/duplicate`, "POST", {});
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  const layer = copy.body.layers[0];
+  assert.equal(copy.body.ownerId, bob.id, "the copy is Bob's");
+  assert.equal(copy.body.droppedContent, 2, "the file in the zone and the one in the element were dropped");
+  assert.equal(layer.zones.find((z) => z.id === "brand").content, null);
+  assert.deepEqual(layer.slides[0].contents, {});
+  assert.equal(layer.zones.find((z) => z.id === "txt").content.text, "Hola", "a text is kept");
+  assert.ok(!JSON.stringify(copy.body).includes(secret.id), "no trace of her file in his copy");
+  assert.deepEqual(copy.body.groupIds, []);
+  assert.ok(copy.body.outKey && copy.body.ctlKey, "he made it, so he sees its links");
+  // Her file is still hers: the copy gave him no way to it.
+  assert.equal((await fetch(`${base}/media/${secret.id}.png?ov=${copy.body.outKey}`)).status, 404);
+  // Whoever can see a file keeps it in the copy.
+  await api(ana.token, `media/${secret.id}`, "PUT", { groupIds: [group.id] });
+  const second = await api(bob.token, `overlays/${o.id}/duplicate`, "POST", {});
+  assert.equal(second.body.droppedContent, 0);
+  assert.equal(second.body.layers[0].zones.find((z) => z.id === "brand").content.mediaId, secret.id);
 });

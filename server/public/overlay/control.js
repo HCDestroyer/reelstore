@@ -456,6 +456,7 @@
     var reopen = openCard ? openCard.getAttribute("data-pad") : null;
     closeSheet();
     $("title").textContent = v.name;
+    document.title = v.name + " · ReelStore";
     var scenes = $("scenes");
     scenes.textContent = "";
     els.scenes = {};

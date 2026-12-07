@@ -277,6 +277,19 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await page.getByRole("button", { name: "Volver a Overlays" }).click();
   await page.locator("[data-overlay='Partido del sábado']").waitFor();
 
+  // Copy an overlay to use it as a base: the copy opens in the designer, with a name of its own and links of its own.
+  await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: /^Duplicar/ }).click();
+  await editor.waitFor();
+  check(/#\/overlays\/edit\/(?!new)[\w-]+/.test(page.url()), "duplicating opens the copy in the designer");
+  check((await editor.getByLabel("Nombre", { exact: true }).inputValue()) === "Partido del sábado (copia)", "the copy is named after the original");
+  const both = (await api("overlays")).body;
+  const original = both.find((o) => o.name === "Partido del sábado");
+  const copy = both.find((o) => o.name === "Partido del sábado (copia)");
+  check(!!copy && copy.outKey !== original.outKey && copy.ctlKey !== original.ctlKey && copy.layers.length === original.layers.length, "it has the same layers and links of its own");
+  await api(`overlays/${copy.id}`, "DELETE");
+  await page.getByRole("button", { name: "Volver a Overlays" }).click();
+  await page.locator("[data-overlay='Partido del sábado']").waitFor();
+
   // The broadcast report: the output page above has been connected for a while.
   await page.waitForTimeout(1200);
   await page.locator("[data-overlay='Partido del sábado']").getByRole("button", { name: "Informe" }).click();

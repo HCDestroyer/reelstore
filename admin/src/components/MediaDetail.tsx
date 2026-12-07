@@ -10,6 +10,7 @@ import type { Category, Group, Media } from "../types";
 import { ResponsiveOverlay } from "./ResponsiveOverlay";
 import { SelectField } from "./SelectField";
 import { ShareGroups } from "./ShareGroups";
+import { ShareLink } from "./ShareLink";
 
 interface Props {
   state: UseOverlayStateReturn;
@@ -116,33 +117,20 @@ function Body({ state, media, categories, groups, onSaved, onDelete }: Omit<Prop
             </RsAlert>
           );
         })()}
-        {media.type === "video" && !media.processing ? (
-          <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-secondary)] p-3" data-light>
-            <p className="text-xs text-[var(--muted)]">{t.media.lightHelp}</p>
-            <div>
-              <Button size="sm" variant="secondary" onPress={async () => { try { await api.lightMedia(media.id); toast.success(t.media.lightStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
-                {t.media.lightButton}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        {media.type === "video" && media.liteOf && !media.processing ? <p className="text-xs text-[var(--muted)]">{t.media.lightOf}</p> : null}
-        {media.type === "video" && !media.processing ? (
-          <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-secondary)] p-3" data-animate>
-            <p className="text-xs text-[var(--muted)]">{t.media.animateHelp}</p>
-            <div>
-              <Button size="sm" variant="secondary" onPress={async () => { try { await api.animateMedia(media.id); toast.success(t.media.animateStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
-                {t.media.animateButton}
-              </Button>
-            </div>
-          </div>
-        ) : null}
         {media.type === "image" && media.animated && !media.processing ? <p className="text-xs text-[var(--muted)]">{t.media.animatedFrom}</p> : null}
-        {media.type === "video" && !media.processing && !media.convertedFrom && media.canManage ? (
-          <div>
-            <Button size="sm" variant="secondary" onPress={async () => { try { await api.convertMedia(media.id); toast.success(t.media.convertStarted); onSaved(); } catch (e) { toast.danger(e instanceof ApiError ? e.message : String(e)); } }}>
-              {t.media.convertButton}
-            </Button>
+        {media.type === "video" && media.liteOf && !media.processing ? <p className="text-xs text-[var(--muted)]">{t.media.lightOf}</p> : null}
+
+        {editable ? <ShareLink media={media} onChanged={onSaved} /> : null}
+
+        {media.type === "video" && !media.processing ? (
+          <div className="flex flex-col gap-3 rounded-xl bg-[var(--surface-secondary)] p-3" data-tools>
+            <p className="text-sm font-semibold">{t.media.toolsTitle}</p>
+            {/* One tool per row, full width, and the text wraps: on a phone a long label used to run off the edge. */}
+            <Tool label={t.media.lightButton} help={t.media.lightHelp} onRun={async () => { await api.lightMedia(media.id); toast.success(t.media.lightStarted); onSaved(); }} />
+            <Tool label={t.media.animateButton} help={t.media.animateHelp} onRun={async () => { await api.animateMedia(media.id); toast.success(t.media.animateStarted); onSaved(); }} />
+            {!media.convertedFrom && editable ? (
+              <Tool label={t.media.convertButton} help={t.media.convertToolHelp} onRun={async () => { await api.convertMedia(media.id); toast.success(t.media.convertStarted); onSaved(); }} />
+            ) : null}
           </div>
         ) : null}
 
@@ -181,5 +169,32 @@ function Body({ state, media, categories, groups, onSaved, onDelete }: Omit<Prop
         <ShareGroups groups={groups} value={groupIds} onChange={setGroupIds} readOnlyOwner={editable ? undefined : media.ownerName} />
       </div>
     </ResponsiveOverlay>
+  );
+}
+
+/** One action with its explanation under it; runs the call and shows a failure as a toast. */
+function Tool({ label, help, onRun }: { label: string; help: string; onRun: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Button
+        variant="secondary"
+        isPending={pending}
+        className="h-auto min-h-11 w-full justify-start whitespace-normal bg-[var(--surface)] py-2 text-left"
+        onPress={async () => {
+          setPending(true);
+          try {
+            await onRun();
+          } catch (e) {
+            toast.danger(e instanceof ApiError ? e.message : String(e));
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        {label}
+      </Button>
+      <p className="text-xs text-[var(--muted)]">{help}</p>
+    </div>
   );
 }

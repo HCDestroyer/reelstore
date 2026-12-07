@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { AlertDialog, Button, Card, Chip, toast, useOverlayState } from "@heroui/react";
-import { BarChart3, Link2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { BarChart3, Copy, Link2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, ApiError, mediaUrl } from "../api";
 import { Loading, LoadError, PageHeader } from "../components/PageHeader";
 import { OverlayReport } from "../components/OverlayReport";
@@ -47,6 +47,17 @@ export function OverlaysPage() {
   const [sponsorToDelete, setSponsorToDelete] = useState<Sponsor | null>(null);
 
   const fail = (e: unknown) => toast.danger(e instanceof ApiError ? e.message : String(e));
+  const duplicateOverlay = async (o: Overlay) => {
+    try {
+      const copy = await api.duplicateOverlay(o.id);
+      await overlays.reload();
+      const n = copy.droppedContent ?? 0;
+      toast.success(n === 0 ? t.overlays.duplicated : fmt(n === 1 ? t.overlays.duplicatedDropped : t.overlays.duplicatedDroppedMany, { n }));
+      location.hash = designerHash(copy.id); // straight into the copy: the next thing anyone does is rename and change it
+    } catch (e) {
+      toast.danger(fmt(t.overlays.duplicateFailed, { detail: e instanceof ApiError ? e.message : String(e) }));
+    }
+  };
   const removeOverlay = async () => {
     if (!toDelete) return;
     try {
@@ -182,6 +193,10 @@ export function OverlaysPage() {
                     <Button size="sm" variant="secondary" onPress={() => { location.hash = designerHash(o.id); }}>
                       <Pencil size={16} aria-hidden />
                       {t.overlays.edit}
+                    </Button>
+                    <Button size="sm" variant="secondary" aria-label={`${t.overlays.duplicate}: ${o.name}`} onPress={() => void duplicateOverlay(o)}>
+                      <Copy size={16} aria-hidden />
+                      {t.overlays.duplicate}
                     </Button>
                   </div>
                 </Card.Content>

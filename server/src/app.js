@@ -373,6 +373,8 @@ export async function createApp({
     if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD") && url.searchParams.has("ov")) {
       return serveOverlayMedia(req, res, path.slice("/media/".length), url.searchParams.get("ov") ?? "");
     }
+    // A file shared with a link (made in the library): no account, only the secret address.
+    if (path.startsWith("/s/") && (req.method === "GET" || req.method === "HEAD")) return serveShare(req, res, url, path);
     if (path.startsWith("/o/") || path.startsWith("/c/")) return serveOverlayPublic(req, res, url, path);
     if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) {
       const access = playerAccess(req, url);
@@ -398,6 +400,41 @@ export async function createApp({
   }
 
   /** The built admin panel: static files, HTML never cached, hashed assets cached for a year. */
+  /** The file a share link points at, or null when the link is wrong, taken away or expired (the three look the same from outside). */
+  function sharedFile(key) {
+    const media = key ? db.media.find((m) => m.share && sameSecret(key, m.share.key)) : undefined;
+    if (!media) return null;
+    if (media.share.expiresAt && Date.parse(media.share.expiresAt) <= Date.now()) return null;
+    return media;
+  }
+
+  /** /s/<key>: a small page with the file and a download button; /s/<key>/file[?download=1]: the file itself (with Range, so a video can be scrubbed). */
+  async function serveShare(req, res, url, path) {
+    const parts = path.split("/"); // ["", "s", key] or ["", "s", key, "file"]: nothing else is an address
+    if (parts.length < 3 || parts.length > 4 || (parts.length === 4 && parts[3] !== "file")) throw new HttpError(404, "not found");
+    const key = parts[2];
+    const rest = parts[3] ?? "";
+    const media = sharedFile(decodeURIComponent(key));
+    if (!media) throw new HttpError(404, "not found");
+    const common = { "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" };
+    if (rest === "file") {
+      const download = url.searchParams.get("download") === "1";
+      const extra = { ...common };
+      if (download) extra["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(`${media.name}${extensionOf(media.filename)}`)}`;
+      return serveMedia(req, res, `${media.id}${extensionOf(media.filename)}`, null, "private, max-age=300", extra);
+    }
+    if (rest !== "") throw new HttpError(404, "not found");
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const file = `/s/${encodeURIComponent(media.share.key)}/file`;
+    const viewer = media.type === "video" ? `<video src="${file}" controls playsinline preload="metadata"></video>` : `<img src="${file}" alt="${esc(media.name)}">`;
+    const expires = media.share.expiresAt ? `<p class="note">Este enlace caduca el ${esc(new Date(media.share.expiresAt).toISOString().replace("T", " ").slice(0, 16))} UTC.</p>` : "";
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(media.name)}</title>
+<style>body{margin:0;min-height:100dvh;background:#0f0f14;color:#f4f3fb;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px;box-sizing:border-box}main{width:100%;max-width:960px;display:flex;flex-direction:column;gap:16px}h1{font-size:20px;margin:0;overflow-wrap:anywhere}video,img{width:100%;max-height:75dvh;object-fit:contain;background:#000;border-radius:14px}a.btn{align-self:flex-start;background:#5b4bf0;color:#fff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:12px}.note{color:#a7a5b8;font-size:13px;margin:0}</style></head>
+<body><main><h1>${esc(media.name)}</h1>${viewer}<a class="btn" href="${file}?download=1">Descargar</a>${expires}</main></body></html>`;
+    res.writeHead(200, { ...common, "Content-Type": "text/html; charset=utf-8", "Content-Length": Buffer.byteLength(html), "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+    res.end(req.method === "HEAD" ? undefined : html);
+  }
+
   /** A media file for an overlay page: only if the link is valid and that overlay really uses the file. */
   async function serveOverlayMedia(req, res, file, key) {
     const found = overlays.byKey(key);
@@ -448,7 +485,7 @@ export async function createApp({
     throw new HttpError(404, "not found");
   }
 
-  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"], "preview.html": ["output.html", "public"], "theme.js": ["theme.js", "public"], "alpha-test.webm": ["alpha-test.webm", "public"], "alpha-test.png": ["alpha-test.png", "public"] };
+  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"], "preview.html": ["output.html", "public"], "theme.js": ["theme.js", "public"], "alpha-test.webm": ["alpha-test.webm", "public"], "alpha-test.png": ["alpha-test.png", "public"], "logo-symbol-small.svg": ["logo-symbol-small.svg", "public"], "favicon.svg": ["favicon.svg", "public"] };
 
   async function serveOverlayAsset(res, name) {
     const entry = OVERLAY_ASSETS[name];
@@ -544,7 +581,7 @@ export async function createApp({
   }
 
   /** `actor` is set when the caller is a panel user: they may only open files they can see (or that sit in a playlist they see). */
-  async function serveMedia(req, res, file, actor, cacheControl = "public, max-age=31536000, immutable") {
+  async function serveMedia(req, res, file, actor, cacheControl = "public, max-age=31536000, immutable", extraHeaders = {}) {
     const id = file.replace(/\.[^.]+$/, "");
     const media = db.media.find((m) => m.id === id);
     // The extension is checked too, so only the exact URL from the manifest works.
@@ -560,6 +597,7 @@ export async function createApp({
       "Accept-Ranges": "bytes",
       ETag: etag,
       "Cache-Control": cacheControl, // for screens: the file name never changes for the same content
+      ...extraHeaders,
     };
     if (req.headers["if-none-match"] === etag) return void res.writeHead(304, headers).end();
 
