@@ -51,6 +51,21 @@
       if (d.radius) e.__radius = d.radius;
       s.opacity = String(d.opacity);
       s.willChange = "transform, opacity";
+      if (d.type === "image") {
+        // The picture comes from an image parameter the person filled in; with none chosen the element stays empty.
+        var url = content.images && content.images["p." + d.imageParam];
+        if (url) {
+          var img = document.createElement("img");
+          img.alt = "";
+          img.draggable = false;
+          img.style.width = "100%";
+          img.style.height = "100%";
+          img.style.display = "block";
+          img.style.objectFit = d.fit || "contain";
+          img.src = url;
+          e.appendChild(img);
+        }
+      }
       if (d.type === "text") {
         s.display = "flex";
         s.alignItems = "center";

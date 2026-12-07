@@ -71,6 +71,10 @@ export function createOverlays({ db, save, historyDir = null }) {
       if (!content) return;
       if (content.type === "media") ids.add(content.mediaId);
       if (content.type === "sponsor") for (const m of db.sponsors.find((s) => s.id === content.sponsorId)?.logoMediaIds ?? []) ids.add(m);
+      if (content.type === "animation") {
+        const a = db.animations.find((x) => x.id === content.animationId);
+        for (const p of a?.params ?? []) if (p.type === "image" && typeof content.params?.[p.id] === "string") ids.add(content.params[p.id]);
+      }
     };
     for (const layer of overlay.layers) {
       for (const zone of layer.zones) add(zone.content);
@@ -115,8 +119,15 @@ export function createOverlays({ db, save, historyDir = null }) {
       const a = db.animations.find((x) => x.id === content.animationId);
       if (!a) return null;
       const params = {};
-      for (const p of a.params) params[`p.${p.id}`] = Object.hasOwn(content.params ?? {}, p.id) ? content.params[p.id] : p.default;
-      return { type: "animation", animationId: a.id, rev: a.rev ?? 1, weight: a.weight, elements: a.elements, motions: a.motions, rules: a.rules, vars: a.vars ?? {}, clocks: a.clocks ?? [], params };
+      const images = {};
+      for (const p of a.params) {
+        const value = Object.hasOwn(content.params ?? {}, p.id) ? content.params[p.id] : p.default;
+        if (p.type === "image") {
+          const media = typeof value === "string" ? db.media.find((m) => m.id === value && m.type === "image") : undefined;
+          if (media) images[`p.${p.id}`] = mediaUrl(media, key);
+        } else params[`p.${p.id}`] = value;
+      }
+      return { type: "animation", images, animationId: a.id, rev: a.rev ?? 1, weight: a.weight, elements: a.elements, motions: a.motions, rules: a.rules, vars: a.vars ?? {}, clocks: a.clocks ?? [], params };
     }
     if (content.type === "sponsor") {
       const sponsor = db.sponsors.find((s) => s.id === content.sponsorId);

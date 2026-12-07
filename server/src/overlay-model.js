@@ -98,7 +98,7 @@ function parseContent(raw, role, ctx, label) {
     if (raw.type !== "animation") fail(`${label}.type must be "animation" for an animation zone`);
     const def = typeof raw.animationId === "string" ? ctx.animations?.get(raw.animationId) : undefined;
     if (!def) fail(`${label}.animationId does not match any animation you can use`);
-    return { type: "animation", animationId: raw.animationId, params: parseAnimationParams(raw.params, def.params, `${label}.params`) };
+    return { type: "animation", animationId: raw.animationId, params: parseAnimationParams(raw.params, def.params, `${label}.params`, ctx) };
   }
   if (role === "image" && raw.type === "sponsor") {
     if (typeof raw.sponsorId !== "string" || !ctx.sponsorIds.has(raw.sponsorId)) fail(`${label}.sponsorId does not match any sponsor you can use`);
@@ -115,7 +115,7 @@ function parseContent(raw, role, ctx, label) {
 }
 
 /** What a person filled in for an animation's parameters: only the ones it declares, each of the right kind. */
-function parseAnimationParams(raw, declared, label) {
+function parseAnimationParams(raw, declared, label, ctx) {
   const given = raw === undefined || raw === null ? {} : raw;
   if (typeof given !== "object" || Array.isArray(given)) fail(`${label} must be an object`);
   const out = {};
@@ -124,6 +124,12 @@ function parseAnimationParams(raw, declared, label) {
     const value = given[param.id];
     if (param.type === "text") {
       if (typeof value !== "string" || value.length > 100) fail(`${label}.${param.id} must be a text of at most 100 characters`);
+      out[param.id] = value;
+    } else if (param.type === "image") {
+      // A picture of the library the editor can see (or that was already there): null clears it.
+      if (value === null) continue;
+      if (typeof value !== "string" || !ctx?.mediaTypes?.has(value)) fail(`${label}.${param.id} does not match any picture you can use`);
+      if (ctx.mediaTypes.get(value) !== "image") fail(`${label}.${param.id} must be a picture`);
       out[param.id] = value;
     } else if (param.type === "color") out[param.id] = color(value, `${label}.${param.id}`) ?? fail(`${label}.${param.id} is required`);
     else out[param.id] = number(value, `${label}.${param.id}`, -100000, 100000);

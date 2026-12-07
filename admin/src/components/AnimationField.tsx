@@ -1,7 +1,9 @@
 import { Input, Label, TextField } from "@heroui/react";
 import { paramValues } from "../animations";
 import { t } from "../i18n/es";
-import type { Animation, AnimationParam, ZoneContent } from "../types";
+import { mediaUrl } from "../api";
+import type { Animation, AnimationParam, Media, ZoneContent } from "../types";
+import { ContentPickerField } from "./ContentPicker";
 import { AnimationPreview } from "./AnimationPreview";
 import { SelectField } from "./SelectField";
 
@@ -10,19 +12,32 @@ interface Props {
   value: ZoneContent;
   onChange: (value: ZoneContent) => void;
   animations: readonly Animation[];
+  media: readonly Media[];
 }
 
-function ParamField({ param, value, onChange }: { param: AnimationParam; value: string | number; onChange: (v: string | number) => void }) {
+function ParamField({ param, value, onChange, media }: { param: AnimationParam; value: string | number | null; onChange: (v: string | number | null) => void; media: readonly Media[] }) {
+  if (param.type === "image") {
+    return (
+      <ContentPickerField
+        role="image"
+        label={param.label}
+        value={typeof value === "string" ? { type: "media", mediaId: value } : null}
+        media={media}
+        sponsors={[]}
+        onChange={(c) => onChange(c?.type === "media" ? c.mediaId : null)}
+      />
+    );
+  }
   if (param.type === "color") {
     return (
       <div className="flex flex-col gap-1">
         <span className="text-sm font-medium">{param.label}</span>
-        <input type="color" aria-label={param.label} value={String(value)} onChange={(e) => onChange(e.target.value)} className="h-10 w-14 cursor-pointer rounded-lg border border-[var(--border)] bg-transparent p-1" />
+        <input type="color" aria-label={param.label} value={String(value ?? "#000000")} onChange={(e) => onChange(e.target.value)} className="h-10 w-14 cursor-pointer rounded-lg border border-[var(--border)] bg-transparent p-1" />
       </div>
     );
   }
   return (
-    <TextField value={String(value)} onChange={(v) => onChange(param.type === "number" ? (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : 0) : v)}>
+    <TextField value={String(value ?? "")} onChange={(v) => onChange(param.type === "number" ? (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : 0) : v)}>
       <Label>{param.label}</Label>
       <Input maxLength={100} inputMode={param.type === "number" ? "decimal" : undefined} />
     </TextField>
@@ -30,7 +45,8 @@ function ParamField({ param, value, onChange }: { param: AnimationParam; value: 
 }
 
 /** Choosing an animation of the library for a zone, with "Ajustes de este uso": the parameters it declares, which only change this use. */
-export function AnimationField({ label, value, onChange, animations }: Props) {
+export function AnimationField({ label, value, onChange, animations, media }: Props) {
+  const imageUrl = (id: string) => { const m = media.find((x) => x.id === id && x.type === "image"); return m ? mediaUrl(m) : null; };
   const current = value?.type === "animation" ? value : null;
   const chosen = current ? animations.find((a) => a.id === current.animationId) : undefined;
   const params = chosen ? paramValues(chosen.params, current?.params) : {};
@@ -49,14 +65,25 @@ export function AnimationField({ label, value, onChange, animations }: Props) {
       />
       {chosen && current ? (
         <>
-          <AnimationPreview design={chosen} params={params} height={72} />
+          <AnimationPreview design={chosen} params={current?.params} height={72} imageUrl={imageUrl} />
           {chosen.params.length > 0 ? (
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">{t.animations.useSettings}</span>
               <p className="text-xs text-[var(--muted)]">{t.animations.useSettingsHelp}</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {chosen.params.map((p) => (
-                  <ParamField key={p.id} param={p} value={params[p.id] ?? p.default} onChange={(v) => onChange({ type: "animation", animationId: current.animationId, params: { ...current.params, [p.id]: v } })} />
+                  <ParamField
+                    key={p.id}
+                    param={p}
+                    media={media}
+                    value={params[p.id] ?? p.default}
+                    onChange={(v) => {
+                      const next = { ...current.params };
+                      if (v === null) delete next[p.id];
+                      else next[p.id] = v;
+                      onChange({ type: "animation", animationId: current.animationId, params: next });
+                    }}
+                  />
                 ))}
               </div>
             </div>

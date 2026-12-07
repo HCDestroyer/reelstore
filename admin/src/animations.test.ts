@@ -25,6 +25,20 @@ describe("drawable", () => {
   });
 });
 
+describe("image parameters", () => {
+  const withImage: AnimationParam[] = [{ id: "foto", label: "Foto", type: "image", default: null }, { id: "t", label: "T", type: "text", default: "x" }];
+  const base = { elements: [], motions: { in: null, out: null, loop: null, events: {} }, rules: [], weight: "light" as const };
+  it("turns the chosen picture into an address, and none into nothing", () => {
+    const url = (id: string) => (id === "m1" ? "/media/m1.png" : null);
+    expect(drawable({ ...base, params: withImage }, { foto: "m1" }, url).images).toEqual({ "p.foto": "/media/m1.png" });
+    expect(drawable({ ...base, params: withImage }, {}, url).images).toEqual({});
+    expect(drawable({ ...base, params: withImage }, { foto: "gone" }, url).images).toEqual({});
+  });
+  it("keeps the picture out of the text variables", () => {
+    expect(drawable({ ...base, params: withImage }, { foto: "m1", t: "hola" }, () => "/x").params).toEqual({ "p.t": "hola" });
+  });
+});
+
 describe("filterAnimations / categoryCounts", () => {
   const list = [
     { name: "Marcador · barra clásica", description: "Equipos a los lados", category: "marcador" as const },

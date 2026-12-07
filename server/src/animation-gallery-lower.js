@@ -96,4 +96,36 @@ const THIRDS = [
     params: [{ id: "nombre", label: "Etiqueta", type: "text", default: "#CiudadViva26" }, { id: "cargo", label: "Invitación", type: "text", default: "Comparte tus fotos y videos" }, { id: "color", label: "Color", type: "color", default: "#7c3aed" }] }),
 ];
 
-export const LOWER_GALLERY = THIRDS;
+const image = (id, x, y, w, h, param, extra = {}) => el(id, "image", x, y, w, h, { imageParam: param, fit: "cover", ...extra });
+const IMG = (id, label) => ({ id, label, type: "image", default: null });
+
+// ---- the ones with a picture: the person chooses it from the library when using the animation
+const WITH_PICTURES = [
+  third({ galleryId: "tercio-foto", name: "Tercio · con foto redonda", description: "Cápsula con la foto del invitado.",
+    elements: [box("pill", 0, 6, 100, 88, "#14142b", { radius: 50, opacity: 0.92 }), box("ring", 2, 12, 14, 76, "#ffffff", { radius: 50, opacity: 0.0 }), image("photo", 2, 12, 14, 76, "foto", { radius: 50 }), text("name", 19, 14, 78, 44, "{{p.nombre}}", 34), text("role", 19, 58, 78, 28, "{{p.cargo}}", 20, { weight: "normal", color: "#cfcce8" })],
+    enter: { durationMs: 750, tracks: [track("pill", "scaleX", key(0, 0.15, "out"), key(550, 1)), track("photo", "scale", key(0, 0.2, "back"), key(500, 1)), ...fadeIn(["pill", "photo", "name", "role"], 150, 550)] }, leave: plainOut(["pill", "photo", "name", "role", "ring"], 400),
+    params: [...TWO.slice(0, 2), IMG("foto", "Foto")] }),
+  third({ galleryId: "tercio-logo", name: "Tercio · con logo del canal", description: "El logo a la izquierda y los datos a la derecha.",
+    elements: [box("bg", 0, 0, 100, 100, "#14142b", { radius: 8, opacity: 0.94 }), image("logo", 2, 10, 16, 80, "logo", { fit: "contain" }), box("sep", 19.5, 15, 0.4, 70, "#ffffff", { opacity: 0.35 }), text("name", 22, 10, 76, 50, "{{p.nombre}}", 38), text("role", 22, 60, 76, 30, "{{p.cargo}}", 22, { weight: "normal", color: "#cfcce8" })],
+    enter: { durationMs: 700, tracks: [track("bg", "x", key(0, -110, "out"), key(550, 0)), track("logo", "rotate", key(0, -180, "out"), key(700, 0)), ...fadeIn(["bg", "logo", "sep", "name", "role"], 200, 600)] }, leave: { durationMs: 450, tracks: [track("bg", "x", key(0, 0, "in"), key(450, -110)), ...fadeOut(["logo", "sep", "name", "role"], 200)] },
+    params: [...TWO.slice(0, 2), IMG("logo", "Logo")] }),
+  third({ galleryId: "tercio-invitado", name: "Tercio · invitado grande", description: "Retrato vertical con el nombre y el cargo.",
+    elements: [box("frame", 0, 0, 100, 100, "#566180", { radius: 8 }), image("photo", 0, 0, 100, 100, "foto", { radius: 8 }), box("band", 0, 70, 100, 30, "#14142b", { radius: 8, opacity: 0.92, bgParam: "color" }), text("name", 4, 72, 92, 14, "{{p.nombre}}", 10), text("role", 4, 86, 92, 10, "{{p.cargo}}", 7, { weight: "normal" })],
+    enter: { durationMs: 700, tracks: [track("frame", "x", key(0, -30, "out"), key(600, 0)), track("band", "y", key(0, 40), key(300, 40, "out"), key(700, 0)), ...fadeIn(["frame", "photo", "band", "name", "role"], 100, 500)] }, leave: plainOut(["frame", "photo", "band", "name", "role"], 400),
+    params: [...TWO, IMG("foto", "Retrato")], aspect: "tall" }),
+  third({ galleryId: "evento-ponente", name: "Conferencia · ponente", description: "Foto redonda, nombre, cargo y el bloque del programa.", category: "evento",
+    elements: [image("photo", 0, 4, 20, 92, "foto", { radius: 50 }), text("name", 23, 6, 75, 34, "{{p.nombre}}", 30, {}), text("role", 23, 42, 75, 24, "{{p.cargo}}", 19, { weight: "normal", color: "#e5e1ff" }), text("slot", 23, 70, 75, 22, "{{p.bloque}}", 15, { color: "#ffd666" })],
+    enter: { durationMs: 700, tracks: [track("photo", "scale", key(0, 0.3, "back"), key(500, 1)), track("name", "x", key(0, -6, "out"), key(700, 0)), ...fadeIn(["photo", "name", "role", "slot"], 200, 700)] }, leave: plainOut(["photo", "name", "role", "slot"], 400),
+    params: [{ id: "nombre", label: "Ponente", type: "text", default: "Dra. Paula Herrera" }, { id: "cargo", label: "Cargo", type: "text", default: "Directora de innovación" }, { id: "bloque", label: "Bloque", type: "text", default: "CONFERENCIA MAGISTRAL · 11:30" }, IMG("foto", "Foto")] }),
+  third({ galleryId: "evento-cancion", name: "Concierto · canción en curso", description: "Portada, título y disco, con una línea de avance.", category: "evento",
+    elements: [box("bg", 0, 0, 100, 100, "#14142b", { radius: 10, opacity: 0.9 }), image("cover", 2, 10, 20, 80, "portada", { radius: 8 }), text("song", 25, 12, 72, 42, "{{p.nombre}}", 32), text("album", 25, 54, 72, 26, "{{p.cargo}}", 18, { weight: "normal", color: "#cfcce8" }), box("track", 25, 86, 72, 3, "#ffffff", { opacity: 0.25 }), withColor(box("progress", 25, 86, 72, 3, "#ec4899"))],
+    enter: { durationMs: 700, tracks: [track("bg", "y", key(0, 40, "out"), key(600, 0)), ...fadeIn(["bg", "cover", "song", "album", "track", "progress"], 100, 600)] }, leave: plainOut(["bg", "cover", "song", "album", "track", "progress"], 400),
+    loop: { durationMs: 20000, tracks: [track("progress", "scaleX", key(0, 0.02), key(20000, 1))] },
+    params: [{ id: "nombre", label: "Canción", type: "text", default: "Cielo de papel" }, { id: "cargo", label: "Artista y disco", type: "text", default: "Los Travesías · álbum Mareas" }, { id: "color", label: "Color", type: "color", default: "#ec4899" }, IMG("portada", "Portada")] }),
+  third({ galleryId: "evento-aliados", name: "Gracias a los aliados", description: "Tarjeta central con los logos de quienes apoyan el evento.", category: "evento",
+    elements: [box("bg", 0, 0, 100, 100, "#ffffff", { radius: 8, opacity: 0.96 }), text("title", 0, 6, 100, 22, "GRACIAS A NUESTROS ALIADOS", 12, { align: "center", color: "#666666", weight: "normal" }), image("a", 4, 34, 28, 58, "logoA", { fit: "contain" }), image("b", 36, 34, 28, 58, "logoB", { fit: "contain" }), image("c", 68, 34, 28, 58, "logoC", { fit: "contain" })],
+    enter: { durationMs: 900, tracks: [track("bg", "scale", key(0, 0.94, "out"), key(500, 1)), ...fadeIn(["bg", "title"], 100, 500), ...fadeIn(["a"], 300, 600), ...fadeIn(["b"], 450, 750), ...fadeIn(["c"], 600, 900)] }, leave: plainOut(["bg", "title", "a", "b", "c"], 400),
+    params: [IMG("logoA", "Logo 1"), IMG("logoB", "Logo 2"), IMG("logoC", "Logo 3")] }),
+];
+
+export const LOWER_GALLERY = [...THIRDS, ...WITH_PICTURES];

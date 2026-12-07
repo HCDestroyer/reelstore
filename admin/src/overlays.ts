@@ -292,7 +292,7 @@ function previewContent(content: ZoneContent, media: readonly Media[], sponsors:
   if (!content) return null;
   if (content.type === "animation") {
     const a = animations.find((x) => x.id === content.animationId);
-    return a ? drawable(a, content.params) : null;
+    return a ? drawable(a, content.params, (id) => { const m = media.find((x) => x.id === id); return m ? url(m) : null; }) : null;
   }
   if (content.type === "text") return { type: "text", text: content.text };
   if (content.type === "media") {

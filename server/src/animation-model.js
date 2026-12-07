@@ -31,7 +31,7 @@ const goodName = (value, label) => {
 
 function parseElement(raw, seen, label) {
   if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
-  if (raw.type !== "box" && raw.type !== "text") fail(`${label}.type must be box or text`);
+  if (raw.type !== "box" && raw.type !== "text" && raw.type !== "image") fail(`${label}.type must be box, text or image`);
   const element = {
     id: idOf(raw.id, `${label}.id`, seen),
     type: raw.type,
@@ -45,6 +45,11 @@ function parseElement(raw, seen, label) {
   };
   // The fill can come from a colour parameter (the person picks it when using the animation); checked against the parameters below.
   if (raw.bgParam !== undefined && raw.bgParam !== null) element.bgParam = idOf(raw.bgParam, `${label}.bgParam`, new Set());
+  if (raw.type === "image") {
+    // A picture is never named by the design (no addresses): it is filled in by an image parameter when the animation is used.
+    element.imageParam = idOf(raw.imageParam, `${label}.imageParam`, new Set());
+    element.fit = raw.fit === "cover" ? "cover" : "contain";
+  }
   if (raw.type === "text") {
     if (typeof raw.text !== "string" || raw.text.length > MAX_ELEMENT_TEXT) fail(`${label}.text must be a text of at most ${MAX_ELEMENT_TEXT} characters`);
     element.text = raw.text;
@@ -68,11 +73,14 @@ function parseParam(raw, seen, label) {
   if (typeof raw !== "object" || raw === null) fail(`${label} must be an object`);
   const id = idOf(raw.id, `${label}.id`, seen);
   const type = raw.type;
-  if (!["text", "color", "number"].includes(type)) fail(`${label}.type must be text, color or number`);
+  if (!["text", "color", "number", "image"].includes(type)) fail(`${label}.type must be text, color, number or image`);
   const param = { id, label: nameOf(raw.label, `${label}.label`), type };
   if (type === "text") {
     if (typeof raw.default !== "string" || raw.default.length > MAX_PARAM_TEXT) fail(`${label}.default must be a text of at most ${MAX_PARAM_TEXT} characters`);
     param.default = raw.default;
+  } else if (type === "image") {
+    if (raw.default !== null && raw.default !== undefined) fail(`${label}.default must be empty: pictures are chosen from the library when the animation is used`);
+    param.default = null;
   } else if (type === "color") param.default = color(raw.default, `${label}.default`) ?? fail(`${label}.default is required`);
   else param.default = number(raw.default, `${label}.default`, -100000, 100000);
   return param;
@@ -137,6 +145,7 @@ export function parseAnimationDoc(body) {
   if (!Array.isArray(rawParams) || rawParams.length > MAX_PARAMS) fail(`params must be a list of at most ${MAX_PARAMS}`);
   const pSeen = new Set();
   const params = rawParams.map((p, i) => parseParam(p, pSeen, `params[${i}]`));
+  for (const e of elements) if (e.type === "image" && !params.some((p) => p.id === e.imageParam && p.type === "image")) fail(`element ${e.id}: imageParam must be one of the animation's image parameters`);
   for (const e of elements) if (e.bgParam !== undefined && !params.some((p) => p.id === e.bgParam && p.type === "color")) fail(`element ${e.id}: bgParam must be one of the animation's colour parameters`);
 
   // Starting values: a score that nobody has touched yet reads 0, a clock nobody started reads 00:00 (live values win over these).

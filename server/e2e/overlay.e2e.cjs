@@ -559,6 +559,11 @@ async function main() {
     check(bad.length === 0, `gallery ${from + 1}-${from + slice.length}: every animation draws all its elements and leaves no raw {{}} (${JSON.stringify(bad)})`);
     check(pg.errors.length === 0, `gallery ${from + 1}-${from + slice.length}: no page errors`);
   }
+  // a picture of the library inside an animation (image parameter)
+  const pic9 = await api("animations", "POST", { name: "Con foto", category: "otro", elements: [{ id: "p", type: "image", x: 0, y: 0, w: 50, h: 100, imageParam: "foto" }], motions: { events: {} }, params: [{ id: "foto", label: "Foto", type: "image", default: null }] });
+  const ovp = await api("overlays", "POST", { name: "Foto", layers: [layer("p", "always", [zone("z", "animation", 5, 5, 20, 20, { content: { type: "animation", animationId: pic9.id, params: { foto: logo.id } } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } })] });
+  const pp = await open(`${base}/o/${ovp.outKey}`);
+  check(await until(() => pp.evaluate(() => { const i = document.querySelector(".zone.animation img"); return !!i && i.complete && i.naturalWidth > 0; })), "an image parameter draws the chosen picture, loaded through the overlay's link");
   // the buttons of the animation, in the control page (what an operator taps)
   const ctl9 = await open(`${base}/c/${o9.ctlKey}`, { width: 390, height: 800 });
   await ctl9.locator(".layer").first().locator(".more").click();

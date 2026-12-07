@@ -247,6 +247,16 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
     const usable = (c) => !c || c.type === "text" || (c.type === "media" && ctx.mediaTypes.has(c.mediaId)) || (c.type === "sponsor" && ctx.sponsorIds.has(c.sponsorId)) || (c.type === "animation" && ctx.animations.has(c.animationId));
     const body = structuredClone({ name, canvas: source.canvas, layers: source.layers, scenes: source.scenes, controlOrder: source.controlOrder });
     let dropped = 0;
+    // A picture handed to an animation that the copier cannot see is taken out of its settings (the animation itself stays).
+    const dropPictures = (content) => {
+      if (content?.type !== "animation") return;
+      const a = db.animations.find((x) => x.id === content.animationId);
+      for (const p of a?.params ?? []) if (p.type === "image" && content.params?.[p.id] !== undefined && !ctx.mediaTypes.has(content.params[p.id])) { delete content.params[p.id]; dropped += 1; }
+    };
+    for (const layer of body.layers) {
+      for (const zone of layer.zones) dropPictures(zone.content);
+      for (const slide of layer.slides) for (const content of Object.values(slide.contents ?? {})) dropPictures(content);
+    }
     for (const layer of body.layers) {
       for (const zone of layer.zones) {
         if (!usable(zone.content)) {

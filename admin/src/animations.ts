@@ -2,18 +2,30 @@ import { t } from "./i18n/es";
 import type { Animation, AnimationCategory, AnimationParam, GalleryAnimation } from "./types";
 
 /** The value of every parameter of an animation for one use: what was filled in, or else the default. */
-export function paramValues(params: readonly AnimationParam[], given: Record<string, string | number> | undefined): Record<string, string | number> {
-  const out: Record<string, string | number> = {};
+export function paramValues(params: readonly AnimationParam[], given: Record<string, string | number> | undefined): Record<string, string | number | null> {
+  const out: Record<string, string | number | null> = {};
   for (const p of params) out[p.id] = given && Object.hasOwn(given, p.id) ? given[p.id]! : p.default;
   return out;
 }
 
 /** What the output page's animation drawer takes: the design plus the parameters as `p.<id>` variables (see resolve() in server/src/overlays.js). */
-export function drawable(animation: Pick<Animation, "elements" | "motions" | "rules" | "params" | "weight"> & { rev?: number; id?: string }, given?: Record<string, string | number>) {
+export function drawable(
+  animation: Pick<Animation, "elements" | "motions" | "rules" | "params" | "weight"> & { rev?: number; id?: string; vars?: Record<string, string | number>; clocks?: string[] },
+  given?: Record<string, string | number>,
+  /** The address of a library picture (an image parameter holds its media id); none = nothing to draw there. */
+  imageUrl?: (mediaId: string) => string | null,
+) {
   const values = paramValues(animation.params, given);
   const params: Record<string, string | number> = {};
-  for (const [id, v] of Object.entries(values)) params[`p.${id}`] = v;
-  return { type: "animation" as const, animationId: animation.id ?? "preview", rev: animation.rev ?? 1, weight: animation.weight, elements: animation.elements, motions: animation.motions, rules: animation.rules, params };
+  const images: Record<string, string> = {};
+  for (const p of animation.params) {
+    const v = values[p.id];
+    if (p.type === "image") {
+      const url = typeof v === "string" && imageUrl ? imageUrl(v) : null;
+      if (url) images[`p.${p.id}`] = url;
+    } else if (v !== null && v !== undefined) params[`p.${p.id}`] = v;
+  }
+  return { type: "animation" as const, animationId: animation.id ?? "preview", rev: animation.rev ?? 1, weight: animation.weight, elements: animation.elements, motions: animation.motions, rules: animation.rules, vars: animation.vars ?? {}, clocks: animation.clocks ?? [], images, params };
 }
 
 export type CategoryFilter = AnimationCategory | "all";

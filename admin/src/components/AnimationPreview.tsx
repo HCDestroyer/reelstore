@@ -25,6 +25,8 @@ interface Props {
   /** Height in pixels of the zone it is drawn in (text sizes are a percent of it). */
   height?: number;
   className?: string;
+  /** The address of a picture of the library, for image parameters. */
+  imageUrl?: (mediaId: string) => string | null;
 }
 
 interface Engine {
@@ -36,7 +38,7 @@ interface Engine {
  * The real animation, drawn by the same code as the output page, in a loop: the entrance, an example goal (a variable goes up and its rule plays), a pause and the exit.
  * Reduced motion shows the first still instead of looping.
  */
-export function AnimationPreview({ design, params, height = 84, className = "" }: Props) {
+export function AnimationPreview({ design, params, height = 84, className = "", imageUrl }: Props) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export function AnimationPreview({ design, params, height = 84, className = "" }
     void loadAnimationEngine().then(() => {
       if (stopped || !w.OverlayAnim || !w.AnimDraw) return;
       const { OverlayAnim, AnimDraw } = w as Engine;
-      const content = drawable({ id: "preview", ...design, weight: design.weight ?? "light" }, params);
+      const content = drawable({ id: "preview", ...design, weight: design.weight ?? "light" }, params, imageUrl);
       const vars: Record<string, number> = { "local.goles": 0, "visita.goles": 0 };
       let clock = OverlayAnim.freshClock(1, null, 0);
       const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -79,7 +81,7 @@ export function AnimationPreview({ design, params, height = 84, className = "" }
       timers.forEach((id) => clearTimeout(id));
       inst?.destroy();
     };
-  }, [design, params]);
+  }, [design, params, imageUrl]);
 
   // The drawing may go outside its zone while it moves (a bar sliding in): the frame clips it so the page never scrolls sideways.
   return (

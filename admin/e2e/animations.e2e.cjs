@@ -78,7 +78,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   check(galleryTotal >= 20 && (await cards.count()) === galleryTotal, `the gallery shows every ready-made animation (${galleryTotal})`);
   const sb = page.locator("[data-animation='marcador-barra']");
   check(await page.waitForFunction(() => { const c = document.querySelector("[data-animation='marcador-barra']"); return !!c && c.textContent.includes("LOCAL") && c.textContent.includes("VISITA"); }, null, { timeout: 8000 }).then(() => true, () => false), "its preview is the real animation: the texts are drawn");
-  await page.getByRole("textbox", { name: "Buscar animación" }).fill("tercio");
+  await page.getByRole("textbox", { name: "Buscar animación" }).fill("DESLIZANTE");
   check((await cards.count()) === 1, "searching narrows the gallery (accents and case ignored)");
   await page.getByRole("textbox", { name: "Buscar animación" }).fill("");
   await page.getByRole("button", { name: /^Logo y etiqueta/ }).click();

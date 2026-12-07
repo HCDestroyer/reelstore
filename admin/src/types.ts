@@ -413,8 +413,9 @@ export type AnimationWeight = "light" | "medium" | "heavy";
 export interface AnimationParam {
   id: string;
   label: string;
-  type: "text" | "color" | "number";
-  default: string | number;
+  type: "text" | "color" | "number" | "image";
+  /** An image parameter has no default: the picture is chosen from the library when the animation is used. */
+  default: string | number | null;
 }
 
 export interface AnimationControl {

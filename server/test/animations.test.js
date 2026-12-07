@@ -189,3 +189,59 @@ test("an overlay can only use animations its editor can see, and deleting an ani
   assert.equal((await api(ana.token, `animations/${secret.id}`, "DELETE")).status, 204);
   assert.equal((await api(ana.token, `overlays/${o.body.id}`)).body.layers[0].zones[0].content, null);
 });
+
+const upload = async (token, name) => {
+  const res = await fetch(`${base}/api/admin/media?name=${name}`, { method: "PUT", headers: bearer(token), body: Buffer.from(`data-${name}-${Math.random()}`) });
+  return res.json();
+};
+const withPicture = (extra = {}) => simple({
+  elements: [{ id: "pic", type: "image", x: 0, y: 0, w: 30, h: 100, imageParam: "foto" }, { id: "t", type: "text", x: 30, y: 0, w: 70, h: 100, text: "{{p.texto}}" }],
+  motions: { events: {} },
+  rules: [],
+  controls: [],
+  params: [{ id: "texto", label: "Texto", type: "text", default: "HOLA" }, { id: "foto", label: "Foto", type: "image", default: null }],
+  ...extra,
+});
+
+test("an image parameter: the design never names a picture, the person picks one from the library", async () => {
+  const bad = async (mut, pattern) => {
+    const r = await api(root, "animations", "POST", mut(withPicture()));
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.match(r.body.error, pattern);
+  };
+  await bad((a) => { a.params[1].default = "m1"; return a; }, /default/);
+  await bad((a) => { a.elements[0].imageParam = "texto"; return a; }, /image parameters/);
+  await bad((a) => { delete a.elements[0].imageParam; return a; }, /imageParam/);
+  assert.equal((await api(root, "animations", "POST", withPicture())).status, 201);
+});
+
+test("a picture chosen for an animation reaches the output page through the overlay's link, and only for pictures the editor can use", async () => {
+  const ana = await newUser("ana");
+  const bob = await newUser("bob");
+  const secret = await upload(ana.token, "secreta.png");
+  const open = await upload(root, "abierta.png");
+  const clip = await upload(root, "clip.mp4");
+  const a = (await api(root, "animations", "POST", withPicture())).body;
+  const body = (photo) => ({ name: "P", layers: [{ id: "L", name: "L", format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 40, h: 20, content: { type: "animation", animationId: a.id, params: { foto: photo } } }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 } }] });
+  assert.equal((await api(root, "overlays", "POST", body("nope"))).status, 400, "an unknown picture");
+  assert.equal((await api(root, "overlays", "POST", body(clip.id))).status, 400, "a video is not a picture");
+  // bob cannot see ana's picture; the animation is shared with nobody, so he cannot even use it
+  const shared = (await api(root, "groups", "POST", { name: "G", memberIds: [ana.id, bob.id] })).body;
+  await api(root, `animations/${a.id}`, "PUT", withPicture({ groupIds: [shared.id] }));
+  assert.equal((await api(bob.token, "overlays", "POST", body(secret.id))).status, 400, "a picture of someone else that is not shared");
+  const o = await api(root, "overlays", "POST", body(open.id));
+  assert.equal(o.status, 201, JSON.stringify(o.body));
+  const out = (await getJson(`/o/${o.body.outKey}/state`)).body;
+  const content = out.layers[0].slides[0].contents.z;
+  const url = content.images["p.foto"];
+  assert.match(url, /^\/media\/.+\?ov=/, "the picture is served with the overlay's link");
+  assert.equal(content.params["p.foto"], undefined, "no media id in the texts' variables");
+  assert.equal((await fetch(`${base}${url}`)).status, 200, "the link serves it");
+  assert.equal((await fetch(`${base}/media/${secret.id}.png?ov=${o.body.outKey}`)).status, 404, "but not other files");
+  // the copier who cannot see the picture gets the overlay without it
+  await api(root, `overlays/${o.body.id}`, "PUT", { ...body(open.id), groupIds: [shared.id] });
+  const copy = await api(bob.token, `overlays/${o.body.id}/duplicate`, "POST", {});
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  assert.deepEqual(copy.body.layers[0].zones[0].content.params, {}, "the picture was taken out of the copy's settings");
+  assert.equal(copy.body.droppedContent, 1);
+});
