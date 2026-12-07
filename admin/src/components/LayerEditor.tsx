@@ -347,6 +347,8 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
               <div className="flex flex-col gap-1">
                 <Toggle label={t.overlays.videoLoop} value={zone.loop === true} onChange={(loop) => setZone(zone.id, { loop })} />
                 <p className="text-xs text-[var(--muted)]">{t.overlays.videoLoopHelp}</p>
+                <Toggle label={t.overlays.videoClose} value={zone.closePlayer === true} onChange={(closePlayer) => setZone(zone.id, { closePlayer })} />
+                <p className="text-xs text-[var(--muted)]">{t.overlays.videoCloseHelp}</p>
                 <Toggle label={t.overlays.videoCanvas} value={zone.canvas === true} onChange={(canvas) => setZone(zone.id, { canvas })} />
                 <p className="text-xs text-[var(--muted)]">{t.overlays.videoCanvasHelp}</p>
                 <Toggle label={t.overlays.videoSound} value={zone.sound === true} onChange={(sound) => setZone(zone.id, { sound })} />

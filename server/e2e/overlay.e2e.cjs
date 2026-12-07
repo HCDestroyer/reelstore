@@ -344,6 +344,19 @@ async function main() {
     check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.style.visibility !== "hidden" && v.currentTime > 0.1 && !v.ended; }), 8000), "shown again, it plays from the start and is visible again");
     await oncePage.context().close();
 
+    // Closing the app's own player window (iPhone apps): the video says it is in native full screen (stubbed here), so when it ends the page asks to leave and reloads.
+    const cp = await api("overlays", "POST", { name: "Cerrar ventana", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: false, closePlayer: true, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
+    const cpPage = await open(`${base}/o/${cp.outKey}`);
+    await until(() => cpPage.evaluate(() => !!document.querySelector(".layer")));
+    await control(cp, { cmd: "show", layerId: "spot" });
+    await until(() => cpPage.evaluate(() => !!document.querySelector(".zone.video video")), 8000);
+    await cpPage.evaluate(() => {
+      window.__marker = 1;
+      Object.defineProperty(document.querySelector(".zone.video video"), "webkitDisplayingFullscreen", { get: () => true });
+    });
+    check(await until(() => cpPage.evaluate(() => window.__marker === undefined).catch(() => false), 12000), "a video that ends while the app shows it in its own window makes the page reload (to close that window)");
+    await cpPage.context().close();
+
     // Canvas mode (for apps that open a video in a player of their own): the page draws the pictures itself; the element is a 1 px thing.
     const cv = await api("overlays", "POST", { name: "Spot en lienzo", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: true, canvas: true, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
     const cvPage = await open(`${base}/o/${cv.outKey}`);

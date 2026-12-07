@@ -128,14 +128,42 @@
     if (rt.el.parentNode) rt.el.parentNode.removeChild(rt.el);
   }
 
+  /**
+   * Some iPhone apps (Camerafi Live) play every <video> in a native player window of their own. When a zone with closePlayer is done, ask that window
+   * to close (WebKit's exit calls) and, if the video still says it is in full screen a moment later, reload the page: the output has no state of its own
+   * (it recomputes from the server's clock), so it comes back where it was. Never in the panel's preview.
+   */
+  function closeNativePlayer(video, done) {
+    if (!video._close || preview) return done();
+    var full = function () {
+      return video.webkitDisplayingFullscreen === true || video.webkitPresentationMode === "fullscreen" || video.webkitPresentationMode === "picture-in-picture";
+    };
+    if (!full()) return done();
+    try {
+      if (video.webkitSetPresentationMode) video.webkitSetPresentationMode("inline");
+      if (video.webkitExitFullscreen) video.webkitExitFullscreen();
+      if (document.webkitExitFullscreen && document.webkitIsFullScreen) document.webkitExitFullscreen();
+      if (document.exitFullscreen && document.fullscreenElement) document.exitFullscreen();
+    } catch (e) {}
+    // The window needs a moment to go; the video is torn down only after we know whether it did.
+    setTimeout(function () {
+      if (full()) location.reload();
+      else done();
+    }, 400);
+  }
+
   function stopMedia(rt) {
     var videos = rt.el.getElementsByTagName("video");
     for (var i = 0; i < videos.length; i++) {
-      try {
-        videos[i].pause();
-        videos[i].removeAttribute("src");
-        videos[i].load();
-      } catch (e) {}
+      (function (v) {
+        closeNativePlayer(v, function () {
+          try {
+            v.pause();
+            v.removeAttribute("src");
+            v.load();
+          } catch (e) {}
+        });
+      })(videos[i]);
     }
   }
 
@@ -173,19 +201,22 @@
         // Repeat inside its element (the zone's "loop"), or play once and then get out of the way: a video that has ended is a black frame
         // in some engines, so it is hidden and whatever is behind the overlay (the programme) shows through, until the element ends.
         video.loop = zone.loop === true;
+        video._close = zone.closePlayer === true;
         video.style.objectFit = zone.fit;
         video.onended = function () {
           if (video.loop) return;
           // Hidden and taken out of the page: some apps open a video in a player of their own and leave a black window when it ends. The next show draws it again.
           video.style.visibility = "hidden";
-          try {
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
-            if (video.parentNode) video.parentNode.removeChild(video);
-            if (video._canvas && video._canvas.parentNode) video._canvas.parentNode.removeChild(video._canvas);
-          } catch (e) {}
           rt.rendered = null;
+          closeNativePlayer(video, function () {
+            try {
+              video.pause();
+              video.removeAttribute("src");
+              video.load();
+              if (video.parentNode) video.parentNode.removeChild(video);
+              if (video._canvas && video._canvas.parentNode) video._canvas.parentNode.removeChild(video._canvas);
+            } catch (e) {}
+          });
         };
         video.src = content.url;
         el.appendChild(video);

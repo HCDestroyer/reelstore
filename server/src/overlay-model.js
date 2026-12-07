@@ -154,6 +154,8 @@ function parseZone(raw, ctx, seen, label) {
   if (raw.role === "video") zone.sound = raw.sound === true;
   // Drawn on a canvas instead of showing the <video>: for apps that open a video in a player window of their own.
   if (raw.role === "video") zone.canvas = raw.canvas === true;
+  // Close the app's own player window (iPhone) when the video ends or is hidden: leave native full screen and, if it stays, reload the page.
+  if (raw.role === "video") zone.closePlayer = raw.closePlayer === true;
   return zone;
 }
 
