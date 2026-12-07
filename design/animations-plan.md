@@ -1,0 +1,80 @@
+# Animaciones, galería y marcadores: plan y diseño
+
+Estado: **plan aprobado en principio, sin código**. Las láminas están en el artifact «ReelStore Design» (Animaciones · …).
+Se construye sobre el motor de overlays que ya existe (capas, zonas, elementos, horarios, control en vivo) sin reemplazarlo.
+
+## Idea central
+
+Una animación **no se crea dentro del overlay**: vive en su propio apartado del panel, **Animaciones**, como las fotos y los videos viven en la
+Biblioteca. Desde el overlay se **elige** (una pestaña nueva *Animaciones* en el selector de contenido, con vista previa) y se usa en una zona,
+con ajustes propios de ese uso (textos, colores, equipos). La misma animación sirve en muchos overlays.
+
+```
+Animaciones (galería + mis animaciones) ──elegir──▶ zona de una capa del overlay ──▶ control en vivo (botones del widget)
+         ▲                                                   │
+   plantillas (paquetes)                           variables del overlay (marcador, reloj…)
+```
+
+## Piezas
+
+1. **Motor de animación** (`overlay-core.cjs`, ES2015, probado contra un modelo ingenuo como `timeline`): una animación tiene *pistas*
+   (propiedad, puntos clave con tiempo y curva) sobre sus elementos; disparadores: al entrar, al salir, en bucle, por evento (`gol`).
+   Solo `transform` y `opacity` (y color/texto), nada que obligue a repintar el lienzo.
+2. **Variables en vivo** por uso de la animación en un overlay (`local.goles`, `reloj`, `periodo`): el texto las enlaza (`{{local.goles}}`),
+   las animaciones las observan (cuando sube `local.goles`, juega *gol*). El **reloj lo lleva el servidor** (época), no cada página, igual que las capas.
+3. **Plantilla** = paquete (JSON, importable y exportable): diseño + *parámetros* (colores, textos, logos, equipos) + *controles* (los botones que
+   aparecen en el control en vivo: +1, iniciar reloj, «Gol») + peso (`ligera` | `media` | `pesada`).
+4. **Equipos**: biblioteca como Patrocinadores (nombre, logo, colores, jugadores con número, nombre, posición y foto) para marcadores y alineaciones.
+
+## Apartados nuevos del panel
+
+- **Animaciones** (menú Contenido): *Galería* (plantillas, vista previa animada en bucle, categorías, buscador, peso) y *Mis animaciones*
+  (las que creaste o personalizaste; compartibles por grupos como los archivos). «Usar» pide los parámetros y la añade a un overlay.
+- **Editor de animación** (una página, con vista previa real como el diseñador de overlays): lienzo, árbol de elementos, línea de tiempo con
+  puntos clave, propiedades en pestañas *Estilo · Animación · Datos*, presets de un clic (entrar, salir, énfasis, rebote, máquina de escribir, cuenta ascendente).
+- **Equipos** (menú Contenido).
+- **En el overlay**: selector de contenido con pestaña *Animaciones*; «Ajustes de este uso»; la capa muestra en el control los botones del widget.
+- **Control en vivo**: bloque por widget (marcador con +1/−1 grandes, reloj, botones de evento, cambio de alineación) con el estilo del control actual.
+
+## Galería inicial
+
+Marcadores (fútbol, baloncesto, genérico: reloj que sube o baja, periodos, faltas, tiempos muertos, tarjetas), eventos con animación (gol, canasta de 2 y de 3,
+tarjeta, cambio, fin de periodo), alineaciones (campo con formación, plantel), estadísticas (barras comparativas, posesión, contadores animados),
+logos y gráficos (entrada de logo, tercio inferior, motion graphics de fondo), pantallas (espera con cuenta atrás, carga, «vuelvo enseguida», salvapantallas).
+
+## Restricciones que mandan (lo aprendido con Camerafi y PRISM)
+
+- **Rendimiento**: el teléfono decodifica, dibuja y emite a la vez y la app captura la página con retraso. Cada plantilla declara su peso; el enlace
+  `?para=camerafi` activa un **modo ligero** (menos cuadros por segundo, sin efectos pesados). Presupuesto: sin lienzos grandes, sin video por defecto.
+- **Compatibilidad**: las páginas siguen en ES2015, sin bibliotecas ni CDN. Se prueba en Chromium; **OBS, Camerafi, PRISM y Switcher no están verificados**: cada fase lo dice.
+- **Lottie** (After Effects) es pesado y no está comprobado en esas apps: fase opcional, detrás de una advertencia de peso.
+- **Seguridad**: los parámetros de texto se pintan con `textContent` (nunca como marcado); las plantillas importadas se validan como todo (`parseTemplate`),
+  con límites de tamaño, de pistas y de puntos clave; una plantilla no puede cargar archivos de fuera ni ejecutar código.
+- **Permisos**: animaciones y equipos tienen dueño y grupos (`canSee`/`canManage` de `access.js`); cada endpoint nuevo lleva su prueba de «un segundo usuario no la ve ni la toca».
+
+## Fases
+
+| # | Entrega | Verificación |
+|---|---------|--------------|
+| 1 | Motor y variables: pistas de animación, variables, texto enlazado, reloj del servidor | pruebas puras contra un modelo ingenuo; e2e de lo dibujado en Chromium |
+| 2 | Apartado Animaciones + formato de plantilla + galería de ~10 plantillas + selector en el overlay | API con permisos; e2e del panel con ratón |
+| 3 | Marcador de fútbol y de baloncesto con su control, eventos (gol, canasta) y biblioteca de Equipos | control en red mala como hoy; e2e |
+| 4 | Editor de línea de tiempo (crear y editar) | e2e con ratón; vista previa real |
+| 5 | Alineaciones, estadísticas, pantallas de espera/carga/salvapantallas | e2e |
+| 6 | Opcionales: importar Lottie, datos externos (hoja de cálculo, webhook), más deportes | según el caso |
+
+Primer entregable útil: fases 1 a 3 (marcador funcionando con control y animación de gol).
+
+## Decisiones tomadas (recomendaciones)
+
+1. Deportes primero: **fútbol y baloncesto** (comparten reloj y marcador).
+2. Plantillas: las hacemos nosotros **y** los usuarios pueden crear y editar las suyas (de ahí el editor, fase 4); importar y exportar paquetes.
+3. Lottie: **después**, opcional.
+4. Datos externos: **después** (fase 6).
+5. Las animaciones son **un apartado propio**, no parte del diseñador del overlay.
+
+## Preguntas abiertas
+
+- ¿Un marcador es una animación o una capa especial? (Propuesta: una animación con *estado*; el overlay solo la coloca.)
+- ¿El mismo marcador en varios overlays comparte el estado o cada uso tiene el suyo? (Propuesta: **cada uso tiene el suyo**; compartirlo sería una opción.)
+- Límites: puntos clave por pista, pistas por animación, tamaño de un paquete.
