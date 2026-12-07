@@ -1,6 +1,6 @@
 # Animaciones, galería y marcadores: plan y diseño
 
-Estado: **plan aprobado en principio, sin código**. Las láminas están en el artifact «ReelStore Design» (Animaciones · …).
+Estado: **plan aprobado; fase 1 empezada** (solo el motor puro en `server/src/overlay-anim.cjs` con sus pruebas; nada se dibuja todavía). Las láminas están en el artifact «ReelStore Design» (Animaciones · …).
 Se construye sobre el motor de overlays que ya existe (capas, zonas, elementos, horarios, control en vivo) sin reemplazarlo.
 
 ## Idea central

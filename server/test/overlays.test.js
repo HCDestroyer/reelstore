@@ -436,6 +436,9 @@ test("the shared rules file is served to the pages", async () => {
   assert.equal(res.status, 200);
   assert.match(res.text, /OverlayCore/);
   assert.match(res.headers.get("content-type"), /javascript/);
+  const anim = await get("/o/assets/anim.js");
+  assert.equal(anim.status, 200);
+  assert.match(anim.text, /OverlayAnim/);
   assert.equal((await get("/o/assets/secret.js")).status, 404);
   assert.equal((await get("/o/assets/..%2Fapp.js")).status, 404);
 });
