@@ -6,6 +6,7 @@ import { extensionOf } from "./model.js";
 import { createHistory } from "./overlay-history.js";
 import { buildReport, snapshot } from "./overlay-report.js";
 const core = createRequire(import.meta.url)("./overlay-core.cjs");
+const anim = createRequire(import.meta.url)("./overlay-anim.cjs");
 
 /**
  * The live side of overlays: the two secret links of each overlay, what the output page and the control page are told, and the
@@ -133,6 +134,8 @@ export function createOverlays({ db, save, historyDir = null }) {
         })),
         state: overlay.live.layers[layer.id],
       })),
+      vars: overlay.live.vars ?? {},
+      clocks: overlay.live.clocks ?? {},
     };
   }
 
@@ -160,6 +163,8 @@ export function createOverlays({ db, save, historyDir = null }) {
       rev: overlay.rev ?? 0,
       now,
       scene: overlay.live.scene ?? null,
+      vars: overlay.live.vars ?? {},
+      clocks: overlay.live.clocks ?? {},
       scenes: core.padOrder(overlay, "scene").map((id) => ({ id, name: sceneById.get(id).name, pad: padOf(sceneById.get(id)) })),
       layers: core.padOrder(overlay, "layer").map((id) => {
         const layer = layerById.get(id);
@@ -245,7 +250,7 @@ export function createOverlays({ db, save, historyDir = null }) {
 
   async function apply(overlay, cmd) {
     if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
-    const result = core.applyCommand(overlay, cmd, Date.now());
+    const result = cmd?.cmd === "var" || cmd?.cmd === "clock" ? anim.applyLiveCommand(overlay, cmd, Date.now()) : core.applyCommand(overlay, cmd, Date.now());
     if (!result.ok) return result;
     overlay.rev = (overlay.rev ?? 0) + 1;
     await save();

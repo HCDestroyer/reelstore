@@ -468,6 +468,30 @@ async function main() {
   check(await until(() => onScreen(calOut, "cal")), "but Show now draws it, whatever the calendar says");
   await calOut.context().close();
 
+  // ------------------------------------------------------------------------------------------------ 8. variables and the clock in a text
+  const o8 = await api("overlays", "POST", {
+    name: "Marcador",
+    layers: [layer("score", "always", [zone("t", "text", 10, 10, 60, 20, { content: { type: "text", text: "{{local.nombre}} {{local.goles}} · {{reloj}}" } })], [slide("a", 5000)], {}, fade(100))],
+  });
+  const send8 = (body) => fetch(`${base}/c/${o8.ctlKey}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  page = await open(`${base}/o/${o8.outKey}`);
+  await until(() => page.evaluate(() => !!document.querySelector(".zone.text")));
+  const text8 = () => page.evaluate(() => document.querySelector(".zone.text").textContent);
+  check((await text8()) === "  · ", `variables and a clock nobody has started yet draw as empty (got "${await text8()}")`);
+  await send8({ cmd: "var", name: "local.nombre", value: "<b>Tigres</b>" });
+  await send8({ cmd: "var", name: "local.goles", delta: 2 });
+  check(await until(async () => (await text8()).startsWith("<b>Tigres</b> 2 ")), `the page shows the new values as plain text (got "${await text8()}")`);
+  check(await page.evaluate(() => document.querySelector(".zone.text").children.length) === 0, "a variable with markup stays text");
+  await send8({ cmd: "clock", name: "reloj", action: "start" });
+  check(await until(async () => /· 00:0[1-9]$/.test(await text8()), 5000), `the clock counts by itself between server messages (got "${await text8()}")`);
+  const a8 = await text8();
+  await sleep(1500);
+  check((await text8()) !== a8, "and keeps counting without any new message");
+  await send8({ cmd: "clock", name: "reloj", action: "stop" });
+  const stopped = await until(async () => { const t = await text8(); await sleep(1200); return (await text8()) === t; }, 6000, 10);
+  check(stopped, "a stopped clock stops on the page");
+  check(page.errors.length === 0, "no page errors");
+
   // ------------------------------------------------------------------------------------------------ preview mode (the panel's editor)
   const host = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
   await host.goto(`${base}/o/assets/check.html`); // any page of the same origin can host the preview
@@ -546,6 +570,7 @@ async function main() {
     await sleep(100);
   }
   check(seen >= 2, `with the server gone the page keeps its cycle by itself (${seen} appearances in 8 s)`);
+
   await browser.close();
 }
 

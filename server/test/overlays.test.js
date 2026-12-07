@@ -799,3 +799,44 @@ test("a copy keeps only what the copier can see: the owner's private files are d
   assert.equal(second.body.droppedContent, 0);
   assert.equal(second.body.layers[0].zones.find((z) => z.id === "brand").content.mediaId, secret.id);
 });
+
+test("variables and clocks: set from the control link, shown in both views, kept over a restart, never writable from the output link", async () => {
+  const o = await create(root);
+  const cmd = (body) => post(`/c/${o.ctlKey}/cmd`, body);
+  assert.equal((await cmd({ cmd: "var", name: "local.goles", delta: 1 })).status, 200);
+  assert.equal((await cmd({ cmd: "var", name: "local.goles", delta: 1 })).status, 200);
+  assert.equal((await cmd({ cmd: "var", name: "local.goles", delta: -5 })).status, 200);
+  assert.equal((await getJson(`/o/${o.outKey}/state`)).body.vars["local.goles"], 0, "a score does not go below 0");
+  assert.equal((await cmd({ cmd: "var", name: "local.nombre", value: "Tigres" })).status, 200);
+  assert.equal((await cmd({ cmd: "clock", name: "reloj", action: "config", dir: -1, limitMs: 90_000 })).status, 200);
+  assert.equal((await cmd({ cmd: "clock", name: "reloj", action: "start" })).status, 200);
+  const out = (await getJson(`/o/${o.outKey}/state`)).body;
+  assert.equal(out.vars["local.nombre"], "Tigres");
+  assert.equal(out.clocks.reloj.running, true);
+  assert.equal(out.clocks.reloj.baseMs, 90_000, "a countdown starts from its limit");
+  assert.deepEqual((await getJson(`/c/${o.ctlKey}/state`)).body.vars, out.vars);
+
+  // bad input
+  for (const bad of [
+    { cmd: "var", name: "__proto__", value: 1 },
+    { cmd: "var", name: "a b", value: 1 },
+    { cmd: "var", name: "x", value: { a: 1 } },
+    { cmd: "var", name: "x", value: "y".repeat(101) },
+    { cmd: "var", name: "x", delta: "1" },
+    { cmd: "clock", name: "constructor", action: "start" },
+    { cmd: "clock", name: "r2", action: "explode" },
+    { cmd: "clock", name: "r2", action: "set", ms: -1 },
+  ]) assert.equal((await cmd(bad)).status, 400, JSON.stringify(bad));
+  for (let i = 0; i < 45; i++) await cmd({ cmd: "var", name: `v${i}`, value: i });
+  assert.equal((await getJson(`/o/${o.outKey}/state`)).body.vars.v39, undefined, "at most 40 variables");
+
+  // the output link cannot write
+  assert.equal((await post(`/c/${o.outKey}/cmd`, { cmd: "var", name: "local.goles", delta: 1 })).status, 404);
+
+  await app.close();
+  await start();
+  root = await login("root", "root password");
+  const again = (await getJson(`/o/${o.outKey}/state`)).body;
+  assert.equal(again.vars["local.nombre"], "Tigres");
+  assert.equal(again.clocks.reloj.running, true, "a running clock keeps running across a restart (it is a function of the time)");
+});

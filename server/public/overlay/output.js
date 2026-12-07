@@ -253,6 +253,7 @@
   function renderSlide(rt, idx) {
     if (rt.rendered === idx) return;
     stopMedia(rt);
+    rt.tplEls = [];
     var slide = rt.def.slides[idx];
     for (var i = 0; i < rt.def.zones.length; i++) {
       var zone = rt.def.zones[i];
@@ -261,7 +262,12 @@
       var content = slide.contents[zone.id];
       if (!content) continue;
       if (content.type === "text") {
-        el.textContent = content.text; // never innerHTML
+        // A text may carry {{variables}} and {{clock}}: the tick keeps it up to date. Always textContent, never innerHTML.
+        if (content.text.indexOf("{{") >= 0 && window.OverlayAnim) {
+          el.__tpl = content.text;
+          el.textContent = window.OverlayAnim.renderText(content.text, view.vars || {}, view.clocks || {}, serverNow());
+          rt.tplEls.push(el);
+        } else el.textContent = content.text;
       } else if (content.type === "image") {
         var img = document.createElement("img");
         img.alt = "";
@@ -467,6 +473,15 @@
   function tick() {
     if (!view) return;
     var now = serverNow();
+    if (window.OverlayAnim) {
+      for (var li = 0; li < order.length; li++) {
+        var tpls = layers[order[li]].tplEls || [];
+        for (var ti = 0; ti < tpls.length; ti++) {
+          var shown = window.OverlayAnim.renderText(tpls[ti].__tpl, view.vars || {}, view.clocks || {}, now);
+          if (tpls[ti].textContent !== shown) tpls[ti].textContent = shown;
+        }
+      }
+    }
     for (var i = 0; i < order.length; i++) {
       var rt = layers[order[i]];
       var def = rt.def;

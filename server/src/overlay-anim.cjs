@@ -233,10 +233,66 @@
     return out;
   }
 
+  // ------------------------------------------------------------------ live commands (variables and clocks of an overlay)
+  var NAME = /^[A-Za-z0-9_.\-]{1,40}$/;
+  var RESERVED = { "__proto__": true, "constructor": true, "prototype": true, "hasOwnProperty": true, "toString": true };
+  var MAX_VARS = 40;
+  var MAX_CLOCKS = 8;
+  var MAX_TEXT = 100;
+
+  function goodName(name) { return typeof name === "string" && NAME.test(name) && !RESERVED[name]; }
+  function count(o) { var n = 0; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) n++; return n; }
+
+  // { cmd: "var", name, value }  or  { cmd: "var", name, delta }  (a number, +1 / -1 for a score)
+  // { cmd: "clock", name, action: "start" | "stop" | "set" | "reset" | "config", ms?, dir?, limitMs? }
+  // Both live in overlay.live.vars / overlay.live.clocks. Returns { ok, live, config } like overlay-core's applyCommand.
+  function applyLiveCommand(overlay, cmd, now) {
+    if (!overlay.live) overlay.live = { layers: {}, scene: null };
+    var live = overlay.live;
+    if (!goodName(cmd.name)) return { ok: false, error: "name must be 1-40 letters, digits, _ . -" };
+    if (cmd.cmd === "var") {
+      if (!live.vars) live.vars = {};
+      var has = Object.prototype.hasOwnProperty.call(live.vars, cmd.name);
+      if (!has && count(live.vars) >= MAX_VARS) return { ok: false, error: "too many variables" };
+      if (cmd.delta !== undefined) {
+        if (typeof cmd.delta !== "number" || !isFinite(cmd.delta) || Math.abs(cmd.delta) > 1000) return { ok: false, error: "delta must be a number" };
+        var cur = has && typeof live.vars[cmd.name] === "number" ? live.vars[cmd.name] : 0;
+        var nextV = cur + cmd.delta;
+        if (nextV < 0) nextV = 0;
+        if (nextV > 100000) return { ok: false, error: "value out of range" };
+        live.vars[cmd.name] = nextV;
+      } else if (typeof cmd.value === "number" && isFinite(cmd.value) && Math.abs(cmd.value) <= 100000) {
+        live.vars[cmd.name] = cmd.value;
+      } else if (typeof cmd.value === "string" && cmd.value.length <= MAX_TEXT) {
+        live.vars[cmd.name] = cmd.value;
+      } else return { ok: false, error: "value must be a number or a text of at most " + MAX_TEXT + " characters" };
+      return { ok: true, live: true, config: false };
+    }
+    if (cmd.cmd === "clock") {
+      if (!live.clocks) live.clocks = {};
+      var clock = Object.prototype.hasOwnProperty.call(live.clocks, cmd.name) ? live.clocks[cmd.name] : null;
+      if (cmd.action === "config" || !clock) {
+        if (!clock && count(live.clocks) >= MAX_CLOCKS) return { ok: false, error: "too many clocks" };
+        var dir = cmd.dir === -1 || cmd.dir === "down" ? -1 : 1;
+        var limit = cmd.limitMs === undefined || cmd.limitMs === null ? null : cmd.limitMs;
+        if (limit !== null && (typeof limit !== "number" || !isFinite(limit) || limit < 0 || limit > 86400000)) return { ok: false, error: "limitMs must be 0..86400000" };
+        var start = dir < 0 && limit !== null ? limit : 0;
+        if (cmd.action === "config" || cmd.dir !== undefined || cmd.limitMs !== undefined) { live.clocks[cmd.name] = freshClock(dir, limit, start); clock = live.clocks[cmd.name]; }
+        else { live.clocks[cmd.name] = freshClock(1, null, 0); clock = live.clocks[cmd.name]; }
+        if (cmd.action === "config") return { ok: true, live: true, config: false };
+      }
+      var next = clockCommand(clock, { cmd: cmd.action, ms: cmd.ms }, now);
+      if (!next) return { ok: false, error: "clock action must be start, stop, set (ms), reset or config" };
+      live.clocks[cmd.name] = next;
+      return { ok: true, live: true, config: false };
+    }
+    return { ok: false, error: "unknown command" };
+  }
+
   return {
     PROPS: PROPS, MAX_TRACKS: MAX_TRACKS, MAX_KEYS: MAX_KEYS, MAX_DURATION_MS: MAX_DURATION_MS,
     ease: ease, sampleTrack: sampleTrack, sampleAnimation: sampleAnimation, playhead: playhead, cssOf: cssOf, validateAnimation: validateAnimation,
     clockValue: clockValue, clockEndsAt: clockEndsAt, freshClock: freshClock, clockCommand: clockCommand, formatClock: formatClock,
-    variablesIn: variablesIn, renderText: renderText, eventsFor: eventsFor
+    variablesIn: variablesIn, renderText: renderText, eventsFor: eventsFor, applyLiveCommand: applyLiveCommand
   };
 });

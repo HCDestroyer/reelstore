@@ -356,7 +356,12 @@ The same `app/` build also runs in a desktop browser (useful for development and
   variables, an unknown name is empty) and `eventsFor` (a rule fires `gol` only when `local.goles` goes UP, not on a correction).
 - **Tests** `server/test/overlay-anim.test.js`: track values against a naive scan on random tracks; the clock against a millisecond-by-millisecond simulation with random start/stop/set/reset; mutate
   `clockValue` (the clamp or the direction) or `formatClock` (ceil/floor) to see them fail. A file-level test fails on `?.`, `??`, spread, arrows or template literals.
-- **Not done / not verified**: nothing is drawn yet (no e2e), no OBS/Camerafi/PRISM/Switcher check; the engine runs in Node only.
+- **Live variables and clocks (wired)**: an overlay's live state has `vars` (`{ name: number|text }`, max 40) and `clocks` (`{ name: clock }`, max 8), set by the control link with
+  `{ cmd: "var", name, value | delta }` and `{ cmd: "clock", name, action: start|stop|set|reset|config, ms?, dir?, limitMs? }` (`applyLiveCommand` in `overlay-anim.cjs`, routed in `overlays.js` `apply`, so the same
+  `cid` dedupe and throttle apply; names are `[A-Za-z0-9_.-]{1,40}` and not `__proto__`/`constructor`...; a score never goes below 0). Both views carry `vars` and `clocks`; the output page redraws any text zone containing
+  `{{...}}` on every tick (`rt.tplEls` in `output.js`, `textContent` only), so a running clock needs no messages. An unset variable or a clock nobody configured draws as empty. The output link cannot write.
+  Tests: `overlays.test.js` (API, limits, restart) and section 8 of `server/e2e/overlay.e2e.cjs` (Chromium: markup in a variable stays text, the clock counts and stops).
+- **Not done / not verified**: animations (tracks) are not drawn by any page yet; the control page has no buttons for variables/clocks; no OBS/Camerafi/PRISM/Switcher check.
 
 ## Screens, tokens and playlists
 
