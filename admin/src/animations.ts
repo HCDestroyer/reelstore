@@ -1,0 +1,34 @@
+import { t } from "./i18n/es";
+import type { Animation, AnimationCategory, AnimationParam, GalleryAnimation } from "./types";
+
+/** The value of every parameter of an animation for one use: what was filled in, or else the default. */
+export function paramValues(params: readonly AnimationParam[], given: Record<string, string | number> | undefined): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const p of params) out[p.id] = given && Object.hasOwn(given, p.id) ? given[p.id]! : p.default;
+  return out;
+}
+
+/** What the output page's animation drawer takes: the design plus the parameters as `p.<id>` variables (see resolve() in server/src/overlays.js). */
+export function drawable(animation: Pick<Animation, "elements" | "motions" | "rules" | "params" | "weight"> & { rev?: number; id?: string }, given?: Record<string, string | number>) {
+  const values = paramValues(animation.params, given);
+  const params: Record<string, string | number> = {};
+  for (const [id, v] of Object.entries(values)) params[`p.${id}`] = v;
+  return { type: "animation" as const, animationId: animation.id ?? "preview", rev: animation.rev ?? 1, weight: animation.weight, elements: animation.elements, motions: animation.motions, rules: animation.rules, params };
+}
+
+export type CategoryFilter = AnimationCategory | "all";
+
+/** Which animations match a category and a search (accents and case ignored), in their own order. */
+export function filterAnimations<T extends { name: string; description: string; category: AnimationCategory }>(list: readonly T[], category: CategoryFilter, query: string): T[] {
+  const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const q = fold(query.trim());
+  return list.filter((a) => (category === "all" || a.category === category) && (q === "" || fold(`${a.name} ${a.description}`).includes(q)));
+}
+
+/** The categories present in a list, with how many each has, in a fixed order. */
+export function categoryCounts(list: readonly { category: AnimationCategory }[]): { category: AnimationCategory; count: number }[] {
+  const order = Object.keys(t.animations.category) as AnimationCategory[];
+  return order.map((category) => ({ category, count: list.filter((a) => a.category === category).length })).filter((c) => c.count > 0);
+}
+
+export const isGallery = (a: Animation | GalleryAnimation): a is GalleryAnimation => "galleryId" in a;

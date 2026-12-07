@@ -1,6 +1,6 @@
 // All network access of the panel goes through this module.
 import { useSession } from "./store/session";
-import type { Carousel, CarouselDraft, Category, DeviceToken, Group, Media, Overlay, OverlayCommand, OverlayDraft, OverlayLayer, OverlayReport, OverlayTimeline, ServerStatus, Sponsor, SponsorDraft, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
+import type { Animation, GalleryAnimation, Carousel, CarouselDraft, Category, DeviceToken, Group, Media, Overlay, OverlayCommand, OverlayDraft, OverlayLayer, OverlayReport, OverlayTimeline, ServerStatus, Sponsor, SponsorDraft, Stream, StreamCapabilities, StreamDraft, StreamTestResult, TokenDraft, User } from "./types";
 import { fileExtension } from "./format";
 
 export class ApiError extends Error {
@@ -125,6 +125,12 @@ export const api = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   overlayTimeline: (id: string, minutes = 10) => call<OverlayTimeline>(`overlays/${id}/timeline?minutes=${minutes}`),
+  listAnimations: () => call<Animation[]>("animations"),
+  animationGallery: () => call<GalleryAnimation[]>("animations/gallery"),
+  useGalleryAnimation: (galleryId: string, name?: string) => call<Animation>("animations", { method: "POST", body: JSON.stringify({ galleryId, ...(name ? { name } : {}) }) }),
+  duplicateAnimation: (id: string) => call<Animation>(`animations/${id}/duplicate`, { method: "POST" }),
+  shareAnimation: (animation: Animation, groupIds: string[]) => call<Animation>(`animations/${animation.id}`, { method: "PUT", body: JSON.stringify({ ...animation, groupIds }) }),
+  deleteAnimation: (id: string) => call<void>(`animations/${id}`, { method: "DELETE" }),
   listSponsors: () => call<Sponsor[]>("sponsors"),
   createSponsor: (draft: SponsorDraft) => call<Sponsor>("sponsors", { method: "POST", body: JSON.stringify(draft) }),
   updateSponsor: (id: string, draft: SponsorDraft) => call<Sponsor>(`sponsors/${id}`, { method: "PUT", body: JSON.stringify(draft) }),

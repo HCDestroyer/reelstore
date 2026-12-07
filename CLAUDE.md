@@ -374,8 +374,14 @@ The same `app/` build also runs in a desktop browser (useful for development and
   connects later does not replay old ones. Motions start when THIS page shows the layer (a few hundred ms apart between outputs); what they show always comes from the server state.
   Tests: `server/test/animations.test.js` (permissions with a second user - mutate `canSee` to see them fail - validation, gallery, overlays), section 9 of `server/e2e/overlay.e2e.cjs` (Chromium: the elements, parameters,
   score, entrance, the goal rule enlarging the score and going back, a named event, a late output not replaying; mutate the rule loop in `anim-draw.js` to see it fail).
-- **Not done / not verified**: the panel (Animaciones section, picker in the overlay, editor), control buttons for the animation's `controls`, the preview mode of the designer with animations, scoreboards/teams/lower-thirds
-  galleries beyond the 3 starters; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
+- **Panel (phase 2c)**: *Animaciones* (`pages/AnimationsPage.tsx`, route `#/animations`, in Contenido): tabs *Galería* (ready-made, search ignoring accents, category chips with counts, *Usar* copies to the person's list) and
+  *Mis animaciones* (duplicate, share with groups, delete with a confirmation that says the zones become empty). Cards show a LIVE preview (`AnimationPreview.tsx` loads `/o/assets/anim.js` + `anim-draw.js` - the same code as the
+  output page - and loops entrance, an example goal, exit; reduced motion shows a still). In the designer a zone of type *Animación* uses `AnimationField` (choose from the list the person can see, the parameters it declares as
+  *Ajustes de este uso* - they are saved with the overlay, never in the animation - and the control buttons it adds); `previewDraft(..., animations)` resolves the content with `drawable` so the designer's preview
+  draws it. Pure helpers + tests in `admin/src/animations.ts` (`paramValues`, `drawable`, `filterAnimations`, `categoryCounts`). e2e: `admin/e2e/animations.e2e.cjs` (gallery, use, choose in a zone, setting saved with the overlay, the
+  preview drawing it, duplicate, delete, second user, phone width).
+- **Not done / not verified**: the editor of an animation (timeline, phase 4), the buttons of an animation's `controls` in the control page, scoreboards/teams/lower-thirds galleries beyond the 3 starters,
+  teams; the designer's preview cannot change variables; no OBS/Camerafi/PRISM/Switcher check (Chromium only).
 
 ## Screens, tokens and playlists
 

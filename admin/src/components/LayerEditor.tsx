@@ -7,6 +7,7 @@ import { spokenDuration, readVideoSeconds, repeatOf, slideMsForVideo, videoOfSli
 import {
   OVERLAY_TRANSITIONS,
   TIMING_MODES,
+  type Animation,
   type Media,
   type OverlayLayer,
   type OverlaySlide,
@@ -26,7 +27,7 @@ import { OverlayCanvas } from "./OverlayCanvas";
 import { SelectField } from "./SelectField";
 
 type LayerTab = "zones" | "timing" | "schedule" | "slides" | "transitions";
-const ROLES: ZoneRole[] = ["box", "image", "video", "text", "window"];
+const ROLES: ZoneRole[] = ["box", "image", "video", "text", "animation", "window"];
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const DEFAULT_STYLE: TextStyle = { color: "#ffffff", size: 4, weight: "normal", italic: false, align: "center", font: "sans" };
 
@@ -169,9 +170,10 @@ interface Props {
   onChange: (layer: OverlayLayer) => void;
   media: readonly Media[];
   sponsors: readonly Sponsor[];
+  animations?: readonly Animation[];
 }
 
-export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props) {
+export function LayerEditor({ layer, canvas, onChange, media, sponsors, animations = [] }: Props) {
   const [tab, setTab] = useState<LayerTab>("zones");
   const [selected, setSelected] = useState<string | null>(layer.zones[0]?.id ?? null);
   const [snap, setSnap] = useState(true);
@@ -249,7 +251,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
         return { ...s, contents };
       }),
     );
-  const contentZones = layer.zones.filter((z) => z.role === "image" || z.role === "video" || z.role === "text");
+  const contentZones = layer.zones.filter((z) => z.role === "image" || z.role === "video" || z.role === "text" || z.role === "animation");
 
   // ------------------------------------------------------------------------------------------------------ timing
   const timing = layer.timing;
@@ -339,8 +341,8 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
               </div>
             ) : null}
 
-            {zone.role === "image" || zone.role === "video" || zone.role === "text" ? (
-              <ContentField role={zone.role} label={t.overlays.content} value={zone.content} media={media} sponsors={sponsors} onChange={(content) => setZone(zone.id, { content })} />
+            {zone.role === "image" || zone.role === "video" || zone.role === "text" || zone.role === "animation" ? (
+              <ContentField role={zone.role} label={zone.role === "animation" ? t.animations.pick : t.overlays.content} value={zone.content} media={media} sponsors={sponsors} animations={animations} onChange={(content) => setZone(zone.id, { content })} />
             ) : null}
 
             {zone.role === "video" ? (
@@ -433,7 +435,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
               open={openSlide === slide.id}
               onOpenChange={(open) => setOpenSlide(open ? slide.id : null)}
               title={`${fmt(t.overlays.slide, { n: i + 1 })} · ${slide.durationMs === 0 ? t.overlays.untilHiddenShort : spokenDuration(slide.durationMs)}`}
-              summary={slideSummary(layer, slide, media, sponsors) || t.overlays.slideEmpty}
+              summary={slideSummary(layer, slide, media, sponsors, animations) || t.overlays.slideEmpty}
               actions={
                 <>
                   <Button size="sm" variant="secondary" isIconOnly aria-label={t.overlays.moveUp} onPress={() => moveSlide(i, -1)} isDisabled={i === 0}>
@@ -475,7 +477,8 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
                     <Toggle label={`${t.overlays.roles[z.role]}: ${t.overlays.slideOverride}`} value={own} onChange={(on) => setSlideContent(slide.id, z.id, on ? (z.content ?? null) : undefined)} />
                     {own ? (
                       <ContentField
-                        role={z.role as "image" | "video" | "text"}
+                        role={z.role as "image" | "video" | "text" | "animation"}
+                        animations={animations}
                         label={`${t.overlays.content} · ${t.overlays.roles[z.role]}`}
                         value={slide.contents[z.id] ?? null}
                         media={media}

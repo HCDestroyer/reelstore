@@ -131,6 +131,8 @@ export function OverlayCanvas({ canvas, zones, selectedId, onSelect, onChange, s
                 <span className="px-1 text-center leading-tight" style={{ color: zone.style?.color ?? "#fff", fontFamily: zone.style?.font === "serif" ? "Georgia, serif" : zone.style?.font === "mono" ? "monospace" : "inherit", fontWeight: zone.style?.weight, fontStyle: zone.style?.italic ? "italic" : "normal", textAlign: zone.style?.align }}>
                   {textOf(zone)}
                 </span>
+              ) : zone.role === "animation" ? (
+                <span className="px-1 text-center text-[var(--muted)]">{t.overlays.roles.animation}</span>
               ) : zone.role === "window" ? (
                 <span className="rounded bg-[var(--surface)]/80 px-1 text-[var(--muted)]">{t.overlays.roles.window}</span>
               ) : null}

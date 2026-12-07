@@ -2,7 +2,7 @@ import { useBackToClose } from "../hooks/useBackToClose";
 import { Brand } from "./Brand";
 import { useEffect, useSyncExternalStore, type ComponentType } from "react";
 import { Button, Chip, Drawer, useOverlayState } from "@heroui/react";
-import { Film, GalleryHorizontal, LayoutDashboard, Layers, LogOut, MonitorPlay, Menu, Radio, UserCog, UserRound, Users } from "lucide-react";
+import { Film, GalleryHorizontal, Sparkles, LayoutDashboard, Layers, LogOut, MonitorPlay, Menu, Radio, UserCog, UserRound, Users } from "lucide-react";
 import { api } from "../api";
 import { HueBadge, type Hue } from "./rs/HueBadge";
 import { Island } from "./rs/Island";
@@ -12,6 +12,7 @@ import { CarouselsPage } from "../pages/CarouselsPage";
 import { GroupsPage } from "../pages/GroupsPage";
 import { MediaPage } from "../pages/MediaPage";
 import { OverlaysPage } from "../pages/OverlaysPage";
+import { AnimationsPage } from "../pages/AnimationsPage";
 import { ScreensPage } from "../pages/ScreensPage";
 import { StatusPage } from "../pages/StatusPage";
 import { StreamsPage } from "../pages/StreamsPage";
@@ -19,7 +20,7 @@ import { UsersPage } from "../pages/UsersPage";
 import { useSession } from "../store/session";
 import { ThemeToggle } from "./ThemeToggle";
 
-export type Route = "status" | "media" | "carousels" | "streams" | "overlays" | "screens" | "groups" | "users" | "account";
+export type Route = "status" | "media" | "carousels" | "streams" | "overlays" | "animations" | "screens" | "groups" | "users" | "account";
 
 interface NavItem {
   route: Route;
@@ -35,6 +36,7 @@ const ITEMS: Record<Route, NavItem> = {
   carousels: { route: "carousels", hash: "#/carousels", label: t.nav.carousels, icon: GalleryHorizontal },
   streams: { route: "streams", hash: "#/streams", label: t.nav.streams, icon: Radio },
   overlays: { route: "overlays", hash: "#/overlays", label: t.nav.overlays, icon: Layers },
+  animations: { route: "animations", hash: "#/animations", label: t.nav.animations, icon: Sparkles },
   screens: { route: "screens", hash: "#/screens", label: t.nav.screensPage, icon: MonitorPlay },
   groups: { route: "groups", hash: "#/groups", label: t.nav.groups, icon: Users },
   users: { route: "users", hash: "#/users", label: t.nav.users, icon: UserCog, adminOnly: true },
@@ -48,6 +50,7 @@ const HUE: Record<Route, Hue> = {
   carousels: "conexion",
   streams: "reproduccion",
   overlays: "emision",
+  animations: "emision",
   screens: "dispositivo",
   groups: "seguridad",
   users: "seguridad",
@@ -57,20 +60,21 @@ const HUE: Record<Route, Hue> = {
 /** The sidebar, grouped by what people are doing: look around, manage content, manage screens, manage the team. */
 const SECTIONS: { title: string; routes: Route[] }[] = [
   { title: t.nav.overview, routes: ["status"] },
-  { title: t.nav.content, routes: ["media", "streams", "carousels", "overlays"] },
+  { title: t.nav.content, routes: ["media", "streams", "carousels", "overlays", "animations"] },
   { title: t.nav.screens, routes: ["screens"] },
   { title: "Equipo", routes: ["groups", "users"] },
 ];
 
 /** The four most used pages stay one tap away on a phone; the rest live under "Más". */
 const TABS: Route[] = ["status", "media", "carousels", "screens"];
-const MORE: Route[] = ["streams", "overlays", "groups", "users", "account"];
+const MORE: Route[] = ["streams", "overlays", "animations", "groups", "users", "account"];
 
 const ROUTE_BY_PREFIX: [string, Route][] = [
   ["#/media", "media"],
   ["#/carousels", "carousels"],
   ["#/streams", "streams"],
   ["#/overlays", "overlays"],
+  ["#/animations", "animations"],
   ["#/screens", "screens"],
   ["#/groups", "groups"],
   ["#/users", "users"],
@@ -101,6 +105,8 @@ function Page({ route }: { route: Route }) {
       return <StreamsPage />;
     case "overlays":
       return <OverlaysPage />;
+    case "animations":
+      return <AnimationsPage />;
     case "screens":
       return <ScreensPage />;
     case "groups":

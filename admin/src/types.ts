@@ -234,13 +234,13 @@ export interface ServerStatus {
 
 export const OVERLAY_FORMATS = ["recurring-logo", "bottom-banner", "l-frame", "spot", "segment-sponsor", "sponsor-break", "thanks", "custom"] as const;
 export type OverlayFormat = (typeof OVERLAY_FORMATS)[number];
-export type ZoneRole = "box" | "image" | "video" | "text" | "window";
+export type ZoneRole = "box" | "image" | "video" | "text" | "window" | "animation";
 export const TIMING_MODES = ["always", "cycle", "recurring", "manual"] as const;
 export type TimingMode = (typeof TIMING_MODES)[number];
 export const OVERLAY_TRANSITIONS = ["none", "fade", "slide-left", "slide-right", "slide-up", "slide-down", "zoom"] as const;
 export type OverlayTransitionType = (typeof OVERLAY_TRANSITIONS)[number];
 
-export type ZoneContent = { type: "media"; mediaId: string } | { type: "sponsor"; sponsorId: string; logoIndex?: number } | { type: "text"; text: string } | null;
+export type ZoneContent = { type: "media"; mediaId: string } | { type: "sponsor"; sponsorId: string; logoIndex?: number } | { type: "text"; text: string } | { type: "animation"; animationId: string; params: Record<string, string | number> } | null;
 
 export interface TextStyle {
   color: string;
@@ -401,4 +401,63 @@ export interface SponsorDraft {
   logoMediaIds: string[];
   color: string | null;
   groupIds?: string[];
+}
+
+// --------------------------------------------------------------------------------------------------------- animations
+// Mirrors server/src/animation-model.js.
+
+export const ANIMATION_CATEGORIES = ["marcador", "tercio", "evento", "logo", "estadistica", "pantalla", "otro"] as const;
+export type AnimationCategory = (typeof ANIMATION_CATEGORIES)[number];
+export type AnimationWeight = "light" | "medium" | "heavy";
+
+export interface AnimationParam {
+  id: string;
+  label: string;
+  type: "text" | "color" | "number";
+  default: string | number;
+}
+
+export interface AnimationControl {
+  id: string;
+  label: string;
+  kind: "add" | "event" | "clock";
+  var?: string;
+  delta?: number;
+  event?: string;
+  clock?: string;
+  action?: "start" | "stop" | "reset";
+}
+
+export interface AnimationMotion {
+  durationMs: number;
+  tracks: { el: string; prop: string; keys: { t: number; v: number; ease?: string }[] }[];
+}
+
+/** The design and behaviour of an animation (what the output page needs to draw it). */
+export interface AnimationDesign {
+  elements: unknown[];
+  motions: { in: AnimationMotion | null; out: AnimationMotion | null; loop: AnimationMotion | null; events: Record<string, AnimationMotion> };
+  rules: { var: string; when: "increase" | "decrease" | "change"; event: string }[];
+  params: AnimationParam[];
+  controls: AnimationControl[];
+}
+
+export interface AnimationBody extends AnimationDesign {
+  name: string;
+  description: string;
+  category: AnimationCategory;
+  weight: AnimationWeight;
+}
+
+export interface GalleryAnimation extends AnimationBody {
+  galleryId: string;
+}
+
+export interface Animation extends AnimationBody {
+  id: string;
+  rev: number;
+  ownerName: string;
+  groupIds: string[];
+  mine: boolean;
+  canManage: boolean;
 }
