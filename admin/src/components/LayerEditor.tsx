@@ -215,6 +215,9 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors, animatio
     const next: OverlayZone = { ...z, role, content: role === "text" ? { type: "text", text: "" } : null };
     if (role === "text") next.style = z.style ?? DEFAULT_STYLE;
     else delete next.style;
+    // a background only makes sense on a box, a text or a picture: switching a blank box to an animation must not leave its dark fill behind
+    if (role !== "box" && role !== "text" && role !== "image") next.bg = null;
+    if (role !== "animation") delete next.zoom;
     onChange({ ...layer, zones: layer.zones.map((x) => (x.id === z.id ? next : x)), slides: layer.slides.map((s) => ({ ...s, contents: Object.fromEntries(Object.entries(s.contents).filter(([k]) => k !== z.id)) })) });
   };
   const px = zone ? zonePixels(zone, canvas) : null;
@@ -324,6 +327,7 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors, animatio
                 {t.overlays.removeZone}
               </Button>
             </div>
+            {layer.zones.length <= 1 ? <p className="-mt-1 text-xs text-[var(--muted)]" data-testid="last-zone-help">{t.overlays.lastZoneHelp}</p> : null}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <NumField label={t.overlays.zoneX} value={zone.x} min={0} max={100} step={0.5} onChange={(v) => setZone(zone.id, { x: Math.min(v, 100 - zone.w) })} />
               <NumField label={t.overlays.zoneY} value={zone.y} min={0} max={100} step={0.5} onChange={(v) => setZone(zone.id, { y: Math.min(v, 100 - zone.h) })} />
@@ -340,6 +344,13 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors, animatio
                 {zone.role === "box" || zone.role === "text" || zone.role === "image" ? <ColorField label={t.overlays.zoneBg} value={zone.bg} allowNone onChange={(bg) => setZone(zone.id, { bg })} /> : null}
                 <NumField label={t.overlays.zoneRadius} value={zone.radius} min={0} max={50} onChange={(radius) => setZone(zone.id, { radius })} />
                 <NumField label={t.overlays.zoneOpacity} value={zone.opacity} min={0} max={1} step={0.05} onChange={(opacity) => setZone(zone.id, { opacity })} />
+              </div>
+            ) : null}
+
+            {zone.role === "animation" ? (
+              <div className="flex flex-col gap-1" data-testid="zone-zoom">
+                <NumField label={t.overlays.zoneZoom} className="w-48" value={Math.round((zone.zoom ?? 1) * 100)} min={10} max={500} step={5} onChange={(v) => setZone(zone.id, { zoom: Math.min(5, Math.max(0.1, v / 100)) })} />
+                <p className="text-xs text-[var(--muted)]">{t.overlays.zoneZoomHelp}</p>
               </div>
             ) : null}
 

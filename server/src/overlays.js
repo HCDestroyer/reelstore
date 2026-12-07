@@ -207,7 +207,7 @@ export function createOverlays({ db, save, historyDir = null }) {
         timing: layer.timing,
         schedule: layer.schedule ?? null,
         transition: layer.transition,
-        zones: layer.zones.map((zone) => ({ id: zone.id, role: zone.role, x: zone.x, y: zone.y, w: zone.w, h: zone.h, fit: zone.fit, bg: zone.bg, radius: zone.radius, opacity: zone.opacity, style: zone.style ?? null, loop: zone.loop === true, sound: zone.sound === true, canvas: zone.canvas === true, closePlayer: zone.closePlayer === true, audioDelayMs: zone.audioDelayMs ?? 0 })),
+        zones: layer.zones.map((zone) => ({ id: zone.id, role: zone.role, x: zone.x, y: zone.y, w: zone.w, h: zone.h, fit: zone.fit, bg: zone.bg, radius: zone.radius, opacity: zone.opacity, style: zone.style ?? null, loop: zone.loop === true, sound: zone.sound === true, canvas: zone.canvas === true, closePlayer: zone.closePlayer === true, audioDelayMs: zone.audioDelayMs ?? 0, ...(zone.role === "animation" ? { zoom: zone.zoom ?? 1 } : {}) })),
         // Each slide carries the content of EVERY zone: the slide's own, or else the zone's default.
         slides: layer.slides.map((slide) => ({
           id: slide.id,

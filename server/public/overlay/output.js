@@ -113,6 +113,7 @@
         el.style.width = zone.w + "%";
         el.style.height = zone.h + "%";
         el.style.opacity = String(zone.opacity);
+        if (zone.role === "animation" && zone.zoom && zone.zoom !== 1) { el.style.transform = "scale(" + zone.zoom + ")"; el.style.transformOrigin = "50% 50%"; } else el.style.transform = "";
         el.style.borderRadius = Math.round((zone.radius / 100) * Math.min((zone.w / 100) * stageW, (zone.h / 100) * stageH)) + "px";
         if (zone.role === "text" && zone.style) el.style.fontSize = Math.max(1, Math.round((zone.style.size / 100) * stageH)) + "px";
         if (zone.role === "window" && debugEl && !debugEl.hidden) el.title = Math.round((zone.w / 100) * view.canvas.w) + "x" + Math.round((zone.h / 100) * view.canvas.h);
@@ -135,7 +136,8 @@
       var zone = def.zones[i];
       var z = document.createElement("div");
       z.className = "zone " + zone.role;
-      if (zone.bg) z.style.background = zone.bg;
+      // only boxes, texts and pictures have a background (an animation or a video that was a box before keeps the old colour in its data)
+      if (zone.bg && (zone.role === "box" || zone.role === "text" || zone.role === "image")) z.style.background = zone.bg;
       if (zone.role === "text" && zone.style) {
         z.style.color = zone.style.color;
         z.style.fontWeight = zone.style.weight;

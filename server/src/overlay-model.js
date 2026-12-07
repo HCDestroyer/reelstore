@@ -191,6 +191,8 @@ function parseZone(raw, ctx, seen, label) {
     content: parseContent(raw.content, raw.role, ctx, `${label}.content`),
   };
   if (raw.role === "text") zone.style = parseTextStyle(raw.style, `${label}.style`);
+  // Zoom of an animation inside its zone (1 = as drawn): it grows or shrinks around the centre of the zone, keeping its proportions.
+  if (raw.role === "animation") zone.zoom = number(raw.zoom ?? 1, `${label}.zoom`, 0.1, 5);
   // A video shorter than its element: play again from the start until the element ends (false: it plays once and stays on its last picture).
   if (raw.role === "video") zone.loop = raw.loop === true;
   // Sound: off by default (browsers only autoplay muted); the streaming app decides whether it can carry the page's audio.

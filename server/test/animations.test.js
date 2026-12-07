@@ -289,3 +289,14 @@ test("box looks: a gradient, a slant and a cut shape, each validated", () => {
   }
   assert.throws(() => parseAnimationDoc(doc({ id: "t", type: "text", x: 0, y: 0, w: 5, h: 5, text: "x", bg: "#112233", gradient: { to: "#445566" } })), /gradient/);
 });
+
+test("an animation zone may be zoomed (0.1 to 5) and other zones never carry a zoom", async () => {
+  const a = (await api(root, "animations", "POST", { galleryId: "marcador-barra" })).body;
+  const layer = (zoom, role = "animation") => ({ id: "L", name: "L", format: "custom", zones: [{ id: "z", role, x: 5, y: 5, w: 50, h: 14, ...(role === "animation" ? { content: { type: "animation", animationId: a.id, params: {} } } : { bg: "#112233" }), ...(zoom === undefined ? {} : { zoom }) }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "manual", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } });
+  const make = (l) => api(root, "overlays", "POST", { name: "Z", layers: [l] });
+  assert.equal((await make(layer(undefined))).body.layers[0].zones[0].zoom, 1);
+  assert.equal((await make(layer(2.5))).body.layers[0].zones[0].zoom, 2.5);
+  assert.equal((await make(layer(0.01))).status, 400);
+  assert.equal((await make(layer(9))).status, 400);
+  assert.equal((await make(layer(2, "box"))).body.layers[0].zones[0].zoom, undefined);
+});

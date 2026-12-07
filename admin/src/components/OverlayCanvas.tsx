@@ -117,7 +117,7 @@ export function OverlayCanvas({ canvas, zones, selectedId, onSelect, onChange, s
             {/* The picture is clipped to the zone (rounded corners); the handles are NOT, or half of each would be cut off and could not be grabbed. */}
             <div
               className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
-              style={{ background: zone.role === "window" ? "transparent" : (zone.bg ?? "transparent"), opacity: zone.role === "window" ? 1 : Math.max(zone.opacity, 0.35), borderRadius: `${zone.radius}%` }}
+              style={{ background: zone.role === "window" || !(zone.role === "box" || zone.role === "text" || zone.role === "image") ? "transparent" : (zone.bg ?? "transparent"), opacity: zone.role === "window" ? 1 : Math.max(zone.opacity, 0.35), borderRadius: `${zone.radius}%` }}
             >
               {zone.role === "image" ? (
                 picture ? (

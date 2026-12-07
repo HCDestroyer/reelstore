@@ -147,6 +147,17 @@ async function main() {
   check(!(await bp.locator(".pclock").nth(1).textContent()).includes("Duración") && !(await bp.locator(".pclock").nth(1).textContent()).includes("Ampliar"), "the 24 s clock offers no minute presets nor added time");
   check(bp.errors.length === 0, "no page errors on the basketball panel");
 
+  // ---------------------------------------------------------------------------------------- an animation zone: no leftover background, and a zoom
+  const zo = await api("overlays", "POST", {
+    name: "Zoom",
+    layers: [{ id: "sb", name: "Marcador", format: "custom", zones: [{ id: "z", role: "animation", x: 10, y: 10, w: 40, h: 14, bg: "#ff0000", zoom: 2, content: { type: "animation", animationId: anim.id, params: {} } }], slides: [slide], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } }],
+  });
+  const zp = await open(`${base}/o/${zo.outKey}`, { width: 1280, height: 720 });
+  await until(() => zp.locator(".zone.animation").count().then((n) => n === 1));
+  const zinfo = await zp.evaluate(() => { const z = document.querySelector(".zone.animation"); const cs = getComputedStyle(z); return { bg: cs.backgroundColor, m: new DOMMatrix(cs.transform).a }; });
+  check(zinfo.bg === "rgba(0, 0, 0, 0)", `an old background does not show behind an animation (${zinfo.bg})`);
+  check(Math.abs(zinfo.m - 2) < 0.01, `the zoom of the zone scales it (${zinfo.m})`);
+
   // ---------------------------------------------------------------------------------------- the scorer's link
   const scorer = await open(`${base}/m/${o.scoreKey}`, { width: 390, height: 844 });
   check(await until(() => scorer.locator("#panel .pscore").count().then((n) => n === 2)), "the scorer's link opens the panel by itself");

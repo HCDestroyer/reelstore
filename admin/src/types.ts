@@ -261,6 +261,8 @@ export interface OverlayZone {
   canvas?: boolean;
   closePlayer?: boolean;
   audioDelayMs?: number;
+  /** Animation zones: zoom around the centre of the zone (1 = as drawn). */
+  zoom?: number;
   role: ZoneRole;
   x: number;
   y: number;
