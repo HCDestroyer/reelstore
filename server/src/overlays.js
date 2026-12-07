@@ -169,6 +169,21 @@ export function createOverlays({ db, save, historyDir = null }) {
     return `#${index + 1}`;
   }
 
+  /** The buttons that the animations of a layer add to the control: one block per animation, each control with the variable or clock it drives. */
+  function widgetsOf(layer) {
+    const seen = new Set();
+    const out = [];
+    const add = (content) => {
+      if (content?.type !== "animation" || seen.has(content.animationId)) return;
+      seen.add(content.animationId);
+      const a = db.animations.find((x) => x.id === content.animationId);
+      if (a && a.controls.length) out.push({ animationId: a.id, name: a.name, controls: a.controls });
+    };
+    for (const zone of layer.zones) add(zone.content);
+    for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
+    return out;
+  }
+
   /** What the control page shows: the buttons (in their order, with the look they were given), the scenes, and the texts that can be edited live. */
   function controlView(overlay, now = Date.now()) {
     core.ensureLive(overlay, now);
@@ -205,6 +220,7 @@ export function createOverlays({ db, save, historyDir = null }) {
           schedule: layer.schedule ?? null,
           state,
           slides: layer.slides.map((sl, i) => ({ id: sl.id, durationMs: sl.durationMs, label: slideLabel(layer, sl, i) })),
+          widgets: widgetsOf(layer),
           texts: layer.zones
             .filter((z) => z.role === "text")
             .map((z) => ({ zoneId: z.id, text: z.content?.type === "text" ? z.content.text : "" })),

@@ -271,6 +271,8 @@
       var l = v.layers[j];
       parts.push("l:" + l.id + ":" + l.name + ":" + l.format + ":" + l.mode + ":" + padKey(l.pad) + ":" + l.slides.map(function (x) { return x.label; }).join("/"));
       for (var t = 0; t < l.texts.length; t++) parts.push("t:" + l.texts[t].zoneId);
+      var ws = l.widgets || [];
+      for (var w = 0; w < ws.length; w++) parts.push("w:" + ws[w].animationId + ":" + ws[w].controls.map(function (c) { return c.id + c.label; }).join("/"));
     }
     parts.push(showHidden ? "H" : "");
     return parts.join("|");
@@ -572,6 +574,31 @@
         extra.appendChild(list);
       }
 
+      // The buttons an animation adds (a scoreboard's +1 and clock): one block per animation. A button that drives a variable shows its value.
+      var readouts = [];
+      (layer.widgets || []).forEach(function (widget) {
+        var block = el("div", "widget");
+        block.appendChild(el("p", "customtitle", widget.name));
+        var grid = el("div", "wgrid");
+        widget.controls.forEach(function (c) {
+          var b = el("button", "wbtn" + (c.kind === "add" ? " big" : ""), "");
+          b.appendChild(el("span", "wlabel", c.label));
+          if (c.kind === "add") {
+            var val = el("span", "wval", "");
+            b.appendChild(val);
+            readouts.push({ el: val, name: c.var });
+          }
+          b.onclick = function () {
+            if (c.kind === "add") send({ cmd: "var", name: c.var, delta: c.delta });
+            else if (c.kind === "event") send({ cmd: "event", name: c.event });
+            else send({ cmd: "clock", name: c.clock, action: c.action });
+          };
+          grid.appendChild(b);
+        });
+        block.appendChild(grid);
+        extra.appendChild(block);
+      });
+
       var inputs = {};
       layer.texts.forEach(function (t) {
         var wrap = el("div", "textbox");
@@ -614,7 +641,7 @@
       card.appendChild(moreButton(card, layer.name));
       card.appendChild(extra);
       box.appendChild(card);
-      els.layers[layer.id] = { card: card, chip: chip, act: act, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, picks: picks, inputs: inputs, id: layer.id, mode: layer.mode, name: shownName };
+      els.layers[layer.id] = { card: card, chip: chip, act: act, sw: sw, autoLabel: autoLabel, main: main, skip: skip, restart: restart, picks: picks, readouts: readouts, inputs: inputs, id: layer.id, mode: layer.mode, name: shownName };
     });
     if (!v.layers.length) box.appendChild(el("p", "empty", T.noLayers));
     // The buttons that were hidden are one tap away, so hiding one is never a loss.
@@ -700,6 +727,10 @@
     if (ui.picks) for (var pi = 0; pi < ui.picks.length; pi++) ui.picks[pi].classList.toggle("on", onAir && v.slide === pi);
     ui.card.classList.toggle("live", onAir);
     ui.card.classList.toggle("off", !onAir && cls !== "chip wait");
+    if (ui.readouts) for (var ri = 0; ri < ui.readouts.length; ri++) {
+      var current = view.vars && Object.prototype.hasOwnProperty.call(view.vars, ui.readouts[ri].name) ? view.vars[ui.readouts[ri].name] : 0;
+      if (ui.readouts[ri].el.textContent !== String(current)) ui.readouts[ri].el.textContent = String(current);
+    }
     layer.texts.forEach(function (t) {
       var input = ui.inputs[t.zoneId];
       if (input && document.activeElement !== input && !input.dataset.dirty) input.value = t.text;

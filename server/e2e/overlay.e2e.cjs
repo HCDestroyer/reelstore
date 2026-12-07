@@ -540,6 +540,19 @@ async function main() {
   const lateSize = await late.evaluate(() => { const e = [...document.querySelectorAll(".zone.animation > div")].find((x) => /\d - \d/.test(x.textContent)); return new DOMMatrix(getComputedStyle(e).transform).a; });
   check(Math.abs(lateSize - 1) < 0.01, "an output that opens afterwards does not replay old events");
   check(page.errors.length === 0 && late.errors.length === 0, "no page errors");
+  // the buttons of the animation, in the control page (what an operator taps)
+  const ctl9 = await open(`${base}/c/${o9.ctlKey}`, { width: 390, height: 800 });
+  await ctl9.locator(".layer").first().locator(".more").click();
+  const goalL = ctl9.getByRole("button", { name: /^Gol local/ });
+  check(await goalL.waitFor({ timeout: 5000 }).then(() => true, () => false), "the control page offers the animation's buttons (Gol local, Gol visita, clock)");
+  await goalL.click();
+  await goalL.click();
+  await ctl9.getByRole("button", { name: /^Gol visita/ }).click();
+  check(await until(async () => (await texts9()).includes("3 - 1") || (await texts9()).includes("2 - 1")), `the buttons change the score on the output (got ${JSON.stringify(await texts9())})`);
+  check(await until(async () => (await ctl9.getByRole("button", { name: /^Gol local/ }).textContent()).includes("3")), "and the button shows the value it drives");
+  await ctl9.getByRole("button", { name: "Iniciar reloj", exact: true }).click();
+  check(await until(async () => (await texts9()).some((x) => /^00:0[1-9]$/.test(x)), 6000), "the clock button starts the clock on the output");
+  check(ctl9.errors.length === 0, "no control page errors");
 
   // ------------------------------------------------------------------------------------------------ preview mode (the panel's editor)
   const host = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
