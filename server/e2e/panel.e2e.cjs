@@ -209,6 +209,21 @@ async function main() {
   await wide.locator("[data-panel]").click();
   const box = await wide.locator(".psheet").boundingBox();
   check(box.width <= 521 && box.x + box.width >= 1360, "on a wide screen the panel is a drawer on the right");
+  // wide screens: the drawer is not a modal, the pads stay in reach while it is open
+  await wide.locator("[data-panel]").first().waitFor();
+  await wide.locator('[data-pad^="layer:"] .main').first().click();
+  check(await until(async () => (await wide.locator('[data-pad^="layer:"].live').count()) === 1), "with the panel open, a pad still puts its layer on air");
+  check((await wide.locator(".panel").evaluate((e) => getComputedStyle(e).pointerEvents)) === "none", "the area around the drawer lets clicks through");
+  // the phone's Back button closes the panel instead of leaving the page
+  const back = await open(`${base}/c/${o.ctlKey}`, { width: 390, height: 844 });
+  await back.locator("[data-panel]").click();
+  check(await back.locator("#panel").isVisible(), "(Back test) the panel is open");
+  await back.goBack();
+  check(await until(async () => !(await back.locator("#panel").isVisible())), "Back closes the panel and the page stays");
+  check(back.url().includes(`/c/${o.ctlKey}`), "on the same page");
+  await back.locator("[data-panel]").click();
+  await back.locator(".pclose").click();
+  check(await until(async () => !(await back.locator("#panel").isVisible())), "Cerrar closes it too (and takes its history entry out)");
   check(wide.errors.length === 0, "no page errors on the wide screen");
 
   await browser.close();

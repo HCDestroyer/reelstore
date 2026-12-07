@@ -151,6 +151,46 @@
   .pfoot { display: flex; flex-direction: column; gap: 6px; }
   .psave { min-height: 52px; }
   .pnote { margin: 0; font-size: 12px; color: var(--muted); }
+
+  /* ReelStore identity: the brand gradient (violet to magenta) on what is live, what is primary and what is big; soft surfaces with a gradient hairline on the rest. */
+  .layer .main { position: relative; background: var(--pad-bg, linear-gradient(180deg, var(--card), var(--default))); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(60, 40, 160, .07); overflow: hidden; }
+  .layer .main::before { content: ""; position: absolute; left: 14px; right: 14px; top: 0; height: 3px; border-radius: 0 0 4px 4px; background: var(--rs-brand-gradient); opacity: .6; }
+  .layer .main .ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--rs-info-gradient); color: var(--accent-text); }
+  .layer.live .main { background: var(--rs-brand-gradient); border-color: transparent; color: #fff; box-shadow: 0 0 0 3px var(--rs-info-glow), 0 12px 30px var(--rs-info-glow); }
+  .layer.live .main::before { background: rgba(255, 255, 255, .55); opacity: 1; }
+  .layer.live .main .top, .layer.live .more { color: #fff; }
+  .layer.live .main .ico { background: rgba(255, 255, 255, .22); color: #fff; }
+  .layer.live .main .chip, .layer.live .main .tag { background: rgba(255, 255, 255, .24); color: #fff; }
+  .scene.active { background: var(--rs-brand-gradient); box-shadow: 0 8px 22px var(--rs-info-glow); }
+  .panelbtn { background: var(--rs-info-gradient); border: 1px solid var(--rs-info-edge); color: var(--accent-text); font-weight: 700; letter-spacing: .01em; }
+  .panelbtn::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--rs-brand-gradient); vertical-align: 1px; }
+  .layer.live .panelbtn::before { box-shadow: 0 0 0 3px var(--rs-info-glow); }
+  #dock { background: var(--rs-island-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+  /* The panel of one animation */
+  .psheet { background: var(--bg); box-shadow: var(--rs-island-shadow); }
+  .phead { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .pwho { flex: 1 1 14rem; min-width: 0; display: flex; align-items: center; gap: 10px; }
+  .pactions { flex: 1 1 auto; display: flex; gap: 8px; justify-content: flex-end; }
+  .pactions button { flex: 0 1 auto; }
+  .pbrand { width: 30px; height: 30px; flex: none; }
+  .ptitle b { background: var(--rs-brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+  .pvis, .pbig, .pset, .psave { background: var(--rs-save-gradient); color: #fff; box-shadow: 0 6px 16px var(--rs-info-glow); }
+  .pvis.on { background: var(--rs-danger-gradient); color: var(--danger-text); box-shadow: none; border: 1px solid var(--rs-danger-edge); }
+  .ptab[aria-selected="true"], .pchip[aria-pressed="true"] { background: var(--rs-save-gradient); color: #fff; }
+  .pscore, .pclock, .pfield { box-shadow: 0 8px 22px rgba(60, 40, 160, .08); }
+  .pvalue, .pread { background: var(--rs-brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+  .pread { font-size: clamp(48px, 14vw, 72px); }
+  .pminus { background: var(--default); box-shadow: none; }
+
+  /* Wide screens (and the panel's embedded control): the panel is a drawer beside the pads, not a modal, so the pads stay in reach while it is open. */
+  @media (min-width: 900px) {
+    .panel:not(.solo) { background: transparent; pointer-events: none; }
+    .panel:not(.solo) .psheet { pointer-events: auto; border-left: 1px solid var(--line); }
+    body.paneled { overflow: auto; }
+    body.paneled main { padding-right: min(548px, 50%); }
+    body.paneled #dock { right: min(520px, 48%); }
+  }
   html[data-score] main, html[data-score] #dock, html[data-score] .brandrow { display: none; }
   .panel.solo { background: var(--bg); justify-content: center; }
   .panel.solo .psheet { max-width: 640px; }

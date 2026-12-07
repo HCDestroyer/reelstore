@@ -100,8 +100,17 @@
     });
   }
 
+  // The phone's Back button closes the panel instead of leaving the page (the same rule as every sheet of the admin panel).
+  var pushed = false;
+  window.addEventListener("popstate", function () {
+    if (pushed && host && !host.hidden && !(history.state && history.state.rsPanel)) { pushed = false; hideNow(); }
+  });
+
   function open(layerId, index) {
     ensure();
+    if (!pushed && !solo()) {
+      try { history.pushState({ rsPanel: 1 }, ""); pushed = true; } catch (e) {}
+    }
     var v = cfg.view();
     var layer = layerOf(v, layerId);
     if (!layer || !layer.widgets || !layer.widgets[index || 0]) return;
@@ -128,6 +137,10 @@
 
   function close() {
     if (!host || host.hidden || solo()) return;
+    if (pushed) { pushed = false; try { history.back(); } catch (e) {} }
+    hideNow();
+  }
+  function hideNow() {
     host.hidden = true;
     host.textContent = "";
     cur = null;
@@ -154,16 +167,24 @@
 
     var sheet = el("div", "psheet");
     var head = el("div", "phead");
+    var who = el("div", "pwho");
+    var brand = el("img", "pbrand");
+    brand.src = "/o/assets/logo-symbol-small.svg";
+    brand.alt = "";
+    who.appendChild(brand);
     var title = el("div", "ptitle");
     title.appendChild(el("b", "", widget.name));
     title.appendChild(el("span", "psub", layer.name));
-    head.appendChild(title);
+    who.appendChild(title);
+    head.appendChild(who);
+    var actions = el("div", "pactions");
     var undo = el("button", "pundo", S.undo);
     undo.onclick = function () { cfg.send({ cmd: "undo" }); };
-    head.appendChild(undo);
+    actions.appendChild(undo);
     var closeBtn = el("button", "pclose", S.close);
     closeBtn.onclick = close;
-    if (!solo()) head.appendChild(closeBtn);
+    if (!solo()) actions.appendChild(closeBtn);
+    head.appendChild(actions);
     sheet.appendChild(head);
     if (solo()) {
       // several animations: one button each

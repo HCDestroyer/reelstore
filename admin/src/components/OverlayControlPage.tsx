@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "@heroui/react";
 import { ArrowLeft, ExternalLink, Pencil } from "lucide-react";
 import { t } from "../i18n/es";
@@ -14,6 +15,24 @@ import { resolveTheme, usePrefs } from "../store/prefs";
 export function OverlayControlPage({ overlay }: { overlay: Overlay }) {
   const theme = resolveTheme(usePrefs((s) => s.theme));
   const link = overlay.ctlKey ? `/c/${encodeURIComponent(overlay.ctlKey)}` : "";
+  // The frame takes exactly what is left of the screen (under the header, above the phone's floating tabs), so the control's own dock sits at the bottom of the screen, not in the middle of the page.
+  const frame = useRef<HTMLIFrameElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = frame.current;
+      if (!el) return;
+      const bottom = window.matchMedia("(min-width: 1024px)").matches ? 24 : 112;
+      el.style.height = `${Math.max(360, Math.floor(window.innerHeight - el.getBoundingClientRect().top - bottom))}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    observer?.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", fit);
+      observer?.disconnect();
+    };
+  }, []);
   return (
     <div className="flex flex-col gap-3" data-control-page>
       <PageHeader
@@ -37,12 +56,12 @@ export function OverlayControlPage({ overlay }: { overlay: Overlay }) {
         }
       />
       <iframe
+        ref={frame}
         key={theme}
         title={t.overlays.controlTitle}
         src={`${link}?embed=1&theme=${theme}`}
         data-testid="control-frame"
-        className="block min-h-[520px] w-full border-0 bg-transparent"
-        style={{ height: "calc(100dvh - 15rem)" }}
+        className="block min-h-[360px] w-full border-0 bg-transparent"
       />
     </div>
   );
