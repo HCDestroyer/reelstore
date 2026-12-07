@@ -316,3 +316,39 @@ test("a scorer's link serves the crests of the short list of teams", async () =>
   assert.match(view.teams[0].logo, /ov=os_/);
   assert.equal((await fetch(`${base}${view.teams[0].logo}`)).status, 200);
 });
+
+test("two scoreboards keep scores, clocks and events of their own (scoped commands), and nothing else is shared", async () => {
+  const a = await board();
+  const mk = (id) => ({ id, name: `Marcador ${id}`, format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: 5, w: 50, h: 14, content: { type: "animation", animationId: a.id, params: {} } }], slides: [{ id: "s", durationMs: 5000, contents: {} }], timing: { mode: "manual", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } });
+  const o = (await api(root, "overlays", "POST", { name: "Dos", layers: [mk("A"), mk("B")] })).body;
+  const send = (body) => cmd(o, body);
+  assert.equal((await send({ cmd: "var", scope: "A:z", name: "local.goles", delta: 1 })).status, 200);
+  assert.equal((await send({ cmd: "var", scope: "A:z", name: "local.goles", delta: 1 })).status, 200);
+  assert.equal((await send({ cmd: "var", scope: "B:z", name: "local.goles", delta: 1 })).status, 200);
+  assert.equal((await send({ cmd: "clock", scope: "A:z", name: "reloj", action: "start" })).status, 200);
+  assert.equal((await send({ cmd: "event", scope: "B:z", name: "gol" })).status, 200);
+  const view = await state(`/c/${o.ctlKey}/state`);
+  assert.equal(view.vars["A:z|local.goles"], 2);
+  assert.equal(view.vars["B:z|local.goles"], 1);
+  assert.equal(view.vars["local.goles"], undefined, "nothing was written to the shared value");
+  assert.equal(view.clocks["A:z|reloj"].running, true);
+  assert.equal(view.clocks["B:z|reloj"], undefined, "the other scoreboard's clock was not touched");
+  assert.ok(view.events["B:z|gol"] && !view.events["A:z|gol"]);
+  // the panel of each one is its own widget with its own scope
+  assert.deepEqual(view.layers.map((l) => l.widgets.map((w) => [w.scope, w.uses])), [[["A:z", ["A:z"]]], [["B:z", ["B:z"]]]]);
+  // a scope that is not an animation of this overlay is refused, and so are malformed ones
+  for (const scope of ["A:nope", "C:z", "x", "A:z|y", 5]) assert.equal((await send({ cmd: "var", scope, name: "local.goles", delta: 1 })).status, 400, String(scope));
+  // undo puts back only that scoreboard's last change
+  await send({ cmd: "undo" });
+  assert.equal((await state(`/c/${o.ctlKey}/state`)).vars["B:z|local.goles"] ?? 0, 1);
+  // trigger links can point at one scoreboard with ?layer=
+  const hit = (path) => fetch(`${base}/c/${o.ctlKey}/do/${path}`);
+  assert.equal((await hit("var/local.goles?delta=5&layer=B")).status, 200);
+  assert.equal((await state(`/c/${o.ctlKey}/state`)).vars["B:z|local.goles"], 6);
+  assert.equal((await hit("var/local.goles?delta=1&layer=nope")).status, 404);
+  // removing a layer takes its scores with it
+  await api(root, `overlays/${o.id}`, "PUT", { name: "Dos", layers: [mk("A")] });
+  const after = await state(`/c/${o.ctlKey}/state`);
+  assert.equal(Object.keys(after.vars).some((k) => k.startsWith("B:z|")), false);
+  assert.equal(after.vars["A:z|local.goles"], 2);
+});

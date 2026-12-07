@@ -173,6 +173,18 @@ describe("triggerLinks", () => {
     expect(rich.map((l) => l.action)).toEqual(["show", "hide", "toggle", "next", "reset", "text"]);
     expect(rich[5]!.url.endsWith("/text?text=")).toBe(true);
   });
+  it("gives each scoreboard its own addresses when there are several, so one never moves another", () => {
+    const board = (id: string, name: string, zones = 1) => layer(id, name, { zones: Array.from({ length: zones }, (_, i) => ({ id: `z${i}`, role: "animation" }) as OverlayZone) });
+    const one = triggerLinks("http://h", overlay([board("a", "Marcador A")])).filter((g) => g.kind === "live");
+    expect(one).toHaveLength(1);
+    expect(one[0]!.links[0]!.url).toBe("http://h/c/oc_key/do/var/VARIABLE?delta=1");
+    const two = triggerLinks("http://h", overlay([board("a", "Marcador A"), board("b", "Marcador B")])).filter((g) => g.kind === "live");
+    expect(two.map((g) => g.name)).toEqual(["Marcador, relojes y eventos · Marcador A", "Marcador, relojes y eventos · Marcador B"]);
+    expect(two[1]!.links.find((l) => l.action === "varAdd")!.url).toBe("http://h/c/oc_key/do/var/VARIABLE?delta=1&layer=Marcador%20B");
+    expect(two[1]!.links.find((l) => l.action === "clockStart")!.url).toBe("http://h/c/oc_key/do/clock/RELOJ/start?layer=Marcador%20B");
+    const inLayer = triggerLinks("http://h", overlay([board("a", "Doble", 2)])).filter((g) => g.kind === "live");
+    expect(inLayer[1]!.links.find((l) => l.action === "event")!.url).toBe("http://h/c/oc_key/do/event/EVENTO?layer=Doble&zone=z1");
+  });
   it("adds the scoreboard addresses only when the overlay has an animation", () => {
     expect(triggerLinks("http://h", overlay([layer("a", "A")])).some((g) => g.kind === "live")).toBe(false);
     const withAnimation = triggerLinks("http://h", overlay([layer("a", "A", { zones: [{ id: "z", role: "animation" } as OverlayZone] })]));

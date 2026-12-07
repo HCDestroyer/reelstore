@@ -244,8 +244,22 @@
   // ------------------------------------------------------------------ live commands (variables and clocks of an overlay)
   var NAME = /^[A-Za-z0-9_.\-]{1,40}$/;
   var RESERVED = { "__proto__": true, "constructor": true, "prototype": true, "hasOwnProperty": true, "toString": true };
-  var MAX_VARS = 40;
-  var MAX_CLOCKS = 8;
+  var MAX_VARS = 200;
+  var MAX_CLOCKS = 40;
+  // A use of an animation (a layer's zone, "<layer>:<zone>") has variables, clocks and events of its own: they are stored as "<scope>|<name>",
+  // so two scoreboards never share a score. A command without a scope writes the shared (global) value every use falls back to.
+  var SCOPE = /^[A-Za-z0-9_.\-]{1,40}:[A-Za-z0-9_.\-]{1,40}$/;
+  function goodScope(scope) { return scope === undefined || scope === null || (typeof scope === "string" && SCOPE.test(scope)); }
+  function scopedName(scope, name) { return scope ? scope + "|" + name : name; }
+  /** The variables, clocks and events of one use out of the live dictionaries: the shared ones, overridden by that use's own. */
+  function scopedView(dict, scope) {
+    var out = {};
+    var own = scope + "|";
+    var k;
+    for (k in dict) if (Object.prototype.hasOwnProperty.call(dict, k) && k.indexOf("|") < 0) out[k] = dict[k];
+    for (k in dict) if (Object.prototype.hasOwnProperty.call(dict, k) && k.indexOf(own) === 0) out[k.slice(own.length)] = dict[k];
+    return out;
+  }
   var MAX_TEXT = 100;
 
   function goodName(name) { return typeof name === "string" && NAME.test(name) && !RESERVED[name]; }
@@ -258,48 +272,50 @@
     if (!overlay.live) overlay.live = { layers: {}, scene: null };
     var live = overlay.live;
     if (!goodName(cmd.name)) return { ok: false, error: "name must be 1-40 letters, digits, _ . -" };
+    if (!goodScope(cmd.scope)) return { ok: false, error: "scope must be <layer>:<zone>" };
+    var key = scopedName(cmd.scope, cmd.name);
     if (cmd.cmd === "var") {
       if (!live.vars) live.vars = {};
-      var has = Object.prototype.hasOwnProperty.call(live.vars, cmd.name);
+      var has = Object.prototype.hasOwnProperty.call(live.vars, key);
       if (!has && count(live.vars) >= MAX_VARS) return { ok: false, error: "too many variables" };
       if (cmd.delta !== undefined) {
         if (typeof cmd.delta !== "number" || !isFinite(cmd.delta) || Math.abs(cmd.delta) > 1000) return { ok: false, error: "delta must be a number" };
-        var cur = has && typeof live.vars[cmd.name] === "number" ? live.vars[cmd.name] : 0;
+        var cur = has && typeof live.vars[key] === "number" ? live.vars[key] : 0;
         var nextV = cur + cmd.delta;
         if (nextV < 0) nextV = 0;
         if (nextV > 100000) return { ok: false, error: "value out of range" };
-        live.vars[cmd.name] = nextV;
+        live.vars[key] = nextV;
       } else if (typeof cmd.value === "number" && isFinite(cmd.value) && Math.abs(cmd.value) <= 100000) {
-        live.vars[cmd.name] = cmd.value;
+        live.vars[key] = cmd.value;
       } else if (typeof cmd.value === "string" && cmd.value.length <= MAX_TEXT) {
-        live.vars[cmd.name] = cmd.value;
+        live.vars[key] = cmd.value;
       } else return { ok: false, error: "value must be a number or a text of at most " + MAX_TEXT + " characters" };
       return { ok: true, live: true, config: false };
     }
     if (cmd.cmd === "event") {
       // A named event for the animations on screen ("gol"): the pages play it when the counter goes up (and only if it is recent).
       if (!live.events) live.events = {};
-      var had = Object.prototype.hasOwnProperty.call(live.events, cmd.name);
+      var had = Object.prototype.hasOwnProperty.call(live.events, key);
       if (!had && count(live.events) >= MAX_VARS) return { ok: false, error: "too many events" };
-      live.events[cmd.name] = { n: (had ? live.events[cmd.name].n : 0) + 1, at: now };
+      live.events[key] = { n: (had ? live.events[key].n : 0) + 1, at: now };
       return { ok: true, live: true, config: false };
     }
     if (cmd.cmd === "clock") {
       if (!live.clocks) live.clocks = {};
-      var clock = Object.prototype.hasOwnProperty.call(live.clocks, cmd.name) ? live.clocks[cmd.name] : null;
+      var clock = Object.prototype.hasOwnProperty.call(live.clocks, key) ? live.clocks[key] : null;
       if (cmd.action === "config" || !clock) {
         if (!clock && count(live.clocks) >= MAX_CLOCKS) return { ok: false, error: "too many clocks" };
         var dir = cmd.dir === -1 || cmd.dir === "down" ? -1 : 1;
         var limit = cmd.limitMs === undefined || cmd.limitMs === null ? null : cmd.limitMs;
         if (limit !== null && (typeof limit !== "number" || !isFinite(limit) || limit < 0 || limit > 86400000)) return { ok: false, error: "limitMs must be 0..86400000" };
         var start = dir < 0 && limit !== null ? limit : 0;
-        if (cmd.action === "config" || cmd.dir !== undefined || cmd.limitMs !== undefined) { live.clocks[cmd.name] = freshClock(dir, limit, start); clock = live.clocks[cmd.name]; }
-        else { live.clocks[cmd.name] = freshClock(1, null, 0); clock = live.clocks[cmd.name]; }
+        if (cmd.action === "config" || cmd.dir !== undefined || cmd.limitMs !== undefined) { live.clocks[key] = freshClock(dir, limit, start); clock = live.clocks[key]; }
+        else { live.clocks[key] = freshClock(1, null, 0); clock = live.clocks[key]; }
         if (cmd.action === "config") return { ok: true, live: true, config: false };
       }
       var next = clockCommand(clock, { cmd: cmd.action, ms: cmd.ms }, now);
       if (!next) return { ok: false, error: "clock action must be start, stop, set (ms), reset or config" };
-      live.clocks[cmd.name] = next;
+      live.clocks[key] = next;
       return { ok: true, live: true, config: false };
     }
     return { ok: false, error: "unknown command" };
@@ -309,6 +325,6 @@
     PROPS: PROPS, MAX_TRACKS: MAX_TRACKS, MAX_KEYS: MAX_KEYS, MAX_DURATION_MS: MAX_DURATION_MS,
     ease: ease, sampleTrack: sampleTrack, sampleAnimation: sampleAnimation, playhead: playhead, cssOf: cssOf, validateAnimation: validateAnimation,
     clockValue: clockValue, clockEndsAt: clockEndsAt, freshClock: freshClock, clockCommand: clockCommand, formatClock: formatClock,
-    variablesIn: variablesIn, renderText: renderText, eventsFor: eventsFor, applyLiveCommand: applyLiveCommand
+    variablesIn: variablesIn, renderText: renderText, eventsFor: eventsFor, applyLiveCommand: applyLiveCommand, scopedView: scopedView, scopedName: scopedName, goodScope: goodScope
   };
 });

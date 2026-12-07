@@ -237,17 +237,38 @@ export function createOverlays({ db, save, historyDir = null }) {
 
   /** The buttons that the animations of a layer add to the control: one block per animation, each control with the variable or clock it drives. */
   function widgetsOf(layer) {
-    const seen = new Set();
+    // One block per USE of an animation (a zone of the layer), not per animation: two scoreboards of the same design are two panels with scores of their own.
+    const uses = layer.zones.filter((z) => z.role === "animation").map((z) => ({ zone: z, content: animationOf(layer, z) })).filter((u) => u.content);
     const out = [];
-    const add = (content) => {
-      if (content?.type !== "animation" || seen.has(content.animationId)) return;
-      seen.add(content.animationId);
+    for (const { zone, content } of uses) {
       const a = db.animations.find((x) => x.id === content.animationId);
-      if (a && (a.controls.length || a.params.length)) out.push({ animationId: a.id, name: a.name, controls: a.controls, params: a.params, clocks: a.clocks ?? [], vars: a.vars ?? {}, panel: a.panel ?? null, uses: layer.zones.filter((z) => z.role === "animation" && animationOf(layer, z)?.animationId === a.id).map((z) => `${layer.id}:${z.id}`) });
-    };
-    for (const zone of layer.zones) add(zone.content);
-    for (const slide of layer.slides) for (const content of Object.values(slide.contents)) add(content);
+      if (!a || !(a.controls.length || a.params.length)) continue;
+      const scope = `${layer.id}:${zone.id}`;
+      const same = uses.filter((u) => u.content.animationId === a.id).length > 1;
+      out.push({ animationId: a.id, name: same ? `${a.name} · zona ${layer.zones.indexOf(zone) + 1}` : a.name, scope, controls: a.controls, params: a.params, clocks: a.clocks ?? [], vars: a.vars ?? {}, panel: a.panel ?? null, uses: [scope] });
+    }
     return out;
+  }
+
+  /** The uses ("<layer>:<zone>") of animations an overlay has: what a scoped command may point at. */
+  function useKeysOf(overlay) {
+    const keys = new Set();
+    for (const layer of overlay.layers) for (const zone of layer.zones) if (zone.role === "animation" && animationOf(layer, zone)) keys.add(`${layer.id}:${zone.id}`);
+    return keys;
+  }
+
+  /** Takes out the scoped variables, clocks and events of uses that no longer exist (a deleted layer or zone). */
+  function pruneScoped(overlay) {
+    const live = overlay.live;
+    if (!live) return;
+    const keys = useKeysOf(overlay);
+    for (const dict of [live.vars, live.clocks, live.events]) {
+      if (!dict) continue;
+      for (const k of Object.keys(dict)) {
+        const i = k.indexOf("|");
+        if (i > 0 && !keys.has(k.slice(0, i))) delete dict[k];
+      }
+    }
   }
 
   /** What the control page shows: the buttons (in their order, with the look they were given), the scenes, and the texts that can be edited live. */
@@ -364,7 +385,14 @@ export function createOverlays({ db, save, historyDir = null }) {
   }
 
   /** The starting value an animation of this overlay declares for a variable (a quarter starts at 1, a possession bar at 50), or undefined. */
-  function declaredStart(overlay, name) {
+  function declaredStart(overlay, name, scope) {
+    if (scope) {
+      const [layerId, zoneId] = [scope.slice(0, scope.indexOf(":")), scope.slice(scope.indexOf(":") + 1)];
+      const layer = overlay.layers.find((l) => l.id === layerId);
+      const zone = layer?.zones.find((z) => z.id === zoneId);
+      const a = zone && layer ? db.animations.find((x) => x.id === animationOf(layer, zone)?.animationId) : null;
+      return a && Object.hasOwn(a.vars ?? {}, name) ? a.vars[name] : undefined;
+    }
     for (const id of animationIdsOf(overlay)) {
       const a = db.animations.find((x) => x.id === id);
       if (a && Object.hasOwn(a.vars ?? {}, name)) return a.vars[name];
@@ -442,12 +470,14 @@ export function createOverlays({ db, save, historyDir = null }) {
     const live = overlay.live ?? {};
     // Only own properties: a name like "constructor" must never reach the snapshot (the command itself is refused later).
     if (cmd?.cmd === "var" && typeof cmd.name === "string") {
-      const had = Object.hasOwn(live.vars ?? {}, cmd.name);
-      return { label: cmd.name, kind: "var", name: cmd.name, had, value: had ? live.vars[cmd.name] : undefined };
+      const key = anim.scopedName(cmd.scope, cmd.name);
+      const had = Object.hasOwn(live.vars ?? {}, key);
+      return { label: cmd.name, kind: "var", name: key, had, value: had ? live.vars[key] : undefined };
     }
     if (cmd?.cmd === "clock" && typeof cmd.name === "string") {
-      const had = Object.hasOwn(live.clocks ?? {}, cmd.name);
-      return { label: cmd.name, kind: "clock", name: cmd.name, had, clock: had ? structuredClone(live.clocks[cmd.name]) : undefined };
+      const key = anim.scopedName(cmd.scope, cmd.name);
+      const had = Object.hasOwn(live.clocks ?? {}, key);
+      return { label: cmd.name, kind: "clock", name: key, had, clock: had ? structuredClone(live.clocks[key]) : undefined };
     }
     if (cmd?.cmd === "param" && typeof cmd.layerId === "string" && typeof cmd.zoneId === "string") {
       const key = `${cmd.layerId}:${cmd.zoneId}`;
@@ -479,12 +509,15 @@ export function createOverlays({ db, save, historyDir = null }) {
   async function apply(overlay, cmd) {
     if (!allowCommand(overlay)) return { ok: false, error: "too many commands, wait a moment" };
     // A "+1" on a variable nobody has touched starts from what the design shows (not from 0): the screen and the button must agree.
-    if (cmd?.cmd === "var" && typeof cmd.name === "string" && cmd.delta !== undefined && !Object.hasOwn(overlay.live?.vars ?? {}, cmd.name)) {
-      const start = declaredStart(overlay, cmd.name);
+    if (cmd?.scope !== undefined && cmd?.scope !== null && !(typeof cmd.scope === "string" && useKeysOf(overlay).has(cmd.scope))) return { ok: false, error: "unknown animation use" };
+    if (cmd?.cmd === "var" && typeof cmd.name === "string" && cmd.delta !== undefined && !Object.hasOwn(overlay.live?.vars ?? {}, anim.scopedName(cmd.scope, cmd.name))) {
+      // a scoreboard's first "+1" continues from the shared value it was showing (an overlay made before scores were per use), else from its declared start
+      const shared = cmd.scope && Object.hasOwn(overlay.live?.vars ?? {}, cmd.name) ? overlay.live.vars[cmd.name] : undefined;
+      const start = typeof shared === "number" ? shared : declaredStart(overlay, cmd.name, cmd.scope);
       if (typeof start === "number") {
         overlay.live ??= { layers: {}, scene: null };
         overlay.live.vars ??= {};
-        overlay.live.vars[cmd.name] = start;
+        overlay.live.vars[anim.scopedName(cmd.scope, cmd.name)] = start;
       }
     }
     core.ensureLive(overlay, Date.now());
@@ -549,15 +582,25 @@ export function createOverlays({ db, save, historyDir = null }) {
       return { cmd };
     }
     // Scores, clocks and events from outside (a script, a spreadsheet, a scoreboard device, Stream Deck): the same commands as the control's buttons.
+    // `?layer=<id|name>` (and `&zone=` when the layer has several animations) points at ONE scoreboard; without it the value is shared by all.
+    let scope;
+    if ((kind === "var" || kind === "clock" || kind === "event") && query.has("layer")) {
+      const r = pick(overlay.layers, query.get("layer"), "layer");
+      if (r.error) return { error: r.error };
+      const zones = r.found.zones.filter((z) => z.role === "animation" && animationOf(r.found, z));
+      const zone = query.has("zone") ? zones.find((z) => z.id === query.get("zone")) : zones.length === 1 ? zones[0] : undefined;
+      if (!zone) return { error: zones.length === 0 ? "that layer has no animation" : "that layer has several animations: add &zone=<id>" };
+      scope = `${r.found.id}:${zone.id}`;
+    }
     if (kind === "var" && name && segments.length === 2) {
       const delta = query.get("delta");
       const value = query.get("value");
       if ((delta === null) === (value === null)) return { error: "give either delta or value" };
-      if (delta !== null) return Number.isFinite(Number(delta)) && delta.trim() !== "" ? { cmd: { cmd: "var", name, delta: Number(delta), cid } } : { error: "delta must be a number" };
-      return { cmd: { cmd: "var", name, value: value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : value, cid } };
+      if (delta !== null) return Number.isFinite(Number(delta)) && delta.trim() !== "" ? { cmd: { cmd: "var", name, delta: Number(delta), scope, cid } } : { error: "delta must be a number" };
+      return { cmd: { cmd: "var", name, value: value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : value, scope, cid } };
     }
     if (kind === "clock" && name && action && segments.length === 3) {
-      const cmd = { cmd: "clock", name, action, cid };
+      const cmd = { cmd: "clock", name, action, scope, cid };
       if (action === "set") {
         const raw = query.get("seconds");
         const seconds = Number(raw);
@@ -572,7 +615,7 @@ export function createOverlays({ db, save, historyDir = null }) {
       }
       return { cmd };
     }
-    if (kind === "event" && name && segments.length === 2) return { cmd: { cmd: "event", name, cid } };
+    if (kind === "event" && name && segments.length === 2) return { cmd: { cmd: "event", name, scope, cid } };
     return { error: "use /do/layer/<layer>/<action>, /do/scene/<scene>, /do/var/<name>?delta=|value=, /do/clock/<name>/<start|stop|reset|set> or /do/event/<name>" };
   }
 
@@ -652,7 +695,7 @@ export function createOverlays({ db, save, historyDir = null }) {
     return overlay.layers.map((layer) => ({ layerId: layer.id, windows: core.timeline(layer, overlay.live.layers[layer.id], from, to) }));
   }
 
-  return { report, byKey, mediaIdsOf, sponsorIdsOf, animationIdsOf, teamIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
+  return { report, pruneScoped, byKey, mediaIdsOf, sponsorIdsOf, animationIdsOf, teamIdsOf, trigger, ensureLive: (overlay) => core.ensureLive(overlay, Date.now()), timeline, outputView, controlView, broadcast, broadcastChanged, command, accept, heartbeat, drop, closeAll: () => [...sockets.keys()].forEach((ws) => ws.terminate()),
     /** Stopping the server: close the sockets without recording them as outputs leaving, and wait for the history to be written. */
     shutdown: async () => {
       closing = true;

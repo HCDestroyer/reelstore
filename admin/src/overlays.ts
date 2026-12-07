@@ -122,21 +122,27 @@ export function triggerLinks(base: string, overlay: Pick<Overlay, "ctlKey" | "la
   });
   for (const scene of overlay.scenes) groups.push({ kind: "scene", id: scene.id, name: scene.name, links: [{ action: "scene", url: `${root}/scene/${ref(overlay.scenes, scene)}` }] });
   // With an animation in the overlay: the addresses a script or a scoreboard device uses to move scores, clocks and events (replace the capitals with the real name).
-  if (overlay.layers.some((l) => l.zones.some((z) => z.role === "animation"))) {
-    groups.push({
-      kind: "live",
-      id: "live",
-      name: "Marcador, relojes y eventos",
-      links: [
-        { action: "varAdd", url: `${root}/var/VARIABLE?delta=1` },
-        { action: "varSet", url: `${root}/var/VARIABLE?value=` },
-        { action: "clockStart", url: `${root}/clock/RELOJ/start` },
-        { action: "clockStop", url: `${root}/clock/RELOJ/stop` },
-        { action: "clockReset", url: `${root}/clock/RELOJ/reset` },
-        { action: "clockSet", url: `${root}/clock/RELOJ/set?seconds=0` },
-        { action: "event", url: `${root}/event/EVENTO` },
-      ],
-    });
+  const withAnimation = overlay.layers.filter((l) => l.zones.some((z) => z.role === "animation"));
+  const uses = withAnimation.flatMap((l) => l.zones.filter((z) => z.role === "animation").map((z) => ({ layer: l, zone: z })));
+  const liveLinks = (suffix: string, extra: string) => [
+    { action: "varAdd" as const, url: `${root}/var/VARIABLE?delta=1${extra}` },
+    { action: "varSet" as const, url: `${root}/var/VARIABLE?value=${extra}` },
+    { action: "clockStart" as const, url: `${root}/clock/RELOJ/start${suffix}` },
+    { action: "clockStop" as const, url: `${root}/clock/RELOJ/stop${suffix}` },
+    { action: "clockReset" as const, url: `${root}/clock/RELOJ/reset${suffix}` },
+    { action: "clockSet" as const, url: `${root}/clock/RELOJ/set?seconds=0${extra}` },
+    { action: "event" as const, url: `${root}/event/EVENTO${suffix}` },
+  ];
+  if (uses.length === 1) {
+    // one scoreboard: the plain addresses (they move that one, and any other use that has no value of its own)
+    groups.push({ kind: "live", id: "live", name: "Marcador, relojes y eventos", links: liveLinks("", "") });
+  } else if (uses.length > 1) {
+    // several: each one has addresses of its own (`?layer=`, and `&zone=` when a layer holds more than one), so one scoreboard never moves another
+    for (const { layer, zone } of uses) {
+      const several = layer.zones.filter((z) => z.role === "animation").length > 1;
+      const extra = `&layer=${ref(overlay.layers, layer)}${several ? `&zone=${encodeURIComponent(zone.id)}` : ""}`;
+      groups.push({ kind: "live", id: `live-${layer.id}-${zone.id}`, name: `Marcador, relojes y eventos · ${layer.name}${several ? ` (zona ${layer.zones.indexOf(zone) + 1})` : ""}`, links: liveLinks(`?${extra.slice(1)}`, extra) });
+    }
   }
   return groups;
 }

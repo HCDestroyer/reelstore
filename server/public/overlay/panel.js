@@ -57,9 +57,18 @@
     return names;
   }
   // The clock as the screen sees it: the live one, or the declared start before anyone touched it.
+  // a use's own value, else the shared one (what the output draws)
+  function own(dict, widget, name) {
+    if (!dict) return undefined;
+    var k = widget.scope + "|" + name;
+    if (Object.prototype.hasOwnProperty.call(dict, k)) return dict[k];
+    if (Object.prototype.hasOwnProperty.call(dict, name)) return dict[name];
+    return undefined;
+  }
   function clockOf(widget, name) {
     var v = cfg.view();
-    if (v.clocks && Object.prototype.hasOwnProperty.call(v.clocks, name)) return v.clocks[name];
+    var live = own(v.clocks, widget, name);
+    if (live !== undefined) return live;
     var d = declOf(widget, name);
     if (d && typeof d !== "string" && d.dir === "down") return A.freshClock(-1, d.limitMs, d.limitMs);
     var fromControl = null;
@@ -194,7 +203,7 @@
     var names = clockNames(widget);
     if (names.length) sections.push({ id: "clock", label: S.clock, build: function (body) { names.forEach(function (n) { buildClock(body, widget, n); }); } });
     var eventControls = widget.controls.filter(function (c) { return c.kind === "event"; });
-    if (eventControls.length) sections.push({ id: "events", label: S.events, build: function (body) { buildEvents(body, eventControls); } });
+    if (eventControls.length) sections.push({ id: "events", label: S.events, build: function (body) { buildEvents(body, widget, eventControls); } });
     if (widget.params.length) sections.push({ id: "settings", label: S.settings, build: function (body) { buildSettings(body, widget); } });
     if (!sections.length) sections.push({ id: "none", label: S.settings, build: function (body) { body.appendChild(el("p", "pnote", S.nothing)); } });
 
@@ -241,16 +250,16 @@
       var row = el("div", "prow");
       if (c.kind === "add") {
         var plus = el("button", "pbig", c.delta > 0 ? "+" + c.delta : String(c.delta));
-        plus.onclick = function () { cfg.send({ cmd: "var", name: c.var, delta: c.delta }); };
+        plus.onclick = function () { cfg.send({ cmd: "var", scope: widget.scope, name: c.var, delta: c.delta }); };
         var minus = el("button", "pminus", c.delta > 0 ? "−" + c.delta : "+" + (-c.delta));
-        minus.onclick = function () { cfg.send({ cmd: "var", name: c.var, delta: -c.delta }); };
+        minus.onclick = function () { cfg.send({ cmd: "var", scope: widget.scope, name: c.var, delta: -c.delta }); };
         row.appendChild(minus);
         row.appendChild(plus);
         if (c.delta > 0) dyn.scoreButtons.push(plus);
-        dyn.score.push({ el: value, name: c.var, start: widget.vars[c.var] });
+        dyn.score.push({ el: value, name: c.var, widget: widget, start: widget.vars[c.var] });
       } else {
         var set = el("button", "pbig", c.label);
-        set.onclick = function () { cfg.send({ cmd: "var", name: c.var, value: c.value }); };
+        set.onclick = function () { cfg.send({ cmd: "var", scope: widget.scope, name: c.var, value: c.value }); };
         row.appendChild(set);
         value.hidden = true;
         cell.querySelector(".plabel").hidden = true;
@@ -283,12 +292,12 @@
     var running = function () { return !!clockOf(widget, name).running; };
     go.onclick = function () {
       var c = clockOf(widget, name);
-      var live = cfg.view().clocks && Object.prototype.hasOwnProperty.call(cfg.view().clocks, name);
-      if (!live) cfg.send({ cmd: "clock", name: name, action: "config", dir: c.dir, limitMs: c.limitMs });
-      cfg.send({ cmd: "clock", name: name, action: running() ? "stop" : "start" });
+      var live = own(cfg.view().clocks, widget, name) !== undefined;
+      if (!live) cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "config", dir: c.dir, limitMs: c.limitMs });
+      cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: running() ? "stop" : "start" });
     };
     var reset = el("button", "", S.reset);
-    reset.onclick = function () { cfg.send({ cmd: "clock", name: name, action: "reset" }); };
+    reset.onclick = function () { cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "reset" }); };
     var r1 = el("div", "prow");
     r1.appendChild(go);
     r1.appendChild(reset);
@@ -306,7 +315,7 @@
       var c = clockOf(widget, name);
       var d = dir === undefined ? c.dir : dir;
       var l = limitMs === undefined ? c.limitMs : limitMs;
-      cfg.send({ cmd: "clock", name: name, action: "config", dir: d, limitMs: l });
+      cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "config", dir: d, limitMs: l });
     };
     [["up", 1, S.up], ["down", -1, S.down]].forEach(function (d) {
       var b = el("button", "pchip", d[2]);
@@ -336,11 +345,11 @@
           var current = clockOf(widget, name);
           var limit = per.keepLimit && current.limitMs ? current.limitMs : per.limitMin * 60000;
           var dir = per.dir === "down" ? -1 : 1;
-          cfg.send({ cmd: "clock", name: name, action: "config", dir: dir, limitMs: limit });
+          cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "config", dir: dir, limitMs: limit });
           var start = dir < 0 && !per.startMin ? limit : per.startMin * 60000;
-          if (start) cfg.send({ cmd: "clock", name: name, action: "set", ms: start });
+          if (start) cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "set", ms: start });
           // a number written as text ("3" for the third quarter) is sent as a number, so a "+1" button keeps working on it
-          if (per.var) cfg.send({ cmd: "var", name: per.var, value: /^\d{1,6}$/.test(per.text) ? Number(per.text) : per.text });
+          if (per.var) cfg.send({ cmd: "var", scope: widget.scope, name: per.var, value: /^\d{1,6}$/.test(per.text) ? Number(per.text) : per.text });
         };
         pc.appendChild(b);
       });
@@ -351,7 +360,7 @@
     var nudge = el("div", "pchips");
     [[S.subMin, -60000], [S.subSec, -10000], [S.addSec, 10000], [S.addMin, 60000]].forEach(function (n) {
       var b = el("button", "pchip", n[0]);
-      b.onclick = function () { cfg.send({ cmd: "clock", name: name, action: "add", ms: n[1] }); };
+      b.onclick = function () { cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "add", ms: n[1] }); };
       nudge.appendChild(b);
     });
     var extend = el("button", "pchip", S.extend);
@@ -361,9 +370,9 @@
       var value = A.clockValue(c, cfg.now());
       var was = !!c.running;
       var limit = (c.limitMs === null || c.limitMs === undefined ? Math.ceil(value / 60000) * 60000 : c.limitMs) + 60000;
-      cfg.send({ cmd: "clock", name: name, action: "config", dir: c.dir, limitMs: limit });
-      cfg.send({ cmd: "clock", name: name, action: "set", ms: c.dir < 0 ? value + 60000 : value });
-      if (was) cfg.send({ cmd: "clock", name: name, action: "start" });
+      cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "config", dir: c.dir, limitMs: limit });
+      cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "set", ms: c.dir < 0 ? value + 60000 : value });
+      if (was) cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "start" });
     };
     if (!shortClock) nudge.appendChild(extend);
     card.appendChild(nudge);
@@ -391,9 +400,9 @@
     okb.onclick = function () {
       var ms = parseDigits(digits).ms;
       var c = clockOf(widget, name);
-      var live = cfg.view().clocks && Object.prototype.hasOwnProperty.call(cfg.view().clocks, name);
-      if (!live) cfg.send({ cmd: "clock", name: name, action: "config", dir: c.dir, limitMs: c.limitMs });
-      cfg.send({ cmd: "clock", name: name, action: "set", ms: ms });
+      var live = own(cfg.view().clocks, widget, name) !== undefined;
+      if (!live) cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "config", dir: c.dir, limitMs: c.limitMs });
+      cfg.send({ cmd: "clock", scope: widget.scope, name: name, action: "set", ms: ms });
       digits = "";
       redraw();
     };
@@ -406,11 +415,11 @@
     dyn.clocks.push({ widget: widget, name: name, read: read, go: go, dirBtns: dirBtns, presets: presetBtns });
   }
 
-  function buildEvents(body, controls) {
+  function buildEvents(body, widget, controls) {
     var grid = el("div", "pgrid");
     controls.forEach(function (c) {
       var b = el("button", "pbig pevent", c.label);
-      b.onclick = function () { cfg.send({ cmd: "event", name: c.event }); };
+      b.onclick = function () { cfg.send({ cmd: "event", scope: widget.scope, name: c.event }); };
       grid.appendChild(b);
     });
     body.appendChild(grid);
@@ -526,7 +535,8 @@
     dyn.undo.disabled = !u.length;
     dyn.undo.textContent = u.length ? S.undo + " · " + u[u.length - 1] : S.undo;
     dyn.score.forEach(function (s) {
-      var val = v.vars && Object.prototype.hasOwnProperty.call(v.vars, s.name) ? v.vars[s.name] : s.start === undefined ? 0 : s.start;
+      var shown0 = own(v.vars, s.widget, s.name);
+      var val = shown0 !== undefined ? shown0 : s.start === undefined ? 0 : s.start;
       var t = String(val);
       if (s.el.textContent !== t) s.el.textContent = t;
     });

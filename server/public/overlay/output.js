@@ -253,8 +253,12 @@
   }
 
   /** Puts the content of slide `idx` in the zones (hidden or not): images, videos (loaded, paused) and texts. */
-  function animProvider() {
-    return { vars: view.vars || {}, clocks: view.clocks || {}, events: view.events || {}, now: serverNow() };
+  // Each use of an animation (this layer's zone) sees the variables, clocks and events of its own, over the shared ones: two scoreboards never share a score.
+  function animProviderFor(scope) {
+    return function () {
+      var A = window.OverlayAnim;
+      return { vars: A.scopedView(view.vars || {}, scope), clocks: A.scopedView(view.clocks || {}, scope), events: A.scopedView(view.events || {}, scope), now: serverNow() };
+    };
   }
 
   function destroyAnims(rt) {
@@ -276,7 +280,7 @@
       var content = slide.contents[zone.id];
       if (!content) continue;
       if (content.type === "animation") {
-        if (window.AnimDraw && window.OverlayAnim) rt.anims.push(window.AnimDraw.mount(el, content, zone, animProvider));
+        if (window.AnimDraw && window.OverlayAnim) rt.anims.push(window.AnimDraw.mount(el, content, zone, animProviderFor(rt.def.id + ":" + zone.id)));
       } else if (content.type === "text") {
         // A text may carry {{variables}} and {{clock}}: the tick keeps it up to date. Always textContent, never innerHTML.
         if (content.text.indexOf("{{") >= 0 && window.OverlayAnim) {

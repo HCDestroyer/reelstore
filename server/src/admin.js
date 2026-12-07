@@ -881,6 +881,7 @@ export function createAdmin({ pairing, db, auth, commit, overlays, converter, so
         const kept = { ...(body?.controlOrder === undefined && overlay.controlOrder ? { controlOrder: overlay.controlOrder } : {}), ...(body?.controlTeams === undefined && overlay.controlTeams ? { controlTeams: overlay.controlTeams } : {}) };
         Object.assign(overlay, fields, kept, { groupIds, rev: (overlay.rev ?? 0) + 1 });
         overlays.ensureLive(overlay); // new layers get a live state, removed ones lose it
+        overlays.pruneScoped(overlay); // and so do the scores and clocks of a removed animation zone
         await commit();
         return sendJson(res, 200, overlayView(actor, overlay));
       }

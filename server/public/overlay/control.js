@@ -598,14 +598,14 @@
           if (c.kind === "add") {
             var val = el("span", "wval", "");
             b.appendChild(val);
-            readouts.push({ el: val, name: c.var });
+            readouts.push({ el: val, name: c.var, scope: widget.scope });
           }
           b.onclick = function () {
-            if (c.kind === "add") send({ cmd: "var", name: c.var, delta: c.delta });
-            else if (c.kind === "set") send({ cmd: "var", name: c.var, value: c.value });
-            else if (c.kind === "event") send({ cmd: "event", name: c.event });
+            if (c.kind === "add") send({ cmd: "var", scope: widget.scope, name: c.var, delta: c.delta });
+            else if (c.kind === "set") send({ cmd: "var", scope: widget.scope, name: c.var, value: c.value });
+            else if (c.kind === "event") send({ cmd: "event", scope: widget.scope, name: c.event });
             else {
-              var clockCmd = { cmd: "clock", name: c.clock, action: c.action };
+              var clockCmd = { cmd: "clock", scope: widget.scope, name: c.clock, action: c.action };
               if (c.dir) { clockCmd.dir = c.dir === "down" ? -1 : 1; clockCmd.limitMs = c.limitMs; }
               send(clockCmd);
             }
@@ -745,7 +745,9 @@
     ui.card.classList.toggle("live", onAir);
     ui.card.classList.toggle("off", !onAir && cls !== "chip wait");
     if (ui.readouts) for (var ri = 0; ri < ui.readouts.length; ri++) {
-      var current = view.vars && Object.prototype.hasOwnProperty.call(view.vars, ui.readouts[ri].name) ? view.vars[ui.readouts[ri].name] : 0;
+      var ro = ui.readouts[ri];
+      var scopedKey = ro.scope + "|" + ro.name;
+      var current = view.vars && Object.prototype.hasOwnProperty.call(view.vars, scopedKey) ? view.vars[scopedKey] : view.vars && Object.prototype.hasOwnProperty.call(view.vars, ro.name) ? view.vars[ro.name] : 0;
       if (ui.readouts[ri].el.textContent !== String(current)) ui.readouts[ri].el.textContent = String(current);
     }
     layer.texts.forEach(function (t) {

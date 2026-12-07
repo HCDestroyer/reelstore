@@ -143,7 +143,7 @@ async function main() {
   await game.locator(".pchip", { hasText: "10 min" }).click();
   await game.locator(".pperiod", { hasText: "C3" }).click();
   check(await until(async () => (await game.locator(".pread").textContent()) === "10:00"), "choosing 10 min first makes C3 a 10-minute quarter");
-  check(await until(async () => (await (await fetch(`${base}/c/${bo.ctlKey}/state`)).json()).vars.periodo === 3), "and writes the quarter number as a number");
+  check(await until(async () => (await (await fetch(`${base}/c/${bo.ctlKey}/state`)).json()).vars["sb:z|periodo"] === 3), "and writes the quarter number as a number");
   check(!(await bp.locator(".pclock").nth(1).textContent()).includes("Duración") && !(await bp.locator(".pclock").nth(1).textContent()).includes("Ampliar"), "the 24 s clock offers no minute presets nor added time");
   check(bp.errors.length === 0, "no page errors on the basketball panel");
 
@@ -168,6 +168,30 @@ async function main() {
   await until(() => ep.locator(".zone.animation").count().then((n) => n === 1));
   const einfo = await ep.evaluate(() => { const z = document.querySelector(".zone.animation").getBoundingClientRect(); const st = document.getElementById("stage").getBoundingClientRect(); return { out: Math.round(st.left - z.left), clip: getComputedStyle(document.getElementById("stage")).overflow }; });
   check(einfo.out > 200 && einfo.clip === "hidden", `it is drawn ${einfo.out}px past the left edge and the stage cuts it (${einfo.clip})`);
+
+  // ---------------------------------------------------------------------------------------- two scoreboards: each one has its own score
+  const two = await api("overlays", "POST", {
+    name: "Dos marcadores",
+    layers: ["A", "B"].map((n) => ({ id: n, name: `Marcador ${n}`, format: "custom", zones: [{ id: "z", role: "animation", x: 5, y: n === "A" ? 5 : 40, w: 60, h: 16, content: { type: "animation", animationId: anim.id, params: {} } }], slides: [slide], timing: { mode: "always", delayMs: 0, everyMs: 60000, gapMs: 0 }, transition: { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } } })),
+  });
+  const tp = await open(`${base}/o/${two.outKey}`, { width: 1280, height: 720 });
+  await until(() => tp.locator(".zone.animation").count().then((n) => n === 2));
+  const scores = () => tp.evaluate(() => [...document.querySelectorAll(".zone.animation")].map((z) => [...z.children].map((c) => c.textContent).find((t) => /^\d$/.test(t.trim())) ?? ""));
+  const tc = await open(`${base}/c/${two.ctlKey}`, { width: 390, height: 844 });
+  await until(() => tc.locator("[data-panel]").count().then((n) => n === 2));
+  await tc.locator('[data-panel="A"]').click();
+  await tc.locator(".pscore").first().locator(".pbig").click();
+  await tc.locator(".pscore").first().locator(".pbig").click();
+  check(await until(async () => (await tc.locator(".pvalue").first().textContent()) === "2"), "the first scoreboard's panel shows 2");
+  await tc.keyboard.press("Escape");
+  await tc.locator('[data-panel="B"]').click();
+  check((await tc.locator(".pvalue").first().textContent()) === "0", "the second scoreboard's panel still reads 0");
+  await tc.locator(".pscore").nth(1).locator(".pbig").click();
+  check(await until(async () => { const s = await scores(); return s.some((x) => x === "2") && s.some((x) => x === "0") ; }), `on screen one scoreboard reads 2 and the other 0 (${JSON.stringify(await scores())})`);
+  await tc.locator('[data-tab="clock"]').click();
+  await tc.locator(".pgo").click();
+  const live2 = await (await fetch(`${base}/c/${two.ctlKey}/state`)).json();
+  check(live2.clocks["B:z|reloj"]?.running === true && live2.clocks["A:z|reloj"] === undefined, `only the second scoreboard's clock was started (${Object.keys(live2.clocks)})`);
 
   // ---------------------------------------------------------------------------------------- the scorer's link
   const scorer = await open(`${base}/m/${o.scoreKey}`, { width: 390, height: 844 });
