@@ -156,6 +156,8 @@ function parseZone(raw, ctx, seen, label) {
   if (raw.role === "video") zone.canvas = raw.canvas === true;
   // Close the app's own player window (iPhone) when the video ends or is hidden: leave native full screen and, if it stays, reload the page.
   if (raw.role === "video") zone.closePlayer = raw.closePlayer === true;
+  // With sound: the sound can come from a separate <audio> that starts this many ms after the picture (when an app shows the picture late: the sound would be ahead).
+  if (raw.role === "video") zone.audioDelayMs = integer(raw.audioDelayMs ?? 0, `${label}.audioDelayMs`, 0, 5000);
   return zone;
 }
 

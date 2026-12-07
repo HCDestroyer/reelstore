@@ -249,6 +249,7 @@ export interface OverlayZone {
   sound?: boolean;
   canvas?: boolean;
   closePlayer?: boolean;
+  audioDelayMs?: number;
   role: ZoneRole;
   x: number;
   y: number;

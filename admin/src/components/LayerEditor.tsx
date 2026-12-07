@@ -353,6 +353,12 @@ export function LayerEditor({ layer, canvas, onChange, media, sponsors }: Props)
                 <p className="text-xs text-[var(--muted)]">{t.overlays.videoCanvasHelp}</p>
                 <Toggle label={t.overlays.videoSound} value={zone.sound === true} onChange={(sound) => setZone(zone.id, { sound })} />
                 <p className="text-xs text-[var(--muted)]">{t.overlays.videoSoundHelp}</p>
+                {zone.sound === true ? (
+                  <>
+                    <NumField label={t.overlays.videoAudioDelay} className="w-48" value={zone.audioDelayMs ?? 0} min={0} max={5000} step={100} onChange={(audioDelayMs) => setZone(zone.id, { audioDelayMs: Math.round(audioDelayMs) })} />
+                    <p className="text-xs text-[var(--muted)]">{t.overlays.videoAudioDelayHelp}</p>
+                  </>
+                ) : null}
               </div>
             ) : null}
 

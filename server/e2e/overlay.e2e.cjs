@@ -344,6 +344,17 @@ async function main() {
     check(await until(() => oncePage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.style.visibility !== "hidden" && v.currentTime > 0.1 && !v.ended; }), 8000), "shown again, it plays from the start and is visible again");
     await oncePage.context().close();
 
+    // The sound of a video can be late (an app that shows the picture behind the sound): the video is muted and a separate <audio> starts after the delay.
+    const dl = await api("overlays", "POST", { name: "Audio tarde", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: true, sound: true, audioDelayMs: 1500, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
+    const dlPage = await open(`${base}/o/${dl.outKey}`);
+    await until(() => dlPage.evaluate(() => !!document.querySelector(".layer")));
+    await control(dl, { cmd: "show", layerId: "spot" });
+    await until(() => dlPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return !!v && v.currentTime > 0.2; }), 8000);
+    const early = await dlPage.evaluate(() => { const v = document.querySelector(".zone.video video"); return { muted: v.muted, hasAudio: !!v._audio, started: v._audioStarted === true }; });
+    check(early.muted && early.hasAudio && !early.started, `with a delay the video is muted, a separate audio exists and has not started yet (${JSON.stringify(early)})`);
+    check(await until(() => dlPage.evaluate(() => document.querySelector(".zone.video video")._audioStarted === true), 4000), "and the audio starts after the delay");
+    await dlPage.context().close();
+
     // Closing the app's own player window (iPhone apps): the video says it is in native full screen (stubbed here), so when it ends the page asks to leave and reloads.
     const cp = await api("overlays", "POST", { name: "Cerrar ventana", layers: [layer("spot", "manual", [zone("v", "video", 0, 0, 100, 100, { loop: false, closePlayer: true, content: { type: "media", mediaId: clip.id } })], [slide("a", 0)], {}, fade(50))] });
     const cpPage = await open(`${base}/o/${cp.outKey}`);

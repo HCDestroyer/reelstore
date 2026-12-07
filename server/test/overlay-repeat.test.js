@@ -138,4 +138,8 @@ test("the model accepts repeat once|loop, leaves it out when absent, and keeps a
   assert.equal(parseOverlay(base({}, [video]), ctx).layers[0].zones[0].canvas, false, "and is not by default");
   assert.equal(parseOverlay(base({}, [{ ...video, closePlayer: true }]), ctx).layers[0].zones[0].closePlayer, true, "a video zone can close the app's own player window");
   assert.equal(parseOverlay(base({}, [video]), ctx).layers[0].zones[0].closePlayer, false);
+  assert.equal(parseOverlay(base({}, [{ ...video, audioDelayMs: 2000 }]), ctx).layers[0].zones[0].audioDelayMs, 2000, "the sound can be late");
+  assert.equal(parseOverlay(base({}, [video]), ctx).layers[0].zones[0].audioDelayMs, 0);
+  assert.throws(() => parseOverlay(base({}, [{ ...video, audioDelayMs: 9000 }]), ctx), /audioDelayMs/);
+  assert.throws(() => parseOverlay(base({}, [{ ...video, audioDelayMs: 1.5 }]), ctx), /audioDelayMs/);
 });

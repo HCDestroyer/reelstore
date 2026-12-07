@@ -295,6 +295,8 @@ export const t = {
     repeatAuto: { loop: "Se repite según su horario", once: "Solo una vez: aparece y no vuelve" },
     repeatHelpManual: "«Una sola vez» recorre sus elementos una vez y se quita sola. «En bucle» los repite sin parar hasta que tú la ocultes (por ejemplo un spot que debe seguir en pantalla).",
     repeatHelpAuto: "«Solo una vez» cuenta desde que enciendes la capa (o la reinicias) y después ya no vuelve a salir. Mostrar ahora sigue funcionando.",
+    videoAudioDelay: "Retraso del audio (ms)",
+    videoAudioDelayHelp: "Si en tu transmisión el sonido llega antes que la imagen, escribe aquí cuántos milisegundos (por ejemplo 2000 = 2 s). El sonido pasa a un reproductor aparte que empieza ese tiempo después. 0 = el sonido sale con el video.",
     videoClose: "Cerrar la ventana del reproductor al terminar (iPhone)",
     videoCloseHelp: "En algunas apps de iPhone (Camerafi Live) el video se abre en una ventana propia que el operador tendría que cerrar. Con esto, al acabar el video o al ocultarlo, la página intenta cerrarla y, si sigue abierta, se recarga sola (se nota un instante, sin perder lo que estaba en pantalla). En la vista previa del panel no recarga.",
     videoCanvas: "Dibujar el video en la página (para apps que lo abren en su propio reproductor)",

@@ -129,6 +129,50 @@
   }
 
   /**
+   * The sound of a video, late: an app that captures the page shows the picture behind the sound, so the sound is played by a separate <audio> that starts
+   * _delayMs after the picture (and again every time the video starts over). The video itself is muted. An <audio> does not open a player window.
+   */
+  function delayedAudio(video, url) {
+    var audio = document.createElement("audio");
+    audio.preload = "auto";
+    audio.src = url;
+    video._audio = audio;
+    var last = 0;
+    video.addEventListener("timeupdate", function () {
+      if (video.currentTime + 0.5 < last) scheduleAudio(video); // looped: the picture started over
+      last = video.currentTime;
+    });
+  }
+
+  function scheduleAudio(video) {
+    var audio = video._audio;
+    if (!audio) return;
+    clearTimeout(video._atimer);
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (e) {}
+    video._atimer = setTimeout(function () {
+      video._audioStarted = true;
+      try {
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) {}
+    }, video._delayMs);
+  }
+
+  function stopAudio(video) {
+    clearTimeout(video._atimer);
+    var audio = video._audio;
+    if (!audio) return;
+    try {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    } catch (e) {}
+  }
+
+  /**
    * Some iPhone apps (Camerafi Live) play every <video> in a native player window of their own. When a zone with closePlayer is done, ask that window
    * to close (WebKit's exit calls) and, if the video still says it is in full screen a moment later, reload the page: the output has no state of its own
    * (it recomputes from the server's clock), so it comes back where it was. Never in the panel's preview.
@@ -156,6 +200,7 @@
     var videos = rt.el.getElementsByTagName("video");
     for (var i = 0; i < videos.length; i++) {
       (function (v) {
+        stopAudio(v);
         closeNativePlayer(v, function () {
           try {
             v.pause();
@@ -191,7 +236,9 @@
         el.appendChild(img);
       } else if (content.type === "video") {
         var video = document.createElement("video");
-        video.muted = zone.sound !== true; // autoplay is only certain without sound; with sound, playVideos falls back to muted if the engine refuses
+        // With a delay the sound comes from a separate <audio> that starts later (see delayedAudio), so the video itself stays muted.
+        var delayMs = zone.sound === true && zone.audioDelayMs > 0 ? zone.audioDelayMs : 0;
+        video.muted = zone.sound !== true || delayMs > 0; // autoplay is only certain without sound; with sound, playVideos falls back to muted if the engine refuses
         video.setAttribute("playsinline", "");
         video.setAttribute("webkit-playsinline", "");
         video.setAttribute("disablepictureinpicture", "");
@@ -202,12 +249,14 @@
         // in some engines, so it is hidden and whatever is behind the overlay (the programme) shows through, until the element ends.
         video.loop = zone.loop === true;
         video._close = zone.closePlayer === true;
+        if (delayMs > 0) video._delayMs = delayMs;
         video.style.objectFit = zone.fit;
         video.onended = function () {
           if (video.loop) return;
           // Hidden and taken out of the page: some apps open a video in a player of their own and leave a black window when it ends. The next show draws it again.
           video.style.visibility = "hidden";
           rt.rendered = null;
+          stopAudio(video);
           closeNativePlayer(video, function () {
             try {
               video.pause();
@@ -220,6 +269,7 @@
         };
         video.src = content.url;
         el.appendChild(video);
+        if (delayMs > 0) delayedAudio(video, content.url);
         if (zone.canvas === true) video._canvas = drawOnCanvas(rt, el, video, zone.fit);
       }
     }
@@ -326,6 +376,7 @@
         if (videos[i].currentTime > 0.05) videos[i].currentTime = 0; // seeking a video that is already at the start makes some engines stall
         var p = videos[i].play();
         if (p && p.catch) p.catch(retryMuted(videos[i]));
+        if (videos[i]._audio) scheduleAudio(videos[i]);
       } catch (e) {}
     }
   }
