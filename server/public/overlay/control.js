@@ -65,6 +65,7 @@
     showHidden: "Mostrar botones ocultos",
     hideHidden: "Volver a ocultarlos",
     elements: "Elementos: toca uno para sacarlo ahora",
+    panel: "Panel",
     hiddenTag: "oculto",
     nothingOn: "Nada en pantalla",
     onNow: "En pantalla: ",
@@ -272,7 +273,7 @@
       parts.push("l:" + l.id + ":" + l.name + ":" + l.format + ":" + l.mode + ":" + padKey(l.pad) + ":" + l.slides.map(function (x) { return x.label; }).join("/"));
       for (var t = 0; t < l.texts.length; t++) parts.push("t:" + l.texts[t].zoneId);
       var ws = l.widgets || [];
-      for (var w = 0; w < ws.length; w++) parts.push("w:" + ws[w].animationId + ":" + ws[w].controls.map(function (c) { return c.id + c.label; }).join("/"));
+      for (var w = 0; w < ws.length; w++) parts.push("w:" + ws[w].animationId + ":" + ws[w].controls.map(function (c) { return c.id + c.label; }).join("/") + ":" + ws[w].params.map(function (p) { return p.id + p.label; }).join("/"));
     }
     parts.push(showHidden ? "H" : "");
     return parts.join("|");
@@ -518,6 +519,15 @@
         send(main.dataset.act === "hide" ? { cmd: "hide", layerId: layer.id } : { cmd: "show", layerId: layer.id });
       };
       card.appendChild(main);
+      // A layer whose animation brings controls (a scoreboard) gets its own panel, one tap from the pad.
+      (layer.widgets || []).forEach(function (widget, wi) {
+        var pb = el("button", "panelbtn", T.panel + " ▸");
+        pb.type = "button";
+        pb.setAttribute("data-panel", layer.id);
+        pb.setAttribute("aria-label", T.panel + ": " + widget.name);
+        pb.onclick = function () { window.ControlPanel.open(layer.id, wi); };
+        card.appendChild(pb);
+      });
 
       // What is used less often waits in the sheet behind the dots: the schedule switch, next, restart, the elements, the live texts and the look of the button.
       var extra = sheetOf(shownName);
@@ -760,6 +770,7 @@
     var pauseBtn = $("pauseAll");
     pauseBtn.hidden = auto.length === 0;
     if (!pauseTimer) pauseBtn.textContent = allPaused(auto) ? T.resume : T.pause;
+    if (window.ControlPanel) window.ControlPanel.refresh();
   }
 
   function autoLayers() {
@@ -1009,4 +1020,5 @@
   setInterval(watchdog, 4000 * SCALE);
   connect();
   pull();
+  if (window.ControlPanel) window.ControlPanel.init({ send: function (cmd, done) { send(cmd, done); }, view: function () { return view; }, now: serverNow });
 })();

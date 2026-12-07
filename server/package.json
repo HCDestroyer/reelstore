@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test \"test/*.test.js\"",
-    "e2e": "node e2e/overlay.e2e.cjs && node e2e/control-network.e2e.cjs"
+    "e2e": "node e2e/overlay.e2e.cjs && node e2e/control-network.e2e.cjs && node e2e/panel.e2e.cjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

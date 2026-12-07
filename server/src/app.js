@@ -485,7 +485,7 @@ export async function createApp({
     throw new HttpError(404, "not found");
   }
 
-  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "anim.js": ["overlay-anim.cjs", "src"], "anim-draw.js": ["anim-draw.js", "public"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"], "preview.html": ["output.html", "public"], "theme.js": ["theme.js", "public"], "alpha-test.webm": ["alpha-test.webm", "public"], "alpha-test.png": ["alpha-test.png", "public"], "logo-symbol-small.svg": ["logo-symbol-small.svg", "public"], "favicon.svg": ["favicon.svg", "public"] };
+  const OVERLAY_ASSETS = { "core.js": ["overlay-core.cjs", "src"], "anim.js": ["overlay-anim.cjs", "src"], "anim-draw.js": ["anim-draw.js", "public"], "output.js": ["output.js", "public"], "control.js": ["control.js", "public"], "panel.js": ["panel.js", "public"], "overlay.css": ["overlay.css", "public"], "tokens.css": ["tokens.css", "public"], "check.html": ["check.html", "public"], "preview.html": ["output.html", "public"], "theme.js": ["theme.js", "public"], "alpha-test.webm": ["alpha-test.webm", "public"], "alpha-test.png": ["alpha-test.png", "public"], "logo-symbol-small.svg": ["logo-symbol-small.svg", "public"], "favicon.svg": ["favicon.svg", "public"] };
 
   async function serveOverlayAsset(res, name) {
     const entry = OVERLAY_ASSETS[name];
