@@ -182,6 +182,31 @@ ninguna playlist.
 - Al arrancar sin red, la pantalla muestra su contenido guardado, nunca una transmisión prioritaria.
 - Por ahora no hay horarios (p. ej. «de 9 a 11»): se activa y desactiva a mano o por la señal de la fuente.
 
+### Overlays y animaciones (gráficos para OBS, Camerafi Live, Prism Live, Switcher Studio…)
+
+Un **overlay** es una página con fondo transparente que tu app de transmisión carga como «fuente de navegador». Cada overlay tiene
+dos enlaces secretos: el de **salida** (`/o/…`, solo lee: es el que pegas en la app) y el de **control** (`/c/…`, manda comandos desde el
+teléfono, sin cuenta). Se diseña en **Overlays** (capas, zonas, horarios) y se maneja en vivo desde la página de control.
+
+Las **animaciones** (menú *Contenido → Animaciones*) son gráficos animados que se **eligen** en la zona de un overlay, como una foto o un video:
+
+- **Galería**: más de 60 diseños listos. Marcadores (fútbol, baloncesto, tenis y voleibol, tanda de penales, medio tiempo, tabla…), avisos de
+  partido (gol, tarjetas, cambio, VAR…), tercios inferiores (nombres, cargos, última hora, cita, y para eventos: moda, desfiles, exposiciones, conciertos,
+  inauguraciones, actividades públicas), alineaciones, pantallas de espera, de carga y salvapantallas, contadores y logos. «Usar» copia el diseño a
+  *Mis animaciones*, donde es tuyo.
+- **En el overlay**: en una zona de tipo *Animación* eliges una y rellenas **Ajustes de este uso** (nombres, colores, imágenes, el equipo). Esos
+  ajustes se guardan con el overlay y no cambian la animación original. La vista previa del diseñador la dibuja antes de guardar.
+- **En el control**: la animación añade sus propios botones (+1 gol, iniciar reloj, un aviso…). El marcador y el reloj los lleva el servidor, así que
+  todas las salidas coinciden.
+- **Equipos** (menú *Contenido → Equipos*): nombre, escudo, colores y jugadores (se puede pegar una lista: «9 Ana Ruiz, Delantera»). Un marcador se llena
+  eligiendo el equipo; las alineaciones usan sus jugadores.
+- **Crear o editar** (*Nueva en blanco* o *Editar*): elementos (recuadro, texto, imagen), un movimiento ya hecho por elemento (entrar desde un lado, rebote,
+  pulso…), eventos, parámetros, reglas («si sube el marcador → gol») y botones del control, con vista previa en vivo. No hay línea de tiempo con puntos
+  clave arrastrables todavía.
+- **Teléfonos justos de potencia**: el enlace de salida para Camerafi (`?para=camerafi`, o `?ligero=1`) dibuja unas 12 imágenes por segundo en vez de 60.
+  Cada animación dice si es ligera, media o pesada.
+- Todo tiene dueño y se comparte por grupos igual que los archivos. Un overlay solo usa animaciones, equipos e imágenes que su editor puede ver.
+
 ### Usuarios, grupos y quién ve qué
 
 - Los **administradores** ven y gestionan todo, y crean usuarios y grupos. Siempre hay al menos uno activo.
@@ -361,7 +386,7 @@ actualiza *Android System WebView* desde Play Store o dime la versión.
   fuentes RTMP, SRT y HLS convertidas por el servidor (los segmentos resultantes se decodifican), una HLS directa y una RTMP
   reproducidas en un navegador, una cámara caída saltada sin frenar el bucle, y el salvapantallas cuando es lo único que hay. La transmisión prioritaria se probó con servidor, ffmpeg y navegador reales: toma
   la pantalla, la devuelve, «solo en vivo» según la señal de la fuente, caída que vuelve a la playlist, y una pantalla que la rechaza.
-- **No verificado**: las transmisiones en un Android real (en navegador sí; el reproductor del WebView usa hls.js, que necesita
+- **No verificado**: los overlays y las animaciones solo se probaron en Chromium (con capturas de pantalla y con el servidor real); no se han visto en OBS, Camerafi Live, Prism Live ni Switcher Studio, ni en un iPhone; las animaciones se probaron con medidas y capturas, no con una transmisión real. Las transmisiones en un Android real (en navegador sí; el reproductor del WebView usa hls.js, que necesita
   MSE, presente en el WebView de Chrome) ni con cámaras reales concretas (los códecs de cada marca pueden dar sorpresas, por eso
   existe «Recodificar»); el APK en un dispositivo real, y en particular el **inicio automático y el permiso de superposición**
   (el código Java solo lo compila GitHub Actions; no se probó reiniciando un equipo); y el instalador bajo systemd (se probó en

@@ -15,6 +15,10 @@
   var FONTS = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, Consolas, monospace" };
   var live = [];
   var raf = null;
+  // Light mode (the link says `?para=camerafi` or `?ligero=1`): a phone that decodes, draws and broadcasts at once gets about 12 pictures a second
+  // instead of 60, which is plenty for a graphic and a third of the work.
+  var LIGHT = /[?&](para=camerafi|ligero=1)(&|$)/.test(location.search);
+  var stats = { frames: 0, light: LIGHT };
 
   function now() { return Date.now(); }
 
@@ -22,10 +26,11 @@
     if (raf !== null || !live.length) return;
     var run = function () {
       raf = null;
+      stats.frames++;
       for (var i = 0; i < live.length; i++) live[i].frame();
-      if (live.length) raf = window.requestAnimationFrame ? window.requestAnimationFrame(run) : setTimeout(run, 40);
+      if (live.length) raf = LIGHT || !window.requestAnimationFrame ? setTimeout(run, LIGHT ? 83 : 40) : window.requestAnimationFrame(run);
     };
-    raf = window.requestAnimationFrame ? window.requestAnimationFrame(run) : setTimeout(run, 40);
+    raf = LIGHT || !window.requestAnimationFrame ? setTimeout(run, LIGHT ? 83 : 40) : window.requestAnimationFrame(run);
   }
 
   function mount(zoneEl, content, zone, provider) {
@@ -198,5 +203,5 @@
     return inst;
   }
 
-  window.AnimDraw = { mount: mount };
+  window.AnimDraw = { mount: mount, stats: stats };
 })();

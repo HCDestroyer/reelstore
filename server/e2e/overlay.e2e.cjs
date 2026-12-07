@@ -580,6 +580,19 @@ async function main() {
   const ovp = await api("overlays", "POST", { name: "Foto", layers: [layer("p", "always", [zone("z", "animation", 5, 5, 20, 20, { content: { type: "animation", animationId: pic9.id, params: { foto: logo.id } } })], [slide("a", 5000)], {}, { in: { type: "none", durationMs: 0 }, out: { type: "none", durationMs: 0 } })] });
   const pp = await open(`${base}/o/${ovp.outKey}`);
   check(await until(() => pp.evaluate(() => { const i = document.querySelector(".zone.animation img"); return !!i && i.complete && i.naturalWidth > 0; })), "an image parameter draws the chosen picture, loaded through the overlay's link");
+  // light mode: the link for Camerafi draws far fewer pictures a second than a normal one
+  const framesIn = async (url) => {
+    const pg2 = await open(url);
+    await until(() => pg2.evaluate(() => document.querySelectorAll(".zone.animation > div").length === 7));
+    const a = await pg2.evaluate(() => window.AnimDraw.stats.frames);
+    await sleep(1500);
+    const b = await pg2.evaluate(() => window.AnimDraw.stats.frames);
+    return { fps: (b - a) / 1.5, light: await pg2.evaluate(() => window.AnimDraw.stats.light) };
+  };
+  const normal = await framesIn(`${base}/o/${o9.outKey}`);
+  const light = await framesIn(`${base}/o/${o9.outKey}?para=camerafi`);
+  check(!normal.light && light.light, "the link for Camerafi switches the animations to light mode");
+  check(light.fps <= 16 && normal.fps >= 2 * light.fps, `light mode draws far fewer pictures a second (${Math.round(light.fps)} against ${Math.round(normal.fps)})`);
   // the buttons of the animation, in the control page (what an operator taps)
   const ctl9 = await open(`${base}/c/${o9.ctlKey}`, { width: 390, height: 800 });
   await ctl9.locator(".layer").first().locator(".more").click();
