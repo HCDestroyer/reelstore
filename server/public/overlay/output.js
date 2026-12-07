@@ -134,7 +134,8 @@
    */
   function delayedAudio(video, url) {
     var audio = document.createElement("audio");
-    audio.preload = "auto";
+    // Not loaded until shortly before it starts: the same file is already being downloaded for the picture, and two downloads at once make a phone stutter.
+    audio.preload = "none";
     audio.src = url;
     video._audio = audio;
     var last = 0;
@@ -148,10 +149,17 @@
     var audio = video._audio;
     if (!audio) return;
     clearTimeout(video._atimer);
+    clearTimeout(video._ltimer);
     try {
       audio.pause();
       audio.currentTime = 0;
     } catch (e) {}
+    var lead = Math.max(0, video._delayMs - 1500);
+    video._ltimer = setTimeout(function () {
+      try {
+        audio.load();
+      } catch (e) {}
+    }, lead);
     video._atimer = setTimeout(function () {
       video._audioStarted = true;
       try {
@@ -163,6 +171,7 @@
 
   function stopAudio(video) {
     clearTimeout(video._atimer);
+    clearTimeout(video._ltimer);
     var audio = video._audio;
     if (!audio) return;
     try {
@@ -322,12 +331,19 @@
     video.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none";
     zoneEl.insertBefore(canvas, video);
     var ctx = canvas.getContext("2d");
+    // Light on purpose: a phone that captures the page (Camerafi shows it at 360p or 720p) cannot use more, and a heavy canvas makes the video stutter.
+    // At most ~25 pictures a second, only when the video has a new one, and never wider than 960 px.
+    var lastTime = -1;
+    var lastDraw = 0;
     function frame() {
       if (!canvas.parentNode) return; // the zone was emptied: stop
+      var now = Date.now();
       var w = zoneEl.clientWidth;
       var h = zoneEl.clientHeight;
-      if (w > 0 && h > 0 && rt.el.style.visibility !== "hidden" && video.readyState >= 2 && video.videoWidth > 0) {
-        var scale = Math.min(window.devicePixelRatio || 1, 2);
+      if (w > 0 && h > 0 && rt.el.style.visibility !== "hidden" && video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== lastTime && now - lastDraw >= 38) {
+        lastTime = video.currentTime;
+        lastDraw = now;
+        var scale = Math.min(1, 960 / w);
         var cw = Math.round(w * scale);
         var ch = Math.round(h * scale);
         if (canvas.width !== cw || canvas.height !== ch) {
@@ -337,7 +353,7 @@
         var k = fit === "cover" ? Math.max(cw / video.videoWidth, ch / video.videoHeight) : Math.min(cw / video.videoWidth, ch / video.videoHeight);
         var dw = Math.round(video.videoWidth * k);
         var dh = Math.round(video.videoHeight * k);
-        ctx.clearRect(0, 0, cw, ch);
+        if (dw < cw || dh < ch) ctx.clearRect(0, 0, cw, ch); // bars around a picture that does not fill the zone
         ctx.drawImage(video, Math.round((cw - dw) / 2), Math.round((ch - dh) / 2), dw, dh);
       }
       requestAnimationFrame(frame);
