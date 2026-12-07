@@ -112,22 +112,22 @@ function Body({ state, team, media, groups, onSaved }: Props) {
             </div>
             {draft.players.length === 0 ? <p className="text-sm text-[var(--muted)]">{t.teams.noPlayers}</p> : null}
             {draft.players.map((p, i) => (
-              <div key={p.id ?? `new-${i}`} className="grid grid-cols-[4.5rem_1fr_auto] items-end gap-2 sm:grid-cols-[4.5rem_1fr_10rem_auto]" data-player={i}>
-                <TextField value={String(p.number)} onChange={(v) => set({ players: draft.players.map((x, k) => (k === i ? { ...x, number: Math.max(0, Math.min(999, Number.parseInt(v, 10) || 0)) } : x)) })}>
+              <div key={p.id ?? `new-${i}`} className="flex min-w-0 flex-wrap items-end gap-2" data-player={i}>
+                <TextField className="w-16 shrink-0" value={String(p.number)} onChange={(v) => set({ players: draft.players.map((x, k) => (k === i ? { ...x, number: Math.max(0, Math.min(999, Number.parseInt(v, 10) || 0)) } : x)) })}>
                   <Label className="text-xs">{t.teams.playerNumber}</Label>
                   <Input inputMode="numeric" className="tabular" />
                 </TextField>
-                <TextField value={p.name} onChange={(name) => set({ players: draft.players.map((x, k) => (k === i ? { ...x, name } : x)) })}>
+                <TextField className="min-w-0 flex-1" value={p.name} onChange={(name) => set({ players: draft.players.map((x, k) => (k === i ? { ...x, name } : x)) })}>
                   <Label className="text-xs">{t.teams.playerName}</Label>
                   <Input maxLength={80} />
                 </TextField>
-                <TextField className="col-span-2 sm:col-span-1 sm:col-start-3" value={p.position} onChange={(position) => set({ players: draft.players.map((x, k) => (k === i ? { ...x, position } : x)) })}>
+                <Button className="sm:order-2" size="sm" variant="danger-soft" isIconOnly aria-label={`${t.teams.removePlayer}: ${p.name || p.number}`} onPress={() => set({ players: draft.players.filter((_, k) => k !== i) })}>
+                  <Trash2 size={16} aria-hidden />
+                </Button>
+                <TextField className="order-1 w-full sm:w-40 sm:order-1" value={p.position} onChange={(position) => set({ players: draft.players.map((x, k) => (k === i ? { ...x, position } : x)) })}>
                   <Label className="text-xs">{t.teams.playerPosition}</Label>
                   <Input maxLength={20} />
                 </TextField>
-                <Button size="sm" variant="danger-soft" isIconOnly aria-label={`${t.teams.removePlayer}: ${p.name || p.number}`} onPress={() => set({ players: draft.players.filter((_, k) => k !== i) })}>
-                  <Trash2 size={16} aria-hidden />
-                </Button>
               </div>
             ))}
             <div>

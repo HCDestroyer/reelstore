@@ -54,10 +54,15 @@ export function AnimationsPage() {
   const shown = useMemo(() => filterAnimations<AnimationBody>(tab === "gallery" ? galleryList : mineList, category, query), [tab, galleryList, mineList, category, query]);
   const counts = useMemo(() => categoryCounts(tab === "gallery" ? galleryList : mineList), [tab, galleryList, mineList]);
 
-  const use = async (g: GalleryAnimation) => {
+  const use = async (g: GalleryAnimation, thenEdit = false) => {
     setBusy(g.galleryId);
     try {
-      await api.useGalleryAnimation(g.galleryId);
+      const made = await api.useGalleryAnimation(g.galleryId);
+      if (thenEdit) {
+        await mine.reload();
+        location.hash = `#/animations/edit/${made.id}`;
+        return;
+      }
       toast.success(t.animations.used);
       await mine.reload();
     } catch (e) {
@@ -171,7 +176,11 @@ export function AnimationsPage() {
                     <p className="text-xs text-[var(--muted)]">{g.description}</p>
                   </div>
                   <Meta a={g} />
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="secondary" isDisabled={busy === g.galleryId} onPress={() => void use(g, true)}>
+                      <Pencil size={16} aria-hidden />
+                      {t.animations.customize}
+                    </Button>
                     <Button size="sm" variant="primary" isDisabled={busy === g.galleryId} onPress={() => void use(g)}>
                       <Plus size={16} aria-hidden />
                       {busy === g.galleryId ? t.animations.using : t.animations.use}

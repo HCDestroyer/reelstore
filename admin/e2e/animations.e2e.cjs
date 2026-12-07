@@ -154,27 +154,45 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await sleep(800); // closing a dialog takes its history entry out again (history.back): let it settle before navigating
   await api(`animations/${board.id}`, "DELETE"); // keep the list as the next steps expect it
 
+  // -------------------------------------------------------------------------------------------------- customize straight from the gallery
+  await page.goto(`${base}/admin/#/animations`);
+  await page.mouse.move(640, 900);
+  await page.locator("[data-animation='etiqueta-pulso']").getByRole("button", { name: "Personalizar" }).click();
+  await page.locator("[data-animation-editor]").waitFor({ timeout: 8000 });
+  check(/#\/animations\/edit\/(?!new)[\w-]+/.test(page.url()) && (await api("animations")).body.some((a) => a.name.startsWith("Etiqueta")), "Personalizar copies a gallery animation and opens it in the editor");
+  const customCopy = (await api("animations")).body.find((a) => a.name.startsWith("Etiqueta"));
+  await sleep(500);
+  await api(`animations/${customCopy.id}`, "DELETE");
+
   // -------------------------------------------------------------------------------------------------- the editor
   await page.goto(`${base}/admin/#/animations`);
   await page.mouse.move(640, 900);
   await page.getByRole("button", { name: "Nueva en blanco" }).click();
   const anim = page.locator("[data-animation-editor]");
   await anim.waitFor();
+  const goTab = async (id) => { await anim.locator(`[data-tab='${id}']`).click(); };
+  check(await anim.locator("[data-tab='ficha'][aria-pressed='true']").count() === 1, "a new animation opens on its name and kind");
   await anim.getByRole("textbox", { name: "Nombre", exact: true }).fill("Mi etiqueta propia");
+  await goTab("elementos");
   await anim.getByRole("button", { name: "Recuadro", exact: true }).click();
   await anim.getByRole("button", { name: "Texto", exact: true }).first().click();
   check(await anim.locator("[data-element]").count() === 2, "elements are added to the list");
+  check(await anim.locator("[data-testid='element-form']").count() === 1, "and the one just added opens its properties right under it");
   await anim.getByRole("textbox", { name: /^Texto/ }).first().fill("Hola {{p.text1}}");
-  await anim.getByRole("button", { name: "Texto", exact: true }).nth(1).click(); // the parameter button
+  await goTab("datos");
+  await anim.getByRole("button", { name: "Texto", exact: true }).first().click(); // the parameter button
   check(await anim.locator("[data-param]").count() === 1, "a text parameter is added");
   await anim.locator("[data-param]").getByRole("textbox").nth(1).fill("MUNDO");
   check(await page.waitForFunction(() => { const c = document.querySelector("[data-testid='editor-preview']"); return !!c && c.textContent.includes("Hola MUNDO"); }, null, { timeout: 8000 }).then(() => true, () => false), "the preview draws the draft as it is edited (parameter default included)");
-  // a ready-made movement for the box, on "Entrada"
-  await anim.locator("[data-motion-row='box1']").waitFor({ state: "detached", timeout: 500 }).catch(() => undefined);
+  // a ready-made movement for the box, on "Entrada": open its row and tap the movement
+  await goTab("movimientos");
   await anim.getByRole("button", { name: "Crear este movimiento" }).click();
-  await anim.locator("[data-motion-row='box1']").getByRole("button", { name: /Poner movimiento/ }).click();
-  await page.getByRole("option", { name: "Entrar desde la izquierda" }).click();
-  check((await anim.locator("[data-motion-row='box1']").textContent()).includes("2 pistas"), "choosing a ready-made movement gives the element its tracks");
+  // the same movement for every element at once, then a different one for the box
+  await anim.getByTestId("preset-all").getByRole("button", { name: "Aparecer (fundido)" }).click();
+  await anim.locator("[data-motion-row='box1'] button").first().click();
+  check((await anim.locator("[data-motion-row='text1']").textContent()).includes("1 pistas"), "a movement can be put on every element at once");
+  await anim.locator("[data-motion-row='box1']").getByRole("button", { name: "Entrar desde la izquierda" }).click();
+  check((await anim.locator("[data-motion-row='box1']").textContent()).includes("2 pistas"), "tapping a ready-made movement gives the element its tracks");
   // keyframes by hand: open the element's points, change a value, add a track
   await anim.locator("[data-motion-row='box1']").getByRole("button", { name: "Puntos clave" }).click();
   const kf = anim.locator("[data-keyframes='box1']");
@@ -189,28 +207,36 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // an event with a rule and a button
   await anim.getByRole("textbox", { name: "Nombre del evento" }).fill("golpe");
   await anim.getByRole("button", { name: "Añadir evento" }).click();
-  await anim.locator("[data-motion-row='text1']").getByRole("button", { name: /Poner movimiento/ }).click();
-  await page.getByRole("option", { name: "Pulso (crece y vuelve)" }).click();
+  await anim.locator("[data-motion-row='text1'] button").first().click();
+  await anim.locator("[data-motion-row='text1']").getByRole("button", { name: "Pulso (crece y vuelve)" }).click();
+  await goTab("datos");
   await anim.getByRole("button", { name: "Añadir regla" }).click();
   await anim.getByRole("button", { name: "Disparar un evento" }).click();
   check(await anim.locator("[data-control]").count() === 1, "a control button is added");
-  // a bar that fills with a variable, and a button that sets a variable
-  await anim.locator("[data-element='box1']").getByRole("button").first().click();
+  await anim.getByRole("button", { name: "Fijar una variable" }).click();
+  check(await anim.locator("[data-control]").count() === 2, "a button that sets a variable is added");
+  // a bar that fills with a variable, and a copy of an element
+  await goTab("elementos");
+  await anim.locator("[data-element='box1'] button").first().click();
   await anim.locator("[data-testid='fill-form']").getByRole("button", { name: /Barra que se llena/ }).click();
   await page.getByRole("option", { name: "Con una variable" }).click();
   check(await anim.locator("[data-testid='fill-form']").getByRole("textbox").first().inputValue() === "local.posesion", "a box can be given a bar that fills with a variable");
-  await anim.getByRole("button", { name: "Fijar una variable" }).click();
-  check(await anim.locator("[data-control]").count() === 2, "a button that sets a variable is added");
+  await anim.locator("[data-element='text1']").getByRole("button", { name: /^Duplicar:/ }).click();
+  check(await anim.locator("[data-element]").count() === 3, "an element can be duplicated");
+  await anim.locator("[data-element='text2']").getByRole("button", { name: /^Quitar:/ }).click();
+  check(await anim.locator("[data-element]").count() === 2, "and the copy removed again");
   await anim.getByRole("button", { name: "Guardar animación" }).click();
   await page.getByRole("button", { name: /^Mis animaciones/ }).waitFor({ timeout: 8000 });
   const made = (await api("animations")).body.find((a) => a.name === "Mi etiqueta propia");
-  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys[0].v === -50 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event" && made.controls[1].kind === "set" && made.controls[1].value === "AVISO" && made.elements[0].fill && made.elements[0].fill.var === "local.posesion", "the saved animation has its elements, movements, event, rule and button");
+  check(!!made && made.elements.length === 2 && made.motions.in.tracks.length === 4 && made.motions.in.tracks.find((t) => t.prop === "x").keys.length === 3 && made.motions.in.tracks.find((t) => t.prop === "x").keys[0].v === -50 && made.motions.events.golpe.tracks.length === 1 && made.rules.length === 1 && made.controls[0].kind === "event" && made.controls[1].kind === "set" && made.controls[1].value === "AVISO" && made.elements[0].fill && made.elements[0].fill.var === "local.posesion", "the saved animation has its elements, movements, event, rule and button");
   check(made && made.params[0].default === "MUNDO", "and its parameter");
   // open it again, change something, save
   await page.getByRole("button", { name: /^Mis animaciones/ }).click();
   await page.locator("[data-animation='Mi etiqueta propia']").getByRole("button", { name: "Editar" }).click();
   await anim.waitFor();
+  await anim.locator("[data-tab='ficha']").click();
   check((await anim.getByRole("textbox", { name: "Nombre", exact: true }).inputValue()) === "Mi etiqueta propia", "the editor opens the saved animation");
+  await anim.locator("[data-tab='elementos']").click();
   await anim.locator("[data-element='box1']").getByRole("button", { name: /^Quitar:/ }).click();
   check(await anim.locator("[data-element]").count() === 1, "removing an element takes it out of the list");
   check((await anim.getByRole("button", { name: "Guardar animación" }).isEnabled()), "and its tracks with it, so the animation can still be saved");
@@ -247,6 +273,31 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await phone.locator("[data-animation]").first().waitFor();
   const over = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 1, `the page does not scroll sideways on a phone (${over}px)`);
+
+  // the editor and the team editor on a phone: no tab may be wider than the screen
+  const overflowOf = () => phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const editable = (await api("animations")).body[0];
+  await phone.goto(`${base}/admin/#/animations/edit/${editable.id}`);
+  await phone.reload();
+  await phone.locator("[data-animation-editor]").waitFor();
+  await phone.locator("[data-element]").first().locator("button").first().click();
+  check((await overflowOf()) <= 1, `the editor's Elementos tab fits a phone (${await overflowOf()}px over)`);
+  await phone.locator("[data-tab='movimientos']").click();
+  await phone.locator("[data-motion-row]").first().locator("button").first().click();
+  await phone.getByRole("button", { name: "Puntos clave" }).click();
+  check((await overflowOf()) <= 1, `Movimientos with the points open fits a phone (${await overflowOf()}px over)`);
+  await phone.locator("[data-tab='datos']").click();
+  check((await overflowOf()) <= 1, `Datos y botones fits a phone (${await overflowOf()}px over)`);
+  await phone.locator("[data-tab='ficha']").click();
+  check((await overflowOf()) <= 1, `Ficha fits a phone (${await overflowOf()}px over)`);
+  check((await phone.locator("[data-testid='editor-preview']").evaluate((e) => getComputedStyle(e).position)) === "sticky", "the preview stays pinned while the editor is scrolled");
+  await api("teams", "POST", { name: "Tigres FC", players: [{ number: 9, name: "Ana Ruiz con un nombre bastante largo", position: "Delantera" }] });
+  await phone.goto(`${base}/admin/#/teams`);
+  await phone.reload();
+  await phone.locator("[data-team='Tigres FC']").getByRole("button", { name: "Editar" }).click();
+  await phone.locator("[data-testid='team-editor']").waitFor();
+  const outside = await phone.evaluate(() => { const w = window.innerWidth; return [...document.querySelectorAll("[data-testid='team-editor'] button, [data-testid='team-editor'] input")].filter((e) => e.getBoundingClientRect().right > w + 1).length; });
+  check(outside === 0, `every field and button of the team editor is inside the screen (${outside} outside)`);
 
   check(errors.length === 0, `no page errors ${errors.join(" | ")}`);
   await browser.close();

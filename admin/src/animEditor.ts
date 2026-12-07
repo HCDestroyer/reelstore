@@ -53,6 +53,18 @@ export function addElement(d: Draft, type: Element["type"]): { draft: Draft; id:
   return { draft: { ...d, elements: [...d.elements, element] }, id };
 }
 
+/** A copy of an element right above the original, moved a little so it can be told apart, with the same movements. */
+export function duplicateElement(d: Draft, id: string): { draft: Draft; id: string } {
+  const original = elementsOf(d).find((e) => e.id === id);
+  if (!original || d.elements.length >= MAX_ELEMENTS) return { draft: d, id: "" };
+  const copyId = nextId(d, original.type);
+  const copy: Element = { ...structuredClone(original), id: copyId, x: Math.min(200, original.x + 4), y: Math.min(200, original.y + 4) };
+  const list = [...elementsOf(d)];
+  list.splice(list.findIndex((e) => e.id === id) + 1, 0, copy);
+  const withCopy: Draft = { ...d, elements: list };
+  return { draft: mapMotions(withCopy, (m) => ({ ...m, tracks: [...m.tracks, ...m.tracks.filter((t) => t.el === id).map((t) => ({ ...structuredClone(t), el: copyId }))].slice(0, MAX_TRACKS) })), id: copyId };
+}
+
 export function updateElement(d: Draft, id: string, change: Partial<Element>): Draft {
   return { ...d, elements: elementsOf(d).map((e) => (e.id === id ? { ...e, ...change } : e)) };
 }

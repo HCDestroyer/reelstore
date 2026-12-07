@@ -169,3 +169,19 @@ describe("keyframes", () => {
     expect(getMotion(d, "in")!.tracks.map((t) => t.prop)).toEqual(["opacity"]);
   });
 });
+
+describe("duplicateElement", () => {
+  it("puts a copy right above the original, moved a little, with the same movements, and the result is still valid", async () => {
+    const { duplicateElement } = await import("./animEditor");
+    let d = addElement(addElement(empty(), "box").draft, "text").draft;
+    d = applyPreset(d, "in", "box1", "from-left", 800);
+    const r = duplicateElement(d, "box1");
+    expect(r.id).toBe("box2");
+    expect(elementsOf(r.draft).map((e) => e.id)).toEqual(["box1", "box2", "text1"]);
+    expect(elementsOf(r.draft)[1]).toMatchObject({ x: 14, y: 14 });
+    expect(getMotion(r.draft, "in")!.tracks.filter((t) => t.el === "box2").length).toBe(2);
+    expect(server.validateAnimation(getMotion(r.draft, "in"))).toBeNull();
+    expect(problemsOf(r.draft)).toEqual([]);
+    expect(duplicateElement(d, "ghost")).toEqual({ draft: d, id: "" });
+  });
+});
